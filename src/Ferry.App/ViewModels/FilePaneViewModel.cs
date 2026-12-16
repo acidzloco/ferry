@@ -54,6 +54,15 @@ public abstract partial class FilePaneViewModel(IDialogService dialogs) : Observ
         }
     }
 
+    /// <summary>Empties the pane (e.g. after disconnecting).</summary>
+    public virtual void Clear()
+    {
+        Entries.Clear();
+        Selected.Clear();
+        Path = "";
+        Error = null;
+    }
+
     /// <summary>Called for an expected failure; remote panes also mark themselves disconnected.</summary>
     protected virtual void OnFailure(Exception e) => Error = e.Message;
 

@@ -11,6 +11,12 @@ public sealed partial class RemotePaneViewModel(ConnectionViewModel connection, 
 
     [ObservableProperty] public partial bool IsDisconnected { get; set; }
 
+    public override void Clear()
+    {
+        base.Clear();
+        IsDisconnected = false;
+    }
+
     protected override bool IsExpected(Exception e) => RemoteErrors.IsExpected(e);
 
     protected override void OnFailure(Exception e)

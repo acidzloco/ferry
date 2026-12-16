@@ -25,6 +25,7 @@ Windows account).
   (with "do this for all").
 - **Server**: add a user (name, password, shared folder), flip the switch on. The page shows the addresses
   to connect to (LAN and Tailscale) and the certificate fingerprint clients should see.
+  Renaming a server user replaces the old account (the old name stops working).
 - **Sites**: save connections; **+ PS5** fills in FTP / 2121 / anonymous / 1 connection.
 - **Settings**: theme, files at the same time (1–4), default answer when a file exists.
 
@@ -43,7 +44,7 @@ Windows account).
 
 1. Install Tailscale on the PC that stays home (e.g. the 4090 rig) and on the phone/laptop, same account.
 2. Phone → PC: start Ferry's server on the PC, connect from the phone to the PC's `100.x.y.z:2121`
-   (shown on the Server page). Tailscale addresses count as LAN and the tunnel is encrypted.
+   (shown on the Server page). Tailscale connections are trusted like home ones and the tunnel is encrypted.
 3. Phone → PS5 from outside: on the home PC run
    `tailscale up --advertise-routes=192.168.1.0/24` (your LAN range), approve the route in the Tailscale admin
    page, then connect to the PS5's normal home IP on port 2121 from anywhere. No port-forwarding.
@@ -61,7 +62,8 @@ Ferry.Core:
 | Area | What |
 |---|---|
 | `Remote/` | `IRemoteFileSystem` + `FtpRemote` (FluentFTP, FTP/FTPS) + `SftpRemote` (SSH.NET). TLS certs / SSH host keys are pinned on first use; a changed key throws `FingerprintMismatchException`. |
-| `Server/` | Ferry's own FTP/FTPS server: per-user root folder (path jail), PBKDF2 passwords, TLS required for non-LAN clients, login throttling, resume (REST/APPE), kick. |
+| `Server/` | Ferry's own FTP/FTPS server: per-user root folder (path jail), PBKDF2 passwords, only trusted networks by default (`NetworkTrust`: arrival adapter + Windows network profile), TLS required for the rest, login throttling, resume (REST/APPE), kick. |
+| `Storage/` | `IFileSystem`: the one way the server and the transfer queue touch local files (`LocalDiskFileSystem` on Windows; tests run the whole server on an in-memory one). Android storage plugs in here later. |
 | `Transfer/` | Queue with N parallel connections, resume, auto-retry (5 attempts), pause/cancel, folder up/download. Downloads land as `*.ferrypart` until complete. Ferry only resumes data it wrote itself; an existing target waits in `NeedsDecision` until the user picks Overwrite / Skip / Rename. |
 | `Sites/` | Saved sites; passwords go to an `ISecretStore` (DPAPI / Android Keystore in the app heads), never to JSON. |
 
@@ -94,9 +96,18 @@ Without `FERRY_SFTP_TEST` the SFTP tests return early and print "SFTP tests skip
   49152+; check yours with `netsh int ipv4 show excludedportrange protocol=tcp`.)
 - Behind router port-forwarding, set `PassiveAddress` to your public IP so outside clients get it in PASV.
 - Limits: 50 connections total, 10 per IP, 60 s to log in, a transfer with no progress for 90 s is aborted.
+- **Who may connect** (decided by the network the connection arrived on, not just the address):
+  - this PC (loopback) — always;
+  - **home networks**: a private address arriving on a network Windows calls *Private* or *Domain*
+    (Settings → Network → Network profile type). A *Public* network (café / hotel Wi-Fi) or one Windows
+    can't classify is **not** trusted;
+  - **Tailscale**: a 100.64.0.0/10 or fd7a:115c:a1e0::/48 address arriving on the Tailscale adapter.
+  Everyone else is refused at connect (`421`, logged in Activity). Plain FTP is allowed only for the trusted
+  ones; FTPS works for all of them.
 - For access from outside, the easy and safe way is **Tailscale** (works behind CGNAT, nothing to
-  port-forward). Tailscale addresses count as "LAN". With plain port-forwarding, forward 2121 and
-  40000–40100 and use **FTPS** — plain FTP from outside is refused.
+  port-forward). For plain router port-forwarding, set `"AcceptFrom": "Anywhere"` under `"Server"` in
+  `%AppData%\Ferry\settings.json` (no UI switch on purpose), forward 2121 and 40000–40100, and use **FTPS** —
+  plain FTP from outside is still refused.
 
 ## PS5
 

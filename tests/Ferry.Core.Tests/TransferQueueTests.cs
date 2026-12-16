@@ -1,3 +1,4 @@
+using Ferry.Core.Storage;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using Ferry.Core.Remote;
@@ -421,5 +422,74 @@ public class TransferQueueTests
         q.Cancel(item.Id);
         Assert.Equal(TransferState.Cancelled, item.State);
         Assert.Equal([9], server.Files["/a.bin"]);
+    }
+
+    // ---- local side through IFileSystem (no disk)
+
+    private static byte[] MemRead(IFileSystem fs, string path)
+    {
+        using var st = fs.OpenRead(path);
+        using var m = new MemoryStream();
+        st.CopyTo(m);
+        return m.ToArray();
+    }
+
+    [Fact]
+    public async Task Download_pause_resume_into_a_non_disk_file_system()
+    {
+        var fs = new MemoryFileSystem(@"M:\dl");
+        var server = new MemoryServer { ChunkDelay = TimeSpan.FromMilliseconds(5) };
+        var data = RandomNumberGenerator.GetBytes(2 * 1024 * 1024);
+        server.Files["/p.bin"] = data;
+        await using var q = new TransferQueue(server.Connect, 1, local: fs);
+        var item = q.EnqueueDownload("/p.bin", @"M:\dl\p.bin");
+        await WaitUntilAsync(() => item.TransferredBytes > 0);
+        q.Pause(item.Id);
+        await WaitUntilAsync(() => item.State == TransferState.Paused);
+        Assert.NotNull(fs.Stat(@"M:\dl\p.bin.ferrypart"));
+        q.Resume(item.Id);
+        await q.WhenIdleAsync(Ct);
+        Assert.Equal(TransferState.Completed, item.State);
+        Assert.Equal(data, MemRead(fs, @"M:\dl\p.bin"));
+        Assert.Null(fs.Stat(@"M:\dl\p.bin.ferrypart"));
+        Assert.True(server.ReadOffsets.Last() > 0, "resume should continue from the partial file");
+    }
+
+    [Fact]
+    public async Task Upload_and_folder_transfers_through_a_non_disk_file_system()
+    {
+        var fs = new MemoryFileSystem(@"M:\src\sub", @"M:\back");
+        using (var w = fs.OpenWrite(@"M:\src\a.bin", FsWriteMode.Truncate)) w.Write([1, 2, 3]);
+        using (var w = fs.OpenWrite(@"M:\src\sub\b.bin", FsWriteMode.Truncate)) w.Write([4]);
+        var server = new MemoryServer();
+        await using var q = new TransferQueue(server.Connect, 2, local: fs);
+
+        await q.EnqueueFolderUploadAsync(@"M:\src", "/up", Ct);
+        await q.WhenIdleAsync(Ct);
+        Assert.Equal([1, 2, 3], server.Files["/up/a.bin"]);
+        Assert.Equal([4], server.Files["/up/sub/b.bin"]);
+
+        await q.EnqueueFolderDownloadAsync("/up", @"M:\back\up", Ct);
+        await q.WhenIdleAsync(Ct);
+        Assert.Equal([4], MemRead(fs, @"M:\back\up\sub\b.bin"));
+        Assert.All(q.Snapshot(), i => Assert.Equal(TransferState.Completed, i.State));
+    }
+
+    [Fact]
+    public async Task Existing_local_target_is_detected_through_the_file_system()
+    {
+        var fs = new MemoryFileSystem(@"M:\dl");
+        using (var w = fs.OpenWrite(@"M:\dl\x.bin", FsWriteMode.Truncate)) w.Write([9]);
+        var server = new MemoryServer();
+        server.Files["/x.bin"] = [1, 2];
+        await using var q = new TransferQueue(server.Connect, 1, local: fs);
+        var item = q.EnqueueDownload("/x.bin", @"M:\dl\x.bin");
+        await q.WhenIdleAsync(Ct);
+        Assert.Equal(TransferState.NeedsDecision, item.State);
+        q.Resolve(item.Id, ConflictAction.Rename);
+        await q.WhenIdleAsync(Ct);
+        Assert.Equal([9], MemRead(fs, @"M:\dl\x.bin"));
+        Assert.Equal([1, 2], MemRead(fs, item.LocalPath));
+        Assert.NotEqual(@"M:\dl\x.bin", item.LocalPath);
     }
 }

@@ -84,4 +84,22 @@ public class SettingsStoreTests
         Assert.Equal(@"C:\x\Ferry\secrets.dat", p.Secrets);
         Assert.EndsWith("Ferry", AppPaths.Default.Root);
     }
+
+}
+
+public class AcceptFromSettingTests
+{
+    [Fact]
+    public void Defaults_to_trusted_and_round_trips_as_text()
+    {
+        using var dir = new TempDir();
+        var store = new SettingsStore(dir.Combine("settings.json"));
+        var s = store.Load();
+        Assert.Equal(Ferry.Core.Server.AcceptFrom.Trusted, s.Server.AcceptFrom);
+        Assert.Equal(Ferry.Core.Server.AcceptFrom.Trusted, s.Server.ToOptions().AcceptFrom);
+        s.Server.AcceptFrom = Ferry.Core.Server.AcceptFrom.Anywhere;
+        store.Save(s);
+        Assert.Contains("\"AcceptFrom\": \"Anywhere\"", File.ReadAllText(dir.Combine("settings.json")));
+        Assert.Equal(Ferry.Core.Server.AcceptFrom.Anywhere, store.Load().Server.ToOptions().AcceptFrom);
+    }
 }

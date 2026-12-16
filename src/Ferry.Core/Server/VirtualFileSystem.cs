@@ -1,3 +1,5 @@
+using Ferry.Core.Storage;
+
 namespace Ferry.Core.Server;
 
 /// <summary>
@@ -11,9 +13,11 @@ public sealed class VirtualFileSystem
 
     private readonly string _root;
     private readonly string _rootWithSeparator;
+    private readonly IFileSystem _fs;
 
-    public VirtualFileSystem(string rootPath)
+    public VirtualFileSystem(string rootPath, IFileSystem? fileSystem = null)
     {
+        _fs = fileSystem ?? LocalDiskFileSystem.Instance;
         _root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(rootPath));
         // A drive root ("E:\") keeps its separator after trimming, so don't add a second one.
         _rootWithSeparator = Path.EndsInDirectorySeparator(_root) ? _root : _root + Path.DirectorySeparatorChar;
@@ -59,7 +63,7 @@ public sealed class VirtualFileSystem
 
     public bool TryChangeDirectory(string ftpPath)
     {
-        if (!TryResolve(ftpPath, out var physical, out var virt) || !Directory.Exists(physical)) return false;
+        if (!TryResolve(ftpPath, out var physical, out var virt) || _fs.Stat(physical) is not { IsFolder: true }) return false;
         Cwd = virt;
         return true;
     }
@@ -74,11 +78,10 @@ public sealed class VirtualFileSystem
         foreach (var seg in segments)
         {
             current = Path.Combine(current, seg);
-            FileSystemInfo info = Directory.Exists(current) ? new DirectoryInfo(current) : new FileInfo(current);
-            if (!info.Exists) return true; // nothing further exists, so nothing further can be a link
-            if (!info.Attributes.HasFlag(FileAttributes.ReparsePoint)) continue;
-            var target = info.ResolveLinkTarget(returnFinalTarget: true);
-            if (target == null || !IsInsideRoot(Path.GetFullPath(target.FullName))) return false;
+            if (_fs.Stat(current) is not { } entry) return true; // nothing further exists, so nothing further can be a link
+            if (!entry.IsLink) continue;
+            var target = _fs.ResolveLink(current);
+            if (target == null || !IsInsideRoot(Path.GetFullPath(target))) return false;
         }
         return true;
     }

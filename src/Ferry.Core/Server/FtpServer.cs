@@ -16,14 +16,18 @@ public sealed class FtpServer : IAsyncDisposable
     private readonly List<Task> _acceptLoops = [];
 
     public FtpServer(FtpServerOptions options, UserStore users, X509Certificate2 certificate)
-        : this(options, users, certificate, NetworkClassifier.IsLan) { }
+        : this(options, users, certificate, options.Trust.IsTrusted) { }
 
+    /// <summary>Test aid: decide trust from the remote address only.</summary>
     internal FtpServer(FtpServerOptions options, UserStore users, X509Certificate2 certificate, Func<IPAddress, bool> isLan)
+        : this(options, users, certificate, (_, remote) => isLan(remote)) { }
+
+    private FtpServer(FtpServerOptions options, UserStore users, X509Certificate2 certificate, Func<IPAddress, IPAddress, bool> isTrusted)
     {
         Options = options;
         Users = users;
         Certificate = certificate;
-        IsLan = isLan;
+        IsTrusted = isTrusted;
         Throttle = new LoginThrottle();
         PassivePorts = new PassivePortPool(options.PassiveFirst, options.PassiveLast);
     }
@@ -31,7 +35,8 @@ public sealed class FtpServer : IAsyncDisposable
     internal FtpServerOptions Options { get; }
     internal UserStore Users { get; }
     internal X509Certificate2 Certificate { get; }
-    internal Func<IPAddress, bool> IsLan { get; }
+    /// <summary>(local address the client reached, client address) → may log in without TLS.</summary>
+    internal Func<IPAddress, IPAddress, bool> IsTrusted { get; }
     internal LoginThrottle Throttle { get; }
     internal PassivePortPool PassivePorts { get; }
 
@@ -102,15 +107,34 @@ public sealed class FtpServer : IAsyncDisposable
         return all.Count < Options.MaxConnections && all.Count(s => s.RemoteAddress.Equals(ip)) < Options.MaxConnectionsPerIp;
     }
 
-    private async Task RejectAsync(TcpClient client)
+    private bool Trusted(TcpClient client)
+    {
+        try
+        {
+            return client.Client.LocalEndPoint is IPEndPoint local && client.Client.RemoteEndPoint is IPEndPoint remote
+                && IsTrusted(local.Address, remote.Address);
+        }
+        catch (Exception e)
+        {
+            // Fail closed, and never let a classification error stop the accept loop.
+            if (Interlocked.Exchange(ref _trustErrorLogged, 1) == 0) Log($"Could not check which network a client came from: {e.Message}");
+            return false;
+        }
+    }
+
+    private int _trustErrorLogged;
+
+    private Task RejectAsync(TcpClient client) => RejectAsync(client, "too many connections", "421 Too many connections.");
+
+    private async Task RejectAsync(TcpClient client, string why, string reply)
     {
         using (client)
         {
             try
             {
-                Log($"Refused {client.Client.RemoteEndPoint}: too many connections");
+                Log($"Refused {client.Client.RemoteEndPoint}: {why}");
                 using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-                await client.GetStream().WriteAsync("421 Too many connections.\r\n"u8.ToArray(), cts.Token);
+                await client.GetStream().WriteAsync(System.Text.Encoding.ASCII.GetBytes(reply + "\r\n"), cts.Token);
             }
             catch { /* best effort */ }
         }
@@ -129,6 +153,12 @@ public sealed class FtpServer : IAsyncDisposable
             if (!WithinLimits(client))
             {
                 _ = RejectAsync(client);
+                continue;
+            }
+            if (Options.AcceptFrom == AcceptFrom.Trusted && !Trusted(client))
+            {
+                _ = RejectAsync(client, "untrusted network (Server accepts only this PC, home networks and Tailscale)",
+                    "421 This server only accepts connections from its home network or Tailscale.");
                 continue;
             }
             var session = new FtpSession(this, client, implicitTls);

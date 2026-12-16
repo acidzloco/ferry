@@ -26,11 +26,13 @@ public sealed partial class ServerViewModel : ObservableObject, IAsyncDisposable
     private readonly bool _loading;
     private FtpServer? _server;
     private X509Certificate2? _certificate;
+    private readonly NetworkTrust? _trust;
 
     public ServerViewModel(AppPaths paths, Func<AppSettings> settings, Action<AppSettings> save, UserStore users, IUiDispatcher ui, IDialogService dialogs,
-        IStartupRegistration? startup = null)
+        IStartupRegistration? startup = null, NetworkTrust? trust = null)
     {
         _startup = startup ?? NoStartup.Instance;
+        _trust = trust;
         _paths = paths;
         _settings = settings;
         _save = save;
@@ -160,6 +162,7 @@ public sealed partial class ServerViewModel : ObservableObject, IAsyncDisposable
         }
         Fingerprint = CertificateProvider.Fingerprint(_certificate);
         var options = s.ToOptions();
+        if (_trust != null) options.Trust = _trust;
         ConfigureOptions?.Invoke(options);
         var server = new FtpServer(options, _users, _certificate);
         server.Activity += message => _ui.Post(() => AddActivity(message));
@@ -240,7 +243,16 @@ public sealed partial class ServerViewModel : ObservableObject, IAsyncDisposable
             Error = "Enter the password again to save changes";
             return;
         }
-        await AddUserAsync(edit.Name, edit.Password, edit.Folder, edit.ReadOnly);
+        Error = null;
+        var name = edit.Name.Trim();
+        if (name.Length == 0) Error = "Name and password are required";
+        else if (!Directory.Exists(edit.Folder)) Error = $"Folder not found: {edit.Folder}";
+        else
+        {
+            try { _users.Rename(user.Name, name, edit.Password, edit.Folder, edit.ReadOnly); }
+            catch (InvalidOperationException e) { Error = e.Message; }
+            ReloadUsers();
+        }
     }
 
     public Task AddUserAsync(string name, string password, string folder, bool readOnly)

@@ -83,18 +83,10 @@ public sealed class FtpRemote(ConnectionProfile profile, ICertificateTrust trust
 
     public async Task<IReadOnlyList<RemoteEntry>> ListAsync(string path, CancellationToken ct)
     {
-        FtpListItem[] items;
-        try
-        {
-            items = await Client.GetListing(path, ct);
-        }
-        catch (NullReferenceException e) // FluentFTP fails this way when the server vanished mid-listing
-        {
-            throw new IOException($"Connection to {profile.Host} was lost.", e);
-        }
+        var items = await Guarded(profile.Host, () => Client.GetListing(path, ct));
         var list = items.Where(i => i.Name is not ("." or "..")).Select(ToEntry).ToList();
         // FluentFTP reads "550" on a listing as "no files", so a missing folder looks empty: check it exists.
-        if (list.Count == 0 && !await Client.DirectoryExists(path, ct))
+        if (list.Count == 0 && !await Guarded(profile.Host, () => Client.DirectoryExists(path, ct)))
             throw new DirectoryNotFoundException($"Folder not found: {path}");
         return list;
     }
@@ -111,19 +103,31 @@ public sealed class FtpRemote(ConnectionProfile profile, ICertificateTrust trust
         return siblings.FirstOrDefault(e => e.Name == name);
     }
 
+    /// <summary>
+    /// FluentFTP sometimes fails with NullReferenceException when the server vanished mid-command; callers expect
+    /// IOException for a lost connection, so every remote call goes through here.
+    /// </summary>
+    internal static async Task<T> Guarded<T>(string host, Func<Task<T>> call)
+    {
+        try { return await call(); }
+        catch (NullReferenceException e) { throw new IOException($"Connection to {host} was lost.", e); }
+    }
+
+    private Task Guarded(Func<Task> call) => Guarded(profile.Host, async () => { await call(); return true; });
+
     public async Task<Stream> OpenReadAsync(string path, long offset, CancellationToken ct) =>
-        new ReplyAwaitingStream(await Client.OpenRead(path, FtpDataType.Binary, offset, true, ct), Client);
+        new ReplyAwaitingStream(await Guarded(profile.Host, () => Client.OpenRead(path, FtpDataType.Binary, offset, true, ct)), Client);
 
     public async Task<Stream> OpenWriteAsync(string path, long offset, CancellationToken ct)
     {
-        if (offset == 0) return new ReplyAwaitingStream(await Client.OpenWrite(path, FtpDataType.Binary, true, ct), Client);
+        if (offset == 0) return new ReplyAwaitingStream(await Guarded(profile.Host, () => Client.OpenWrite(path, FtpDataType.Binary, true, ct)), Client);
         // -1 = server has no SIZE command (homebrew servers): trust the offset, which came from the listing.
-        var size = await Client.GetFileSize(path, -1, ct);
+        var size = await Guarded(profile.Host, () => Client.GetFileSize(path, -1, ct));
         if (size >= 0 && size != offset)
             throw new IOException($"Cannot resume {path}: remote has {size} bytes, expected {offset}.");
         try
         {
-            return new ReplyAwaitingStream(await Client.OpenAppend(path, FtpDataType.Binary, false, ct), Client);
+            return new ReplyAwaitingStream(await Guarded(profile.Host, () => Client.OpenAppend(path, FtpDataType.Binary, false, ct)), Client);
         }
         catch (FtpCommandException e) when (e.CompletionCode is "500" or "502" or "504")
         {
@@ -131,16 +135,16 @@ public sealed class FtpRemote(ConnectionProfile profile, ICertificateTrust trust
         }
     }
 
-    public Task CreateDirectoryAsync(string path, CancellationToken ct) => Client.CreateDirectory(path, true, ct);
+    public Task CreateDirectoryAsync(string path, CancellationToken ct) => Guarded(() => Client.CreateDirectory(path, true, ct));
 
-    public Task RenameAsync(string from, string to, CancellationToken ct) => Client.Rename(from, to, ct);
+    public Task RenameAsync(string from, string to, CancellationToken ct) => Guarded(() => Client.Rename(from, to, ct));
 
-    public Task DeleteFileAsync(string path, CancellationToken ct) => Client.DeleteFile(path, ct);
+    public Task DeleteFileAsync(string path, CancellationToken ct) => Guarded(() => Client.DeleteFile(path, ct));
 
     public async Task DeleteDirectoryAsync(string path, bool recursive, CancellationToken ct)
     {
-        if (recursive) { await Client.DeleteDirectory(path, ct); return; }
-        var reply = await Client.Execute("RMD " + path, ct);
+        if (recursive) { await Guarded(() => Client.DeleteDirectory(path, ct)); return; }
+        var reply = await Guarded(profile.Host, () => Client.Execute("RMD " + path, ct));
         if (!reply.Success) throw new IOException($"Cannot remove {path}: {reply.Message}");
     }
 

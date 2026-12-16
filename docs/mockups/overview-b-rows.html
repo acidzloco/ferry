@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ferry mock B — Device rows</title>
+<style>
+  :root{
+    --bg:#0d1013; --panel:#13171c; --panel-2:#181d23; --row:#151a20;
+    --line:#242b33; --line-2:#1c2229;
+    --text:#e8ecef; --text-2:#aeb8c2; --muted:#75818d;
+    --accent:#2fb5a3; --accent-soft:rgba(47,181,163,.12);
+    --ok:#4cd99a; --warn:#e6b450;
+    --font:"Segoe UI Variable Text","Segoe UI",Inter,system-ui,sans-serif;
+    --mono:"Cascadia Mono",Consolas,ui-monospace,monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 var(--font)}
+  button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
+  .app{display:grid;grid-template-columns:60px 1fr;height:100vh;min-height:620px}
+
+  /* icon rail */
+  .rail{background:#0a0d10;border-right:1px solid var(--line-2);display:flex;flex-direction:column;align-items:center;padding:12px 0;gap:6px}
+  .rail .mark{width:32px;height:32px;border-radius:9px;background:var(--accent);color:#052622;font-weight:800;display:grid;place-items:center;font-size:15px;margin-bottom:14px}
+  .rail button{width:38px;height:38px;border-radius:9px;display:grid;place-items:center;color:#7b8794}
+  .rail button svg{width:19px;height:19px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+  .rail button:hover{color:var(--text);background:#14191f}
+  .rail button.on{color:var(--accent);background:var(--accent-soft);box-shadow:inset 2px 0 0 var(--accent)}
+  .rail .sp{flex:1}
+  .rail .clock{font-family:var(--mono);font-size:10.5px;color:#59636e;padding-bottom:6px}
+
+  main{padding:0;overflow:auto}
+  .top{display:flex;align-items:center;gap:16px;padding:18px 26px 14px;border-bottom:1px solid var(--line-2)}
+  .top h1{margin:0;font-size:18px;font-weight:640;letter-spacing:-.2px}
+  .top .sub{color:var(--muted);font-size:12.5px;margin-top:2px}
+  .top .grow{flex:1}
+  .search{height:32px;width:230px;border-radius:7px;background:#11161b;border:1px solid var(--line-2);display:flex;align-items:center;gap:8px;padding:0 10px;color:var(--muted);font-size:12.5px}
+  .search svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:1.7}
+  .btn{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 11px;border-radius:7px;font-size:12.5px;font-weight:600;border:1px solid var(--line);color:var(--text-2);background:#12171d}
+  .btn:hover{border-color:#323c47;color:var(--text)}
+  .btn.primary{background:var(--accent);border-color:transparent;color:#04211d}
+  .btn.primary:hover{background:#39c4b1}
+  .btn svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+  .btn.xs{height:28px;padding:0 9px;font-size:12px}
+
+  /* device rows */
+  .list{padding:14px 26px 0;display:flex;flex-direction:column;gap:8px}
+  .row{display:grid;grid-template-columns:38px 1.4fr 1.1fr 0.9fr auto;gap:14px;align-items:center;background:var(--row);border:1px solid var(--line-2);border-radius:9px;padding:11px 14px}
+  .row:hover{border-color:#2b3540;background:#171c22}
+  .ico{width:36px;height:36px;border-radius:8px;background:#1b2129;display:grid;place-items:center}
+  .ico svg{width:18px;height:18px;stroke:var(--accent);fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+  .ico.v{stroke:#a08cff}
+  .ico.y{stroke:#e6b450}
+  .name b{font-size:14px;font-weight:640;display:flex;align-items:center;gap:8px}
+  .name span{display:block;color:var(--muted);font-size:12px;margin-top:1px}
+  .tag{font-size:10.5px;padding:1px 6px;border-radius:5px;background:#1c232b;border:1px solid var(--line-2);color:var(--muted);font-weight:600}
+  .addr{font-family:var(--mono);font-size:11.5px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .stat{display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--text-2);white-space:nowrap}
+  .dot{width:7px;height:7px;border-radius:50%;background:var(--ok)}
+  .dot.off{background:#4a545e}
+  .acts{display:flex;gap:6px;justify-content:flex-end}
+  .sec-label{display:flex;align-items:center;gap:10px;padding:18px 26px 0;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.7px}
+  .sec-label::after{content:"";flex:1;height:1px;background:var(--line-2)}
+
+  /* footer status strip */
+  .status{margin-top:18px;border-top:1px solid var(--line-2);padding:9px 26px;display:flex;gap:22px;align-items:center;font-size:12px;color:var(--muted);position:sticky;bottom:0;background:#0d1013}
+  .status b{color:var(--text-2);font-weight:600}
+  .status .st{display:flex;align-items:center;gap:7px}
+  .status .grow{flex:1}
+
+  /* browse view */
+  .view{display:none}
+  .view.on{display:block}
+  .bar{display:flex;align-items:center;gap:10px;padding:12px 26px;border-bottom:1px solid var(--line-2);background:#0f1317}
+  .sitepick{display:flex;align-items:center;gap:8px;height:32px;padding:0 10px;border:1px solid var(--line);border-radius:7px;font-size:12.5px;background:#141a20;color:var(--text)}
+  .sitepick svg{width:13px;height:13px;stroke:var(--muted);fill:none;stroke-width:1.8}
+  .path{font-family:var(--mono);font-size:12px;color:var(--muted);display:flex;gap:5px;align-items:center;min-width:0;overflow:hidden;white-space:nowrap}
+  .path b{color:var(--text-2);font-weight:500}
+  .split{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line-2);border-bottom:1px solid var(--line-2)}
+  .pane{background:var(--bg);min-width:0;display:flex;flex-direction:column}
+  .pane h3{margin:0;padding:9px 16px 8px;font-size:12px;font-weight:650;color:var(--muted);text-transform:uppercase;letter-spacing:.6px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line-2)}
+  .pane h3 .tools{display:flex;gap:4px}
+  .mini{width:24px;height:24px;border-radius:5px;display:grid;place-items:center;color:#7b8794}
+  .mini:hover{background:#1a2128;color:var(--text)}
+  .mini svg{width:13px;height:13px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th{text-align:left;font-size:11px;letter-spacing:.5px;text-transform:uppercase;color:#5f6b76;font-weight:600;padding:7px 16px 5px;border-bottom:1px solid var(--line-2)}
+  th:last-child,td:last-child{text-align:right}
+  td{padding:7px 16px;color:var(--text-2);border-bottom:1px solid #141a1f}
+  tr:hover td{background:#131920}
+  tr.sel td{background:#132428;box-shadow:inset 2px 0 0 var(--accent)}
+  td.n{display:flex;align-items:center;gap:8px;min-width:0}
+  td.n svg{width:15px;height:15px;stroke:#8b98a5;fill:none;stroke-width:1.6;flex:none}
+  td.n.f svg{stroke:#e6b450}
+  td.n.p svg{stroke:#a08cff}
+  td.sz,td.dt{font-family:var(--mono);font-size:11.5px;color:var(--muted);white-space:nowrap}
+  .xfer{display:flex;align-items:center;gap:12px;padding:10px 26px;border-top:1px solid var(--line-2);background:#10151a}
+  .xfer .lbl{font-size:12px;color:var(--text-2);font-weight:600}
+  .prog{flex:1;height:5px;border-radius:99px;background:#1c242d;overflow:hidden}
+  .prog i{display:block;width:68%;height:100%;background:#2fb5a3;border-radius:99px}
+  .xfer .meta{font-family:var(--mono);font-size:11.5px;color:var(--muted)}
+  .badge{position:fixed;right:12px;bottom:12px;font-size:11px;color:#67737f;background:#11161b;border:1px solid var(--line-2);padding:4px 8px;border-radius:6px}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="rail">
+    <div class="mark">F</div>
+    <button class="on" title="Overview" data-view="overview" onclick="show('overview',this)">
+      <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></button>
+    <button title="Browse" data-view="browse" onclick="show('browse',this)">
+      <svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></button>
+    <button title="Server"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="1.5"/><rect x="3" y="13" width="18" height="7" rx="1.5"/><circle cx="7" cy="7.5" r=".8"/><circle cx="7" cy="16.5" r=".8"/></svg></button>
+    <button title="Sites"><svg viewBox="0 0 24 24"><path d="M12 21s7-4.4 7-10a7 7 0 1 0-14 0c0 5.6 7 10 7 10z"/><circle cx="12" cy="11" r="2.4"/></svg></button>
+    <button title="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0-1.2-2.9H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.2-2.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.6V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.6 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+    <div class="sp"></div>
+    <div class="clock">v0.3</div>
+  </aside>
+
+  <main>
+    <!-- OVERVIEW -->
+    <section class="view on" id="v-overview">
+      <div class="top">
+        <div>
+          <h1>Devices</h1>
+          <div class="sub">3 online · Tailscale · server on :2121</div>
+        </div>
+        <div class="grow"></div>
+        <div class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>Search devices…</div>
+        <button class="btn"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Add device</button>
+      </div>
+
+      <div class="sec-label">This computer</div>
+      <div class="list">
+        <div class="row">
+          <div class="ico"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></div>
+          <div class="name"><b>4090 <span class="tag">This PC</span></b><span>Windows 11 · RTX 4090</span></div>
+          <div class="addr">100.64.12.3 · :2121</div>
+          <div class="stat"><span class="dot"></span>Online · server on</div>
+          <div class="acts">
+            <button class="btn primary xs" onclick="show('browse',document.querySelector('.rail [data-view=browse]'))"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Files</button>
+            <button class="btn xs"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8"/><path d="M10 10l3 2-3 2z"/></svg>Screen</button>
+            <button class="btn xs"><svg viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z"/></svg>Play</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="sec-label">Other devices</div>
+      <div class="list">
+        <div class="row">
+          <div class="ico v"><svg viewBox="0 0 24 24"><path d="M6 9h12a3 3 0 0 1 3 3v2a3 3 0 0 1-3 3h-1l-1.5-2h-7L7 17H6a3 3 0 0 1-3-3v-2a3 3 0 0 1 3-3z"/><path d="M8 12v2M7 13h2M15.5 12.5h.01M17.5 14h.01"/></svg></div>
+          <div class="name"><b>PS5 <span class="tag">via 4090</span></b><span>PlayStation 5 · FW 13.60 nexHEN</span></div>
+          <div class="addr">192.168.1.123:2121</div>
+          <div class="stat"><span class="dot"></span>Online · 1 connection</div>
+          <div class="acts">
+            <button class="btn primary xs"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Files</button>
+            <button class="btn xs"><svg viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z"/></svg>Play</button>
+          </div>
+        </div>
+        <div class="row">
+          <div class="ico y"><svg viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg></div>
+          <div class="name"><b>Phone <span class="tag">This device</span></b><span>Android · Ferry client</span></div>
+          <div class="addr">100.64.12.9</div>
+          <div class="stat"><span class="dot"></span>Online</div>
+          <div class="acts">
+            <button class="btn xs"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Files</button>
+          </div>
+        </div>
+        <div class="row">
+          <div class="ico"><svg viewBox="0 0 24 24"><path d="M5 17a7 7 0 0 1 14 0"/><path d="M2 17h20"/><circle cx="12" cy="6" r="2"/></svg></div>
+          <div class="name"><b>Laptop <span class="tag">Office</span></b><span>Windows 11 · server off</span></div>
+          <div class="addr">100.64.12.14</div>
+          <div class="stat"><span class="dot off"></span>Offline · yesterday 21:40</div>
+          <div class="acts">
+            <button class="btn xs"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></button>
+          </div>
+        </div>
+      </div>
+
+      <div class="sec-label">AI helpers · MCP off</div>
+      <div class="list">
+        <div class="row" style="grid-template-columns:38px 1fr auto">
+          <div class="ico"><svg viewBox="0 0 24 24"><rect x="4" y="7" width="16" height="12" rx="3"/><path d="M9 3v3M15 3v3M9.5 13h.01M14.5 13h.01M9.5 16h5"/></svg></div>
+          <div class="name"><b>Claude · Gemini · DeepSeek</b><span>Turn on MCP in Settings to let assistants browse and queue transfers, with approval on every write.</span></div>
+          <button class="btn xs">Open Settings</button>
+        </div>
+      </div>
+
+      <div class="status">
+        <div class="st"><span class="dot"></span><b>Tailscale</b> connected</div>
+        <div class="st"><span class="dot"></span><b>Server</b> on · 2121</div>
+        <div class="st"><span class="dot off"></span><b>MCP</b> off</div>
+        <div class="grow"></div>
+        <div>0 transfers</div>
+      </div>
+    </section>
+
+    <!-- BROWSE -->
+    <section class="view" id="v-browse">
+      <div class="bar">
+        <div class="sitepick"><span class="dot"></span>4090 · FTP<svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></div>
+        <div class="path"><b>/</b>›<b>share</b></div>
+        <div class="grow" style="flex:1"></div>
+        <button class="btn xs">Disconnect</button>
+      </div>
+      <div class="split">
+        <div class="pane">
+          <h3>This PC
+            <div class="tools">
+              <button class="mini"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+              <button class="mini"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.3-5.6M4 4v4h4"/></svg></button>
+            </div>
+          </h3>
+          <table>
+            <thead><tr><th>Name</th><th>Size</th><th>Modified</th></tr></thead>
+            <tbody>
+              <tr><td class="n f"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>PS5 backups</td><td class="sz">—</td><td class="dt">today 12:04</td></tr>
+              <tr class="sel"><td class="n p"><svg viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg>game-update.pkg</td><td class="sz">3.3 MB</td><td class="dt">today 12:10</td></tr>
+              <tr><td class="n"><svg viewBox="0 0 24 24"><path d="M14 3v5h5"/><path d="M6 3h8l5 5v13H6z"/></svg>save-data.zip</td><td class="sz">410 KB</td><td class="dt">today 11:22</td></tr>
+              <tr><td class="n"><svg viewBox="0 0 24 24"><path d="M14 3v5h5"/><path d="M6 3h8l5 5v13H6z"/></svg>screenshot-1.png</td><td class="sz">1.2 MB</td><td class="dt">yesterday</td></tr>
+            </tbody>
+          </table>
+          <div class="xfer">
+            <button class="btn xs"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg>Upload</button>
+            <button class="btn xs"><svg viewBox="0 0 24 24"><path d="M12 5v14M19 12l-7 7-7-7"/></svg>Download</button>
+            <div class="grow" style="flex:1"></div>
+          </div>
+        </div>
+        <div class="pane">
+          <h3>4090 · /share
+            <div class="tools">
+              <button class="mini"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+              <button class="mini"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.3-5.6M4 4v4h4"/></svg></button>
+            </div>
+          </h3>
+          <table>
+            <thead><tr><th>Name</th><th>Size</th><th>Modified</th></tr></thead>
+            <tbody>
+              <tr><td class="n f"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>PS5 backups</td><td class="sz">—</td><td class="dt">today 12:04</td></tr>
+              <tr><td class="n"><svg viewBox="0 0 24 24"><path d="M14 3v5h5"/><path d="M6 3h8l5 5v13H6z"/></svg>save-data.zip</td><td class="sz">410 KB</td><td class="dt">today 11:22</td></tr>
+              <tr><td class="n p"><svg viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg>game-update.pkg</td><td class="sz">3.3 MB</td><td class="dt">today 12:10</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div class="xfer">
+        <span class="lbl">1 active</span>
+        <span class="meta">game-update.pkg → PS5</span>
+        <div class="prog"><i></i></div>
+        <span class="meta">68% · 12.4 MB/s</span>
+        <button class="mini"><svg viewBox="0 0 24 24"><path d="M9 5v14M15 5v14"/></svg></button>
+        <button class="mini"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
+    </section>
+    <div class="badge">Mock B · Device rows — not final</div>
+  </main>
+</div>
+<script>
+function show(id, btn){
+  document.querySelectorAll('.view').forEach(v=>v.classList.toggle('on', v.id==='v-'+id));
+  document.querySelectorAll('.rail button[data-view]').forEach(b=>b.classList.toggle('on', b===btn));
+}
+if (location.hash === '#browse') show('browse', document.querySelector('[data-view=browse]'));
+</script>
+</body>
+</html>

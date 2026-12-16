@@ -26,6 +26,8 @@ public sealed class TestServer : IAsyncDisposable
     {
         var first = Interlocked.Add(ref _nextPassive, 100);
         Options = new FtpServerOptions { Port = 0, BindAddress = IPAddress.Loopback, PassiveFirst = first, PassiveLast = first + 99 };
+        // isLan: _ => false models internet clients reaching a port-forwarded server, which needs AcceptFrom.Anywhere.
+        if (isLan != null) Options.AcceptFrom = AcceptFrom.Anywhere;
         configure?.Invoke(Options);
         Users = new UserStore(Data.Combine("users.json"));
         Users.AddOrUpdate(User, Pass, Root.Path, readOnly);

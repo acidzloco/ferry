@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ferry mock A — Cards grid</title>
+<style>
+  :root{
+    --bg:#0b0f14; --panel:#11161d; --panel-2:#151b23; --panel-3:#1a212b;
+    --line:#222b36; --line-soft:#1b232d;
+    --text:#e6edf3; --text-2:#b6c2cf; --muted:#7f8c99;
+    --accent:#2bb8a8; --accent-hi:#35c9b7; --accent-ink:#04211d;
+    --ok:#3ddc97; --warn:#e3b341; --danger:#f47067;
+    --r:10px; --r-sm:7px;
+    --font:"Segoe UI Variable Display","Segoe UI",Inter,system-ui,-apple-system,sans-serif;
+    --mono:"Cascadia Code","Cascadia Mono",Consolas,ui-monospace,monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 var(--font);-webkit-font-smoothing:antialiased}
+  button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
+  .app{display:grid;grid-template-columns:212px 1fr;height:100vh;min-height:640px}
+
+  /* ---------- sidebar ---------- */
+  .side{background:#0d1218;border-right:1px solid var(--line-soft);display:flex;flex-direction:column;padding:14px 10px 10px}
+  .brand{display:flex;align-items:center;gap:10px;padding:4px 8px 16px}
+  .mark{width:30px;height:30px;border-radius:8px;background:linear-gradient(160deg,#2bb8a8,#1b7f76);display:grid;place-items:center;color:#06231f;font-weight:800;font-size:15px;letter-spacing:-.5px}
+  .brand b{font-size:16px;font-weight:650;letter-spacing:-.2px}
+  .nav{display:flex;flex-direction:column;gap:2px}
+  .nav button{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:8px;color:var(--text-2);text-align:left;width:100%}
+  .nav button svg{width:17px;height:17px;flex:none;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+  .nav button:hover{background:#141b23;color:var(--text)}
+  .nav button.on{background:#16242a;color:#dff7f4}
+  .nav button.on svg{stroke:var(--accent-hi)}
+  .side .spacer{flex:1}
+  .side-foot{border-top:1px solid var(--line-soft);padding:12px 8px 2px;font-size:12px;color:var(--muted);display:flex;flex-direction:column;gap:6px}
+  .side-foot .row{display:flex;align-items:center;gap:8px}
+  .dot{width:7px;height:7px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 3px rgba(61,220,151,.12)}
+  .dot.off{background:#586470;box-shadow:none}
+  .dot.warn{background:var(--warn);box-shadow:0 0 0 3px rgba(227,179,65,.12)}
+
+  /* ---------- main ---------- */
+  main{overflow:auto;padding:26px 30px 30px}
+  .head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:22px}
+  h1{margin:0;font-size:24px;font-weight:650;letter-spacing:-.3px}
+  .sub{color:var(--muted);font-size:13px;margin-top:3px}
+  .actions{display:flex;gap:8px;align-items:center}
+  .btn{display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 13px;border-radius:8px;font-weight:600;font-size:13px;border:1px solid transparent;transition:background .12s,border-color .12s,color .12s}
+  .btn svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+  .btn.primary{background:var(--accent);color:var(--accent-ink)}
+  .btn.primary:hover{background:var(--accent-hi)}
+  .btn.ghost{background:#131a22;border-color:var(--line);color:var(--text-2)}
+  .btn.ghost:hover{border-color:#2e3a48;color:var(--text);background:#17202a}
+  .btn.quiet{color:var(--text-2);padding:0 10px;height:32px}
+  .btn.quiet:hover{background:#151d26;color:var(--text)}
+  .btn.icon{width:32px;height:32px;padding:0;justify-content:center}
+
+  .online-chip{display:inline-flex;align-items:center;gap:8px;height:34px;padding:0 12px;border:1px solid var(--line);border-radius:8px;font-size:13px;color:var(--text-2);background:#10161d}
+
+  /* ---------- device cards ---------- */
+  .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+  .card{background:var(--panel);border:1px solid var(--line-soft);border-radius:12px;padding:16px 16px 14px;display:flex;flex-direction:column;gap:14px;transition:border-color .12s,background .12s}
+  .card:hover{border-color:#2a3644;background:#121922}
+  .card.feature{grid-column:span 2}
+  .card-top{display:flex;gap:12px;align-items:flex-start}
+  .glyph{width:40px;height:40px;border-radius:9px;background:#17212b;border:1px solid var(--line-soft);display:grid;place-items:center;flex:none}
+  .glyph svg{width:20px;height:20px;stroke:var(--accent-hi);fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+  .glyph.g2 svg{stroke:#9b8cff}
+  .glyph.g3 svg{stroke:#e3b341}
+  .who{flex:1;min-width:0}
+  .who h2{margin:0;font-size:16px;font-weight:650;letter-spacing:-.1px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .tag{font-size:11px;font-weight:600;padding:2px 7px;border-radius:999px;background:#18222c;color:var(--muted);border:1px solid var(--line-soft);letter-spacing:.2px}
+  .who p{margin:2px 0 0;color:var(--muted);font-size:12.5px}
+  .state{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--text-2);white-space:nowrap;padding-top:3px}
+  .meta{display:flex;flex-direction:column;gap:5px;border-top:1px solid var(--line-soft);padding-top:12px;font-size:12.5px}
+  .meta .kv{display:flex;justify-content:space-between;gap:12px}
+  .meta .k{color:var(--muted)}
+  .meta .v{font-family:var(--mono);font-size:12px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .card-foot{display:flex;gap:8px;flex-wrap:wrap}
+  .card-foot .btn{height:33px}
+
+  /* AI helpers strip */
+  .ai{margin-top:16px;background:var(--panel);border:1px solid var(--line-soft);border-radius:12px;padding:14px 16px;display:flex;align-items:center;gap:14px}
+  .ai .glyph{width:36px;height:36px}
+  .ai b{font-size:14px;font-weight:620}
+  .ai p{margin:2px 0 0;color:var(--muted);font-size:12.5px}
+  .ai .grow{flex:1}
+  .avatars{display:flex}
+  .avatars span{width:26px;height:26px;border-radius:50%;border:2px solid var(--panel);margin-left:-6px;display:grid;place-items:center;font-size:10.5px;font-weight:700;color:#0b0f14}
+  .avatars span:first-child{margin-left:0}
+  .av1{background:#d9a25f}.av2{background:#7fb4ff}.av3{background:#65d6a6}
+
+  /* ---------- browse view ---------- */
+  .view{display:none}
+  .view.on{display:block}
+  .crumbs{display:flex;align-items:center;gap:6px;font-family:var(--mono);font-size:12px;color:var(--muted)}
+  .crumbs b{color:var(--text-2);font-weight:500}
+  .crumbs span{opacity:.55}
+  .panes{display:grid;grid-template-columns:1fr 44px 1fr;gap:0;border:1px solid var(--line-soft);border-radius:12px;overflow:hidden;background:var(--panel)}
+  .pane{min-width:0;display:flex;flex-direction:column}
+  .pane-head{padding:12px 14px 8px;border-bottom:1px solid var(--line-soft)}
+  .pane-title{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
+  .pane-title b{font-size:13.5px;font-weight:640}
+  .pane-tools{display:flex;gap:2px}
+  .pane-tools .btn.icon{width:28px;height:28px}
+  .cols{display:grid;grid-template-columns:1fr 78px 118px;gap:10px;padding:7px 14px;color:var(--muted);font-size:11.5px;text-transform:uppercase;letter-spacing:.5px;border-bottom:1px solid var(--line-soft)}
+  .cols span:nth-child(2),.cols span:nth-child(3){text-align:right}
+  .rows{flex:1;padding:4px 0;min-height:232px}
+  .file{display:grid;grid-template-columns:1fr 78px 118px;gap:10px;padding:7px 14px;align-items:center;font-size:13px;color:var(--text-2);cursor:default}
+  .file:hover{background:#16202a}
+  .file.sel{background:#16262b;box-shadow:inset 2px 0 0 var(--accent)}
+  .fname{display:flex;align-items:center;gap:9px;min-width:0}
+  .fname span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .fname svg{width:16px;height:16px;flex:none;stroke:#8ea0b2;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+  .fname.folder svg{stroke:#e3b341}
+  .fname.pkg svg{stroke:#9b8cff}
+  .sz,.dt{text-align:right;font-family:var(--mono);font-size:11.5px;color:var(--muted)}
+  .mid{background:#0f141a;border-left:1px solid var(--line-soft);border-right:1px solid var(--line-soft);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px}
+  .mid .btn.icon{width:30px;height:30px;background:#16202a;border:1px solid var(--line);border-radius:8px}
+  .mid .btn.icon:hover{border-color:#33414f}
+  .empty{padding:22px 14px;color:var(--muted);font-size:12.5px;text-align:center}
+
+  /* ---------- transfers bar ---------- */
+  .transfers{margin-top:12px;background:var(--panel);border:1px solid var(--line-soft);border-radius:12px;padding:10px 14px;display:flex;align-items:center;gap:14px}
+  .transfers .t-title{font-size:12.5px;font-weight:640;color:var(--text-2);display:flex;align-items:center;gap:8px}
+  .bar{flex:1;height:6px;border-radius:99px;background:#1b2530;overflow:hidden}
+  .bar i{display:block;height:100%;width:68%;background:linear-gradient(90deg,#1f8f84,#35c9b7);border-radius:99px}
+  .t-stat{font-family:var(--mono);font-size:11.5px;color:var(--muted);white-space:nowrap}
+  .mock-badge{position:fixed;right:12px;bottom:12px;font-size:11px;color:#6b7785;background:#0f151c;border:1px solid var(--line-soft);padding:4px 8px;border-radius:6px}
+  @media (max-width:980px){.grid{grid-template-columns:1fr}.card.feature{grid-column:span 1}}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div class="brand"><div class="mark">F</div><b>Ferry</b></div>
+    <nav class="nav">
+      <button class="on" data-view="overview" onclick="show('overview',this)">
+        <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>Overview</button>
+      <button data-view="browse" onclick="show('browse',this)">
+        <svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Browse</button>
+      <button>
+        <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="1.5"/><rect x="3" y="13" width="18" height="7" rx="1.5"/><circle cx="7" cy="7.5" r=".8"/><circle cx="7" cy="16.5" r=".8"/></svg>Server</button>
+      <button>
+        <svg viewBox="0 0 24 24"><path d="M12 21s7-4.4 7-10a7 7 0 1 0-14 0c0 5.6 7 10 7 10z"/><circle cx="12" cy="11" r="2.4"/></svg>Sites</button>
+      <button>
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0-1.2-2.9H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.2-2.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.6V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.6 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Settings</button>
+    </nav>
+    <div class="spacer"></div>
+    <div class="side-foot">
+      <div class="row"><span class="dot"></span>Tailscale connected</div>
+      <div class="row"><span class="dot"></span>Server on · port 2121</div>
+      <div style="padding-top:4px;opacity:.7">Ferry mock A · v0.3</div>
+    </div>
+  </aside>
+
+  <main>
+    <!-- ================= OVERVIEW ================= -->
+    <section class="view on" id="v-overview">
+      <div class="head">
+        <div>
+          <h1>Devices</h1>
+          <div class="sub">3 online · reachable over Tailscale, even outside the house</div>
+        </div>
+        <div class="actions">
+          <span class="online-chip"><span class="dot"></span>Tailscale</span>
+          <button class="btn ghost"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Add device</button>
+        </div>
+      </div>
+
+      <div class="grid">
+        <article class="card">
+          <div class="card-top">
+            <div class="glyph"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></div>
+            <div class="who">
+              <h2>4090 <span class="tag">This PC</span></h2>
+              <p>Windows 11 · RTX 4090 · Ferry server</p>
+            </div>
+            <div class="state"><span class="dot"></span>Online</div>
+          </div>
+          <div class="meta">
+            <div class="kv"><span class="k">Tailscale</span><span class="v">100.64.12.3</span></div>
+            <div class="kv"><span class="k">Server</span><span class="v">2121 · on</span></div>
+          </div>
+          <div class="card-foot">
+            <button class="btn primary" onclick="show('browse',document.querySelector('[data-view=browse]'))"><svg viewBox="0 0 24 24"><path d="M4 7a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/></svg>Files</button>
+            <button class="btn ghost"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8"/><path d="M10 10l3 2-3 2z"/></svg>Screen</button>
+            <button class="btn ghost"><svg viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z"/></svg>Play</button>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card-top">
+            <div class="glyph g2"><svg viewBox="0 0 24 24"><path d="M6 9h12a3 3 0 0 1 3 3v2a3 3 0 0 1-3 3h-1l-1.5-2h-7L7 17H6a3 3 0 0 1-3-3v-2a3 3 0 0 1 3-3z"/><path d="M8 12v2M7 13h2M15.5 12.5h.01M17.5 14h.01"/></svg></div>
+            <div class="who">
+              <h2>PS5 <span class="tag">via 4090</span></h2>
+              <p>PlayStation 5 · FW 13.60 nexHEN</p>
+            </div>
+            <div class="state"><span class="dot"></span>Online</div>
+          </div>
+          <div class="meta">
+            <div class="kv"><span class="k">Address</span><span class="v">192.168.1.123:2121</span></div>
+            <div class="kv"><span class="k">Link</span><span class="v">1 connection · queued push</span></div>
+          </div>
+          <div class="card-foot">
+            <button class="btn primary"><svg viewBox="0 0 24 24"><path d="M4 7a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/></svg>Files</button>
+            <button class="btn ghost"><svg viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z"/></svg>Play</button>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card-top">
+            <div class="glyph g3"><svg viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg></div>
+            <div class="who">
+              <h2>Phone <span class="tag">This device</span></h2>
+              <p>Android · Ferry client</p>
+            </div>
+            <div class="state"><span class="dot"></span>Online</div>
+          </div>
+          <div class="meta">
+            <div class="kv"><span class="k">Tailscale</span><span class="v">100.64.12.9</span></div>
+            <div class="kv"><span class="k">Last transfer</span><span class="v">save-data.zip · 2 h ago</span></div>
+          </div>
+          <div class="card-foot">
+            <button class="btn ghost"><svg viewBox="0 0 24 24"><path d="M4 7a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/></svg>Files</button>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card-top">
+            <div class="glyph"><svg viewBox="0 0 24 24"><path d="M5 17a7 7 0 0 1 14 0"/><path d="M2 17h20"/><circle cx="12" cy="6" r="2"/></svg></div>
+            <div class="who">
+              <h2>Laptop <span class="tag">Office</span></h2>
+              <p>Windows 11 · Ferry server off</p>
+            </div>
+            <div class="state"><span class="dot off"></span>Offline</div>
+          </div>
+          <div class="meta">
+            <div class="kv"><span class="k">Tailscale</span><span class="v">100.64.12.14</span></div>
+            <div class="kv"><span class="k">Last seen</span><span class="v">yesterday · 21:40</span></div>
+          </div>
+          <div class="card-foot">
+            <button class="btn ghost"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></button>
+          </div>
+        </article>
+      </div>
+
+      <div class="ai">
+        <div class="glyph"><svg viewBox="0 0 24 24"><rect x="4" y="7" width="16" height="12" rx="3"/><path d="M9 3v3M15 3v3M9.5 13h.01M14.5 13h.01M9.5 16h5"/></svg></div>
+        <div class="grow">
+          <b>AI helpers</b>
+          <p>MCP server is off. Turn it on in Settings → AI helpers to let an assistant browse and queue transfers — with your approval on every write.</p>
+        </div>
+        <div class="avatars"><span class="av1">C</span><span class="av2">G</span><span class="av3">D</span></div>
+      </div>
+    </section>
+
+    <!-- ================= BROWSE ================= -->
+    <section class="view" id="v-browse">
+      <div class="head">
+        <div>
+          <h1>Files <span class="tag" style="vertical-align:middle;margin-left:6px">4090 · FTP</span></h1>
+          <div class="sub">Drag between panes, or drop files from Explorer</div>
+        </div>
+        <div class="actions">
+          <button class="btn ghost"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.3-5.6M4 4v4h4"/></svg>Refresh</button>
+          <button class="btn ghost">Disconnect</button>
+        </div>
+      </div>
+
+      <div class="panes">
+        <div class="pane">
+          <div class="pane-head">
+            <div class="pane-title"><b>This PC</b>
+              <div class="pane-tools">
+                <button class="btn icon quiet" title="Up"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+                <button class="btn icon quiet" title="New folder"><svg viewBox="0 0 24 24"><path d="M4 7a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M12 10v5M9.5 12.5h5"/></svg></button>
+              </div>
+            </div>
+            <div class="crumbs"><b>C:</b><span>›</span><b>Users</b><span>›</span><b>acidz</b><span>›</span><b>Downloads</b></div>
+          </div>
+          <div class="cols"><span>Name</span><span>Size</span><span>Modified</span></div>
+          <div class="rows">
+            <div class="file"><div class="fname folder"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span>PS5 backups</span></div><div class="sz">—</div><div class="dt">today 12:04</div></div>
+            <div class="file sel"><div class="fname pkg"><svg viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg><span>game-update.pkg</span></div><div class="sz">3.3 MB</div><div class="dt">today 12:10</div></div>
+            <div class="file"><div class="fname"><svg viewBox="0 0 24 24"><path d="M14 3v5h5"/><path d="M6 3h8l5 5v13H6z"/></svg><span>save-data.zip</span></div><div class="sz">410 KB</div><div class="dt">today 11:22</div></div>
+            <div class="file"><div class="fname"><svg viewBox="0 0 24 24"><path d="M14 3v5h5"/><path d="M6 3h8l5 5v13H6z"/></svg><span>screenshot-1.png</span></div><div class="sz">1.2 MB</div><div class="dt">yesterday</div></div>
+          </div>
+        </div>
+
+        <div class="mid">
+          <button class="btn icon" title="Upload"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+          <button class="btn icon" title="Download"><svg viewBox="0 0 24 24"><path d="M12 5v14M19 12l-7 7-7-7"/></svg></button>
+        </div>
+
+        <div class="pane">
+          <div class="pane-head">
+            <div class="pane-title"><b>4090 <span class="tag">server</span></b>
+              <div class="pane-tools">
+                <button class="btn icon quiet" title="Up"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+              </div>
+            </div>
+            <div class="crumbs"><b>/</b><span>›</span><b>share</b></div>
+          </div>
+          <div class="cols"><span>Name</span><span>Size</span><span>Modified</span></div>
+          <div class="rows">
+            <div class="file"><div class="fname folder"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span>PS5 backups</span></div><div class="sz">—</div><div class="dt">today 12:04</div></div>
+            <div class="file"><div class="fname"><svg viewBox="0 0 24 24"><path d="M14 3v5h5"/><path d="M6 3h8l5 5v13H6z"/></svg><span>save-data.zip</span></div><div class="sz">410 KB</div><div class="dt">today 11:22</div></div>
+            <div class="file"><div class="fname pkg"><svg viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg><span>game-update.pkg</span></div><div class="sz">3.3 MB</div><div class="dt">today 12:10</div></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="transfers">
+        <div class="t-title">Transfers <span class="tag">1 active</span></div>
+        <span class="t-stat">game-update.pkg → PS5</span>
+        <div class="bar"><i></i></div>
+        <span class="t-stat">68% · 12.4 MB/s</span>
+        <button class="btn icon quiet" title="Pause"><svg viewBox="0 0 24 24"><path d="M9 5v14M15 5v14"/></svg></button>
+        <button class="btn icon quiet" title="Cancel"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
+    </section>
+    <div class="mock-badge">Mock A · Cards grid — not final</div>
+  </main>
+</div>
+<script>
+function show(id, btn){
+  document.querySelectorAll('.view').forEach(v=>v.classList.toggle('on', v.id==='v-'+id));
+  document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('on', b===btn));
+}
+if (location.hash === '#browse') show('browse', document.querySelector('[data-view=browse]'));
+</script>
+</body>
+</html>

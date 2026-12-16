@@ -15,6 +15,13 @@ public sealed class FtpServerOptions
     /// <summary>Emulates old homebrew servers (e.g. PS5 ftpsrv): no MLSD/MLST/EPSV. Used to test client compatibility.</summary>
     public bool LegacyMode { get; set; }
     public IPAddress BindAddress { get; set; } = IPAddress.Any;
+    /// <summary>Decides which connections count as home/Tailscale (plain FTP allowed) and which do not.</summary>
+    public NetworkTrust Trust { get; set; } = NetworkTrust.Default;
+    /// <summary>Trusted (default): only this PC, home (Private/Domain) networks and Tailscale may connect. Anywhere: also
+    /// the internet / public Wi-Fi (router port-forwarding) — those clients must still use TLS.</summary>
+    public AcceptFrom AcceptFrom { get; set; } = AcceptFrom.Trusted;
+    /// <summary>Where users' folders live (the PC's disks unless a platform supplies another).</summary>
+    public Storage.IFileSystem FileSystem { get; set; } = Storage.LocalDiskFileSystem.Instance;
     /// <summary>Public IP to announce in PASV to clients outside the LAN (router port-forwarding). Null = the address the client connected to.</summary>
     public IPAddress? PassiveAddress { get; set; }
     /// <summary>A data transfer with no progress for this long is aborted (dropped Wi-Fi etc.).</summary>
@@ -26,3 +33,5 @@ public sealed class FtpServerOptions
     /// <summary>Test aid: commands answered with 502, to emulate limited servers.</summary>
     internal HashSet<string> DisabledCommands { get; } = new(StringComparer.OrdinalIgnoreCase);
 }
+
+public enum AcceptFrom { Trusted, Anywhere }

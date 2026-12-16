@@ -283,4 +283,43 @@ public class ServerViewModelTests
         Assert.True(settings.StartWithWindows);
         Assert.Contains("Start with Windows", vm.Error);
     }
+
+    [Fact]
+    public async Task Server_uses_the_platform_network_trust()
+    {
+        var trust = new Ferry.Core.Server.NetworkTrust(new Ferry.Core.Server.SystemAdapterLookup(null));
+        var settings = new AppSettings();
+        settings.Server.Port = 0;
+        using var dir = new TempDir();
+        using var share = new TempDir();
+        var paths = new AppPaths(dir.Path);
+        Ferry.Core.Server.FtpServerOptions? seen = null;
+        var vm = new ServerViewModel(paths, () => settings, _ => { }, new UserStore(paths.Users), new RecordingDispatcher(), new FakeDialogs(), trust: trust)
+        {
+            ConfigureOptions = o => { o.BindAddress = IPAddress.Loopback; seen = o; },
+        };
+        await vm.AddUserAsync("ali", "rahsia123", share.Path, false);
+        await vm.StartCommand.ExecuteAsync(null);
+        Assert.Same(trust, seen!.Trust);
+        await vm.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task Editing_a_user_name_renames_instead_of_adding()
+    {
+        using var dir = new TempDir();
+        using var share = new TempDir();
+        var dialogs = new FakeDialogs();
+        var vm = new ServerViewModel(new AppPaths(dir.Path), () => new AppSettings(), _ => { }, new UserStore(dir.Combine("u.json")), new RecordingDispatcher(), dialogs);
+        await vm.AddUserAsync("ali", "lama123", share.Path, false);
+        dialogs.UserAnswer = new UserEdit("abu", "baru123", share.Path, false);
+        await vm.EditUserCommand.ExecuteAsync(vm.Users.Single());
+        Assert.Equal("abu", Assert.Single(vm.Users).Name);
+
+        await vm.AddUserAsync("ali", "x1", share.Path, false);
+        dialogs.UserAnswer = new UserEdit("abu", "y1", share.Path, false);
+        await vm.EditUserCommand.ExecuteAsync(vm.Users.Single(u => u.Name == "ali"));
+        Assert.NotNull(vm.Error);
+        Assert.Equal(2, vm.Users.Count);
+    }
 }

@@ -162,4 +162,36 @@ public class SitesViewModelTests
         await vm.EditCommand.ExecuteAsync(vm.Sites.Single());
         Assert.Equal("AA:BB", store.Sites.Single().ProfileWithoutSecret.PinnedFingerprint);
     }
+
+    [Fact]
+    public void View_screen_opens_a_viewer_for_the_site_host_screen_port_and_login()
+    {
+        using var dir = new TempDir();
+        var store = new SiteStore(dir.Combine("sites.json"), new InMemorySecretStore());
+        var site = store.Save("Rig 4090", new ConnectionProfile("192.168.1.20", 2121, Protocol.FtpsExplicit, "ali", "rahsia123", PinnedFingerprint: "FT:P0"));
+        store.UpdateScreen(site.Id, port: 2200);
+        var opened = new List<(ScreenViewerTarget Target, Action<string> SavePin)>();
+        var vm = new SitesViewModel(store, new FakeDialogs(), (target, savePin) => opened.Add((target, savePin)));
+        Assert.True(vm.CanViewScreen);
+
+        vm.ViewScreenCommand.Execute(vm.Sites.Single());
+        var (t, save) = Assert.Single(opened);
+        Assert.Equal(new ScreenViewerTarget("Rig 4090", "192.168.1.20", 2200, null, "ali", "rahsia123"), t); // FTP pin is not the screen pin
+
+        save("SC:RE:EN");
+        var after = store.Sites.Single();
+        Assert.Equal("SC:RE:EN", after.ScreenFingerprint);
+        Assert.Equal("FT:P0", after.ProfileWithoutSecret.PinnedFingerprint);
+
+        vm.ViewScreenCommand.Execute(vm.Sites.Single()); // next time the screen pin is used
+        Assert.Equal("SC:RE:EN", opened[1].Target.Pin);
+    }
+
+    [Fact]
+    public void Without_a_viewer_view_screen_is_hidden()
+    {
+        var (vm, _, _, dir) = Setup();
+        using var _d = dir;
+        Assert.False(vm.CanViewScreen);
+    }
 }

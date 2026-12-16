@@ -91,6 +91,40 @@ public sealed class DialogService(Func<TopLevel?> topLevel) : IDialogService
         }) == FAContentDialogResult.Primary ? box.Text : null;
     }
 
+    public async Task<Ferry.Screen.Viewer.ScreenCredentials?> AskScreenCredentialsAsync(string host, string? user, string? password)
+    {
+        var useCode = new RadioButton { Content = "Share code from the host", GroupName = "screen-signin", IsChecked = string.IsNullOrEmpty(user) };
+        var useLogin = new RadioButton { Content = "Ferry user on the host", GroupName = "screen-signin", IsChecked = !string.IsNullOrEmpty(user) };
+        var code = new TextBox { PlaceholderText = "6 digits", MaxLength = 6, Width = 140, HorizontalAlignment = HorizontalAlignment.Left };
+        var name = new TextBox { Text = user ?? "", PlaceholderText = "User" };
+        var pass = new TextBox { Text = password ?? "", PasswordChar = '•', PlaceholderText = "Password" };
+        void Sync()
+        {
+            code.IsEnabled = useCode.IsChecked == true;
+            name.IsEnabled = pass.IsEnabled = useLogin.IsChecked == true;
+        }
+        useCode.IsCheckedChanged += (_, _) => Sync();
+        useLogin.IsCheckedChanged += (_, _) => Sync();
+        Sync();
+        var panel = new StackPanel
+        {
+            Spacing = 8, MinWidth = 360,
+            Children =
+            {
+                Text($"{host} doesn't know this device yet. The host still has to allow you after this."),
+                useCode, code, useLogin, name, pass,
+            },
+        };
+        if (await ShowAsync(new FAContentDialog
+            {
+                Title = "Sign in to view the screen", Content = panel, PrimaryButtonText = "Connect", CloseButtonText = "Cancel",
+                DefaultButton = FAContentDialogButton.Primary,
+            }) != FAContentDialogResult.Primary) return null;
+        return useCode.IsChecked == true
+            ? new Ferry.Screen.Viewer.ScreenCredentials(null, null, code.Text?.Trim())
+            : new Ferry.Screen.Viewer.ScreenCredentials(name.Text?.Trim(), pass.Text, null);
+    }
+
     public Task ShowErrorAsync(string title, string message) =>
         ShowAsync(new FAContentDialog { Title = title, Content = Text(message), CloseButtonText = "OK" });
 

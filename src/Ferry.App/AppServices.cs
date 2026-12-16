@@ -33,7 +33,8 @@ public sealed class AppServices
 
     public static AppServices Create(AppPaths paths, ISecretStore secrets, IUiDispatcher ui, ITicker ticker, IDialogService dialogs, Action<string> applyTheme, ILog? log = null,
         IStartupRegistration? startup = null, NetworkTrust? trust = null, Func<Ferry.Screen.Host.IScreenSource>? screenSource = null,
-        Func<IReadOnlyList<string>>? monitors = null)
+        Func<IReadOnlyList<string>>? monitors = null, Func<Ferry.Screen.Viewer.IScreenDecoder>? decoder = null,
+        Action<ScreenViewerViewModel>? showViewer = null)
     {
         log ??= new FileLog(paths.Logs);
         startup ??= NoStartup.Instance;
@@ -42,13 +43,21 @@ public sealed class AppServices
         var settings = store.Load();
         applyTheme(settings.Theme);
         var sites = LoadOrReset(paths.Sites, p => new SiteStore(p, secrets));
+        // This device's remote-screen identity (P-256; private key in the DPAPI secret store), made on first use.
+        var identity = new Lazy<Ferry.Screen.Auth.DeviceIdentity>(() => Ferry.Screen.Auth.DeviceIdentity.LoadOrCreate(secrets));
         var users = LoadOrReset(paths.Users, p => new UserStore(p));
         AppServices? self = null;
         void Save(AppSettings s) => self?._settingsStore.Save(s);
         var main = new MainViewModel(
             new BrowseViewModel(sites, dialogs, ticker, () => settings),
             new ServerViewModel(paths, () => settings, Save, users, ui, dialogs, startup, trust),
-            new SitesViewModel(sites, dialogs),
+            new SitesViewModel(sites, dialogs, decoder == null || showViewer == null ? null : (target, savePin) =>
+            {
+                var trust = new DialogCertificateTrust(dialogs);
+                showViewer(new ScreenViewerViewModel(target,
+                    pin => new Ferry.Screen.Viewer.ScreenClient(target.Host, target.Port, pin, trust, identity.Value, Environment.MachineName),
+                    decoder, dialogs, ui, savePin));
+            }),
             new SettingsViewModel(() => settings, Save, applyTheme),
             new RemoteScreenViewModel(paths, () => settings, Save, users, ui, dialogs, log, screenSource, monitors, trust, ticker));
         self = new AppServices(paths, settings, store, main, log) { _startup = startup };

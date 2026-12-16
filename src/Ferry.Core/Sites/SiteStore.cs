@@ -34,7 +34,11 @@ public sealed class SiteStore
         {
             var existing = id is { } g ? _sites.FirstOrDefault(s => s.Id == g) : null;
             var site = new Site(existing?.Id ?? Guid.NewGuid(), name, profile with { Password = null }, folder,
-                existing?.LastRemotePath, existing?.LastLocalPath);
+                existing?.LastRemotePath, existing?.LastLocalPath)
+            {
+                ScreenPort = existing?.ScreenPort ?? Site.DefaultScreenPort,
+                ScreenFingerprint = existing?.ScreenFingerprint,
+            };
             if (string.IsNullOrEmpty(profile.Password)) _secrets.Remove(Key(site.Id));
             else _secrets.Set(Key(site.Id), profile.Password);
             if (existing != null) _sites[_sites.IndexOf(existing)] = site; else _sites.Add(site);
@@ -58,6 +62,10 @@ public sealed class SiteStore
 
     public void UpdatePin(Guid id, string fingerprint) =>
         Update(id, s => s with { ProfileWithoutSecret = s.ProfileWithoutSecret with { PinnedFingerprint = fingerprint } });
+
+    /// <summary>Remote screen port and/or pinned certificate (null leaves a value as it is).</summary>
+    public void UpdateScreen(Guid id, int? port = null, string? fingerprint = null) =>
+        Update(id, s => s with { ScreenPort = port ?? s.ScreenPort, ScreenFingerprint = fingerprint ?? s.ScreenFingerprint });
 
     public void UpdateLastPaths(Guid id, string? remote, string? local) =>
         Update(id, s => s with { LastRemotePath = remote, LastLocalPath = local });

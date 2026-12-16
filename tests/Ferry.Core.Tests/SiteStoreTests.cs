@@ -78,4 +78,35 @@ public class SiteStoreTests
         Assert.Equal("h2", store.Sites[0].ProfileWithoutSecret.Host);
         Assert.Null(secrets.Get($"site:{a.Id}"));
     }
+
+    [Fact]
+    public void Old_sites_json_without_screen_fields_loads_with_port_2122()
+    {
+        using var dir = new TempDir();
+        var json = dir.Combine("sites.json");
+        File.WriteAllText(json, """
+            [{"Id":"3f2504e0-4f89-11d3-9a0c-0305e82c3301","Name":"Rig","ProfileWithoutSecret":{"Host":"10.0.0.5","Port":2121,
+              "Protocol":"FtpsExplicit","User":"ali","PinnedFingerprint":"AA:BB","MaxConnections":2},"Folder":null,
+              "LastRemotePath":"/","LastLocalPath":null}]
+            """);
+        var site = Assert.Single(new SiteStore(json, new InMemorySecretStore()).Sites);
+        Assert.Equal(2122, site.ScreenPort);
+        Assert.Null(site.ScreenFingerprint);
+        Assert.Equal("AA:BB", site.ProfileWithoutSecret.PinnedFingerprint);
+    }
+
+    [Fact]
+    public void Screen_pin_and_port_survive_reload_and_editing_the_site()
+    {
+        using var dir = new TempDir();
+        var json = dir.Combine("sites.json");
+        var secrets = new InMemorySecretStore();
+        var store = new SiteStore(json, secrets);
+        var site = store.Save("Rig", new ConnectionProfile("10.0.0.5", 2121, Protocol.FtpsExplicit, "ali", "x"));
+        store.UpdateScreen(site.Id, port: 2200, fingerprint: "11:22");
+        store.Save("Rig renamed", new ConnectionProfile("10.0.0.5", 2121, Protocol.FtpsExplicit, "ali", "x"), id: site.Id);
+        var s = Assert.Single(new SiteStore(json, secrets).Sites);
+        Assert.Equal((2200, "11:22"), (s.ScreenPort, s.ScreenFingerprint));
+        Assert.Null(s.ProfileWithoutSecret.PinnedFingerprint); // the screen pin is its own field
+    }
 }

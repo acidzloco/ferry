@@ -33,7 +33,7 @@ public sealed class ScreenEndedException(string reason) : IOException($"Screen s
 /// first when the host offers it; acks every frame after the consumer has taken it, plus a heartbeat every 2 s.
 /// </summary>
 public sealed class ScreenClient(string host, int port, string? pinnedFingerprint, ICertificateTrust trust,
-    DeviceIdentity identity, string deviceName) : IAsyncDisposable
+    DeviceIdentity identity, string deviceName) : IScreenConnection
 {
     private static readonly TimeSpan Heartbeat = TimeSpan.FromSeconds(2);
     private readonly SemaphoreSlim _write = new(1, 1);

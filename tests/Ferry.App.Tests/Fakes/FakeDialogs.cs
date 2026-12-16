@@ -34,5 +34,12 @@ public sealed class FakeDialogs : IDialogService
         lock (this) Approvals.Add((device, ip));
         return Task.FromResult(ApprovalAnswer);
     }
+    public Ferry.Screen.Viewer.ScreenCredentials? ScreenCredentialsAnswer { get; set; }
+    public List<(string Host, string? User, string? Password)> ScreenCredentialPrompts { get; } = [];
+    public Task<Ferry.Screen.Viewer.ScreenCredentials?> AskScreenCredentialsAsync(string host, string? user, string? password)
+    {
+        lock (this) ScreenCredentialPrompts.Add((host, user, password));
+        return Task.FromResult(ScreenCredentialsAnswer);
+    }
     public Task ShowErrorAsync(string title, string message) { lock (this) Errors.Add(message); return Task.CompletedTask; }
 }

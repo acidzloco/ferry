@@ -34,6 +34,9 @@ public partial class App : Application
     /// Null = remote screen hosting is not available on this platform.</summary>
     public static Func<Ferry.Screen.Host.IScreenSource>? CreateScreenSource { get; set; }
 
+    /// <summary>Set by the platform head: an H.264 decoder for viewing a remote screen (null = viewing unavailable).</summary>
+    public static Func<Ferry.Screen.Viewer.IScreenDecoder>? CreateDecoder { get; set; }
+
     /// <summary>Set by the platform head: the monitors a user can pick to share ("Monitor 1 — 1920×1080", …).</summary>
     public static Func<IReadOnlyList<string>>? ListMonitors { get; set; }
 
@@ -95,7 +98,11 @@ public partial class App : Application
         });
         var services = AppServices.Create(paths, CreateSecretStore!(paths), new AvaloniaUiDispatcher(), new AvaloniaTicker(),
             dialogs, ApplyTheme, startup: CreateStartup?.Invoke(), trust: CreateNetworkTrust?.Invoke(),
-            screenSource: CreateScreenSource, monitors: ListMonitors);
+            screenSource: CreateScreenSource, monitors: ListMonitors, decoder: CreateDecoder, showViewer: vm =>
+            {
+                new Views.ScreenViewerWindow { DataContext = vm }.Show();
+                _ = vm.StartAsync(); // reports its own errors in the window
+            });
         var log = services.Log;
         _log = log;
         InstallSafetyNet(log, dialogs);

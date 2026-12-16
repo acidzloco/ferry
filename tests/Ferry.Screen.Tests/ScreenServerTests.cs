@@ -370,6 +370,29 @@ public class ScreenServerTests
     }
 
     [Fact]
+    public void A_lock_and_unlock_fits_inside_the_unavailable_timeout()
+    {
+        // Win+L, then PIN: Windows reports the lock for well over 10 s (owner's test, 2026-12-16).
+        Assert.Equal(TimeSpan.FromSeconds(30), new ScreenServerOptions().UnavailableTimeout);
+    }
+
+    [Fact]
+    public async Task Turning_remote_screen_off_always_tells_the_viewer_why()
+    {
+        // Stop used to cancel the session before giving the reason: sometimes the viewer saw the connection just end.
+        for (var i = 0; i < 25; i++)
+        {
+            await using var h = await ScreenHost.StartAsync();
+            await using var v = await RawViewer.ConnectAsync(h.Server.Port);
+            await v.ExpectStreamingAsync(await v.LoginAsync("password", ScreenHost.User, ScreenHost.Pass));
+            await v.NextFrameAsync();
+            await h.Server.StopAsync();
+            var e = await Assert.ThrowsAnyAsync<Exception>(async () => { while (true) await v.NextFrameAsync(); });
+            Assert.Equal($"bye: remote screen turned off (round {i})", $"{e.Message} (round {i})");
+        }
+    }
+
+    [Fact]
     public async Task A_screen_that_stays_unavailable_ends_the_session_with_a_reason()
     {
         await using var h = await ScreenHost.StartAsync(o => o.UnavailableTimeout = TimeSpan.FromMilliseconds(500));
@@ -384,6 +407,21 @@ public class ScreenServerTests
     }
 
     [Fact]
+    public async Task No_first_picture_yet_is_not_logged_as_a_pause()
+    {
+        // A fresh capture has no frame for a moment at start: that is not the screen being locked.
+        await using var h = await ScreenHost.StartAsync(o => o.UnavailableTimeout = TimeSpan.FromSeconds(5));
+        h.Log.Unavailable = true;
+        await using var v = await RawViewer.ConnectAsync(h.Server.Port);
+        await v.ExpectStreamingAsync(await v.LoginAsync("password", ScreenHost.User, ScreenHost.Pass));
+        await Task.Delay(300);
+        h.Log.Unavailable = false;
+        await v.NextFrameAsync();
+        await Task.Delay(100);
+        Assert.DoesNotContain(h.Activity.ToList(), a => a.Contains("picture paused") || a.Contains("picture back"));
+    }
+
+    [Fact]
     public async Task A_short_unavailability_recovers_without_ending()
     {
         await using var h = await ScreenHost.StartAsync(o => o.UnavailableTimeout = TimeSpan.FromSeconds(2));
@@ -391,10 +429,13 @@ public class ScreenServerTests
         await v.ExpectStreamingAsync(await v.LoginAsync("password", ScreenHost.User, ScreenHost.Pass));
         await v.NextFrameAsync();
         h.Log.Unavailable = true;
-        await Task.Delay(500);
+        await WaitUntil(() => h.Activity.Any(a => a.Contains("picture paused")));
+        await Task.Delay(300);
         h.Log.Unavailable = false;
         await v.NextFrameAsync();
         Assert.NotNull(h.Server.Active);
+        await WaitUntil(() => h.Activity.Any(a => a.Contains("picture back")));
+        Assert.Single(h.Activity.ToList(), a => a.Contains("picture paused")); // once per pause, not per frame
     }
 
     [Fact]

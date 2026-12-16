@@ -210,12 +210,15 @@ public class DesktopDuplicationCaptureTests
         public CaptureLayout Layout { get; } = CaptureLayout.Compute([new OutputRect(0, 0, index == 0 ? 1920 : 3840, index == 0 ? 1080 : 2160)], 1920, 1080);
         public bool Disposed;
         public bool FailNext;
+        /// <summary>False = Windows has no new picture (nothing changed, or the desktop isn't being drawn).</summary>
+        public bool Deliver = true;
         private int _calls;
 
         public bool Acquire(Span<byte> canvas, int canvasW, int canvasH, int stride, int offX, int offY, int timeoutMs, PointerState pointer)
         {
             if (_calls++ < failAcquires) throw new CaptureLostException("screen locked");
             if (FailNext) { FailNext = false; throw new CaptureLostException("screen locked"); }
+            if (!Deliver) return false;
             for (var y = 0; y < Layout.Height; y++)
                 canvas.Slice((y + offY) * stride + offX * 4, Layout.Width * 4).Fill((byte)(100 + index));
             return true;
@@ -274,5 +277,62 @@ public class DesktopDuplicationCaptureTests
         var f = capture.Next(TimeSpan.Zero)!;
         Assert.Equal((1920, 1080), (f.Width, f.Height));
         Assert.Equal(101, f.Bgra.Span[0]); // the 4K desktop at level 1 fills 1920x1080 exactly
+    }
+
+    [Fact]
+    public void A_rebuilt_capture_shows_nothing_until_windows_gives_a_real_picture()
+    {
+        // Win+L: capture is lost, rebuilt while the lock screen shows, and Windows draws no desktop frames.
+        var time = new FakeTimeProvider();
+        var sets = new List<FakeSet>();
+        var capture = new DesktopDuplicationCapture(ScreenScope.AllMonitors, 1920, (_, _, _) =>
+        {
+            var s = new FakeSet(0, 0) { Deliver = sets.Count == 0 };
+            sets.Add(s);
+            return s;
+        }, time);
+        Assert.NotNull(capture.Next(TimeSpan.Zero));
+        sets[0].FailNext = true;
+        Assert.Null(capture.Next(TimeSpan.Zero)); // lost
+        time.Advance(TimeSpan.FromSeconds(1.1));
+        Assert.Null(capture.Next(TimeSpan.Zero)); // rebuilt, but no picture yet: not a black frame
+        Assert.Null(capture.Next(TimeSpan.Zero));
+        Assert.False(capture.Available);
+
+        sets[1].Deliver = true; // unlocked
+        var f = capture.Next(TimeSpan.Zero);
+        Assert.NotNull(f);
+        Assert.Equal(100, f.Bgra.Span[0]);
+        Assert.True(capture.Available);
+
+        sets[1].Deliver = false; // a still desktop: the last picture stays
+        Assert.Equal(100, capture.Next(TimeSpan.Zero)!.Bgra.Span[0]);
+    }
+
+    [Fact]
+    public void Not_on_the_user_desktop_means_unavailable_until_back()
+    {
+        var time = new FakeTimeProvider();
+        var onDesktop = true;
+        var sets = new List<FakeSet>();
+        var capture = new DesktopDuplicationCapture(ScreenScope.AllMonitors, 1920, (_, _, _) =>
+        {
+            var s = new FakeSet(0, 0);
+            sets.Add(s);
+            return s;
+        }, time, () => onDesktop);
+        var unavailable = new List<string>();
+        capture.Unavailable += unavailable.Add;
+        Assert.NotNull(capture.Next(TimeSpan.Zero));
+
+        onDesktop = false; // lock screen / sign-in / UAC: even if Windows still hands out frames
+        for (var i = 0; i < 5; i++) { Assert.Null(capture.Next(TimeSpan.Zero)); time.Advance(TimeSpan.FromSeconds(2)); }
+        Assert.Single(unavailable);
+        Assert.True(sets[0].Disposed);
+        Assert.Single(sets); // no rebuilding while the user's desktop isn't showing
+
+        onDesktop = true;
+        Assert.NotNull(capture.Next(TimeSpan.Zero)); // back at once, no extra wait
+        Assert.True(capture.Available);
     }
 }

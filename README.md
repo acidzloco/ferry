@@ -65,7 +65,7 @@ encoder when there is one).
 - **Trusted networks only**: this PC, your home network and Tailscale can ask; anything else is refused,
   even if the FTP server is set to accept from anywhere. From outside, use Tailscale (section below).
 - Locked screen, UAC prompts and the sign-in screen are never shown. A short one is waited out; if the screen
-  stays unavailable for 10 s (locked, signed out, the shared monitor unplugged) the session ends and the viewer
+  stays unavailable for 30 s (locked, signed out, the shared monitor unplugged) the session ends and the viewer
   is told why.
 
 **On the viewing PC: Sites → View screen**
@@ -180,7 +180,7 @@ Just a normal FTP site: host = PS5 IP, port **2121**, protocol FTP, max connecti
 - [ ] 4090 → laptop on the LAN: host *Ask every time*, laptop Sites → View screen → fingerprint matches the
       host's Server page → sign in → Allow once → picture within ~2 s; check the fps / Mbit/s / lag line.
 - [ ] All monitors vs one monitor (change *Share* while watching → the picture switches).
-- [ ] Win+L for a few seconds → picture comes back by itself; stay locked > 10 s → viewer told "screen can't be shown".
+- [ ] Win+L for a few seconds → picture comes back by itself; stay locked > 30 s → viewer told "screen can't be shown".
 - [ ] Unplug (or turn off) a monitor on the host while watching → picture keeps going / recovers.
 - [ ] Deny → viewer says "The host declined." Do nothing for 30 s → the same (timeout = Deny).
 - [ ] Always allow this device → reconnect → no prompt in *Only my allowed devices*, but the corner notice + tray tooltip

@@ -81,6 +81,8 @@ public sealed class ScreenServer
 
     public Task StopAsync()
     {
+        // The reason first: cancelling the listener also cancels the session, which would then end without a Bye.
+        EndSession("remote screen turned off");
         TcpListener? listener;
         lock (_gate)
         {
@@ -91,7 +93,6 @@ public sealed class ScreenServer
             Port = 0;
         }
         listener?.Stop();
-        EndSession("remote screen turned off");
         return Task.CompletedTask;
     }
 
@@ -447,6 +448,7 @@ public sealed class ScreenServer
 
             var reader = Task.Run(() => ReadLoopAsync(ct), CancellationToken.None);
             long? unavailableSince = null;
+            var sentAny = false; // a fresh capture has no picture for a moment: only a pause after a frame is a real one
             try
             {
                 while (!ct.IsCancellationRequested)
@@ -480,6 +482,8 @@ public sealed class ScreenServer
                     {
                         // Locked, UAC / sign-in screen, monitor gone: tell the viewer rather than freeze if it lasts.
                         var now = Environment.TickCount64;
+                        if (unavailableSince == null && sentAny)
+                            server.Log($"Remote screen: picture paused for {name} — the screen is locked or can't be shown");
                         unavailableSince ??= now;
                         if (now - unavailableSince.Value > (long)o.UnavailableTimeout.TotalMilliseconds)
                         {
@@ -488,6 +492,8 @@ public sealed class ScreenServer
                         }
                         continue;
                     }
+                    if (unavailableSince != null && sentAny) server.Log($"Remote screen: picture back for {name}");
+                    sentAny = true;
                     unavailableSince = null;
                     if (Admit(frame) is not { } wirePts) continue;
                     await Send(new Frame(wirePts, frame.Key, frame.Data));

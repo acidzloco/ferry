@@ -88,6 +88,31 @@ public class BrowseViewModelTests
     }
 
     [Fact]
+    public async Task Send_and_Get_on_a_row_transfer_just_that_file()
+    {
+        await using var server = await LocalServer.StartAsync();
+        File.WriteAllText(Path.Combine(server.Root.Path, "r.bin"), "rr");
+        using var dir = new TempDir();
+        var src = Directory.CreateDirectory(dir.Combine("src")).FullName;
+        File.WriteAllText(Path.Combine(src, "a.txt"), "a");
+        File.WriteAllText(Path.Combine(src, "b.txt"), "b");
+        var b = NewBrowse(dir);
+        await using var _c = b.Connection;
+        await QuickConnectAsync(b, server);
+        await b.Local.NavigateAsync(src);
+
+        await b.Local.QuickActionCommand.ExecuteAsync(b.Local.Entries.Single(e => e.Name == "a.txt"));
+        await b.PendingRefresh!;
+        Assert.Equal("a", File.ReadAllText(Path.Combine(server.Root.Path, "a.txt")));
+        Assert.False(File.Exists(Path.Combine(server.Root.Path, "b.txt")));
+
+        Assert.Equal("Get", b.Remote.QuickActionText(b.Remote.Entries.Single(e => e.Name == "r.bin")));
+        await b.Remote.QuickActionCommand.ExecuteAsync(b.Remote.Entries.Single(e => e.Name == "r.bin"));
+        await b.PendingRefresh!;
+        Assert.Equal("rr", File.ReadAllText(Path.Combine(src, "r.bin")));
+    }
+
+    [Fact]
     public void Protocol_change_sets_default_port_unless_typed()
     {
         using var dir = new TempDir();

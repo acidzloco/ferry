@@ -11,6 +11,26 @@ public partial class BrowsePage : UserControl
         RemotePane.FilesDropped += HandleRemoteDropAsync;
         RemotePane.EntriesDropped += drag => HandleRemoteDropAsync(drag.Entries.Select(e => e.FullPath).ToList());
         LocalPane.EntriesDropped += HandleLocalDropAsync;
+        DataContextChanged += (_, _) =>
+        {
+            if (Vm is not { } vm) return;
+            vm.Queue.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(QueueViewModel.HasRows)) SizeQueue(vm.Queue.HasRows);
+            };
+            SizeQueue(vm.Queue.HasRows);
+        };
+    }
+
+    private GridLength _queueHeight = new(220);
+
+    /// <summary>No transfers: the queue shrinks to a thin bar (and remembers the height the user dragged it to).</summary>
+    private void SizeQueue(bool hasRows)
+    {
+        var row = Layout.RowDefinitions[4];
+        if (!hasRows && row.Height.IsAbsolute) _queueHeight = row.Height;
+        row.Height = hasRows ? _queueHeight : GridLength.Auto;
+        QueueSplitter.IsVisible = hasRows;
     }
 
     private BrowseViewModel? Vm => DataContext as BrowseViewModel;

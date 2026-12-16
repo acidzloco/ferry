@@ -28,9 +28,17 @@ public partial class FilePaneView : UserControl
         };
         PathBox.KeyDown += async (_, e) =>
         {
+            if (e.Key == Key.Escape) { e.Handled = true; ShowPathBox(false); return; }
             if (e.Key != Key.Enter || Pane is not { } pane) return;
             e.Handled = true;
-            await pane.NavigateAsync(PathBox.Text?.Trim() ?? "");
+            if (await pane.NavigateAsync(PathBox.Text?.Trim() ?? "")) ShowPathBox(false);
+        };
+        PathBox.LostFocus += (_, _) => ShowPathBox(false);
+        EditPathButton.Click += (_, _) => ShowPathBox(!PathBox.IsVisible);
+        // Keep the deepest folder in view: scroll the crumb bar to its end whenever it grows or shrinks.
+        CrumbScroller.ScrollChanged += (_, e) =>
+        {
+            if (e.ExtentDelta.X != 0 || e.ViewportDelta.X != 0) ScrollCrumbsToEnd();
         };
         AddHandler(KeyDownEvent, OnKeyDown, RoutingStrategies.Tunnel);
         // Keyboard shortcuts must work even in an empty folder (an empty list has nothing focusable).
@@ -77,11 +85,29 @@ public partial class FilePaneView : UserControl
 
     private FilePaneViewModel? Pane => DataContext as FilePaneViewModel;
 
+    private void ScrollCrumbsToEnd() =>
+        CrumbScroller.Offset = new Vector(Math.Max(0, CrumbScroller.Extent.Width - CrumbScroller.Viewport.Width), 0);
+
+    /// <summary>Swaps the crumb bar for a box to type a path into (Enter goes, Esc cancels).</summary>
+    internal void ShowPathBox(bool show)
+    {
+        PathBox.IsVisible = show;
+        CrumbScroller.IsVisible = !show;
+        if (!show) return;
+        PathBox.Text = Pane?.Path;
+        PathBox.Focus();
+        PathBox.SelectAll();
+    }
+
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
         if (change.Property == TitleProperty) TitleText.Text = Title;
-        if (change.Property == EmptyPathTextProperty) PathBox.PlaceholderText = EmptyPathText;
+        if (change.Property == EmptyPathTextProperty)
+        {
+            PathBox.PlaceholderText = EmptyPathText;
+            EmptyCrumb.Text = EmptyPathText;
+        }
     }
 
     private void SyncSelection()

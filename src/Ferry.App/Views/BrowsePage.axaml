@@ -7,11 +7,9 @@
              xmlns:v="using:Ferry.App.Views"
              x:Class="Ferry.App.Views.BrowsePage"
              x:DataType="vm:BrowseViewModel">
-  <Grid RowDefinitions="Auto,Auto,*,6,220" Margin="16">
+  <Grid x:Name="Layout" RowDefinitions="Auto,Auto,*,6,220" Margin="20,18,20,16">
     <!-- Quick connect -->
-    <Border CornerRadius="8" Padding="10" BorderThickness="1"
-            Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+    <Border Classes="card" Padding="12">
       <Grid ColumnDefinitions="2*,80,150,*,*,Auto,Auto" ColumnSpacing="8">
         <TextBox x:Name="QuickConnectHost" Text="{Binding Host}" PlaceholderText="Host or IP (e.g. 192.168.1.50)" />
         <TextBox Grid.Column="1" Text="{Binding Port}" PlaceholderText="Port" />
@@ -24,46 +22,46 @@
         </ComboBox>
         <TextBox Grid.Column="3" Text="{Binding User}" PlaceholderText="User (blank = anonymous)" />
         <TextBox Grid.Column="4" Text="{Binding Password}" PasswordChar="•" PlaceholderText="Password" />
-        <Button Grid.Column="5" Classes="accent" Content="Connect" Command="{Binding QuickConnectCommand}"
+        <Button Grid.Column="5" Classes="primary" Content="Connect" Command="{Binding QuickConnectCommand}"
                 IsVisible="{Binding !Connection.IsConnected}" />
-        <Button Grid.Column="5" Content="Disconnect" Command="{Binding DisconnectCommand}"
+        <Button Grid.Column="5" Classes="ghost" Content="Disconnect" Command="{Binding DisconnectCommand}"
                 IsVisible="{Binding Connection.IsConnected}" />
         <StackPanel Grid.Column="6" Orientation="Horizontal" VerticalAlignment="Center" Spacing="6">
           <Ellipse Width="10" Height="10" Fill="{DynamicResource Ferry.Mint}" IsVisible="{Binding Connection.IsConnected}" />
           <Ellipse Width="10" Height="10" Fill="{DynamicResource Ferry.Offline}" IsVisible="{Binding !Connection.IsConnected}" />
-          <TextBlock Text="{Binding Connection.Title}" VerticalAlignment="Center" Opacity="0.8" />
+          <TextBlock Classes="meta mono" Text="{Binding Connection.Title}" VerticalAlignment="Center" />
         </StackPanel>
       </Grid>
     </Border>
-    <TextBlock Grid.Row="1" Text="{Binding Error}" Foreground="{DynamicResource Ferry.Red}" Margin="4,6,0,0" TextWrapping="Wrap"
+    <TextBlock Grid.Row="1" Classes="error" Text="{Binding Error}" Margin="4,6,0,0" TextWrapping="Wrap"
                IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
 
     <!-- Panes -->
-    <Grid Grid.Row="2" ColumnDefinitions="*,Auto,*" Margin="0,10,0,0">
+    <Grid Grid.Row="2" ColumnDefinitions="*,Auto,*" Margin="0,12,0,0">
       <v:FilePaneView x:Name="LocalPane" Title="This PC" EmptyPathText="This PC" DataContext="{Binding Local}" />
       <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="10" Margin="10,0">
-        <Button Classes="accent" Command="{Binding UploadCommand}" ToolTip.Tip="Upload selected to the server" Padding="10">
+        <Button Classes="primary" Command="{Binding UploadCommand}" ToolTip.Tip="Upload selected to the server" Padding="10">
           <ui:FASymbolIcon Symbol="Upload" />
         </Button>
-        <Button Command="{Binding DownloadCommand}" ToolTip.Tip="Download selected to this PC" Padding="10">
+        <Button Classes="ghost" Command="{Binding DownloadCommand}" ToolTip.Tip="Download selected to this PC" Padding="10">
           <ui:FASymbolIcon Symbol="Download" />
         </Button>
       </StackPanel>
       <Panel Grid.Column="2">
         <v:FilePaneView x:Name="RemotePane" Title="Server" DataContext="{Binding Remote}" />
-        <Border Background="{DynamicResource Ferry.Overlay}" CornerRadius="8" IsVisible="{Binding Remote.IsDisconnected}">
+        <Border Background="{DynamicResource Ferry.Overlay}" CornerRadius="16" IsVisible="{Binding Remote.IsDisconnected}">
           <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="10">
-            <TextBlock Text="Disconnected" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center" />
-            <TextBlock Text="{Binding Remote.Error}" TextWrapping="Wrap" MaxWidth="360" Opacity="0.8" HorizontalAlignment="Center" />
-            <Button Classes="accent" Content="Reconnect" Command="{Binding Remote.ReconnectCommand}" HorizontalAlignment="Center" />
+            <TextBlock Classes="cardTitle" Text="Disconnected" FontSize="18" HorizontalAlignment="Center" />
+            <TextBlock Classes="meta" Text="{Binding Remote.Error}" TextWrapping="Wrap" MaxWidth="360" HorizontalAlignment="Center" />
+            <Button Classes="primary" Content="Reconnect" Command="{Binding Remote.ReconnectCommand}" HorizontalAlignment="Center" />
           </StackPanel>
         </Border>
-        <TextBlock Text="Not connected — enter a host above or pick a site" Opacity="0.6"
+        <TextBlock Classes="meta" Text="Not connected — enter a host above or pick a site"
                    HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !Connection.IsConnected}" />
       </Panel>
     </Grid>
 
-    <GridSplitter Grid.Row="3" Background="Transparent" ResizeDirection="Rows" />
-    <v:QueueView Grid.Row="4" DataContext="{Binding Queue}" />
+    <GridSplitter x:Name="QueueSplitter" Grid.Row="3" Background="Transparent" ResizeDirection="Rows" />
+    <v:QueueView x:Name="QueuePanel" Grid.Row="4" DataContext="{Binding Queue}" />
   </Grid>
 </UserControl>

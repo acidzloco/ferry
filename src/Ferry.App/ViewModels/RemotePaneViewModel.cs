@@ -61,6 +61,10 @@ public sealed partial class RemotePaneViewModel(ConnectionViewModel connection, 
 
     protected override string Combine(string dir, string name) => dir.TrimEnd('/') + "/" + name;
 
+    public override string TransferVerb => "Get";
+
+    protected override IReadOnlyList<Breadcrumb> SplitPath(string path) => Breadcrumb.Unix(path);
+
     protected override Task CreateDirectoryCoreAsync(string path) => Connection.UseBrowserAsync(r => r.CreateDirectoryAsync(path, CancellationToken.None));
 
     protected override Task RenameCoreAsync(string from, string to) => Connection.UseBrowserAsync(r => r.RenameAsync(from, to, CancellationToken.None));

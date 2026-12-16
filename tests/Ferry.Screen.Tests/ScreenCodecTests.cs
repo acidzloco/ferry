@@ -137,4 +137,56 @@ public class ScreenCodecTests
         Assert.Contains("Frame", e.Message);
         Assert.Equal(1, ms.Position); // only the type byte was read
     }
+
+    [Fact]
+    public async Task Audio_round_trips_with_its_payload()
+    {
+        var data = new byte[300];
+        new Random(7).NextBytes(data);
+        var a = Assert.IsType<Audio>(await RoundTrip(new Audio(1234, data)));
+        Assert.Equal(1234, a.PtsMs);
+        Assert.Equal(data, a.Data.ToArray());
+    }
+
+    [Fact]
+    public async Task AudioState_round_trips()
+    {
+        var s = Assert.IsType<AudioState>(await RoundTrip(new AudioState(false)));
+        Assert.Equal(new AudioState(false, "opus", 48000, 2, 20), s);
+    }
+
+    [Fact]
+    public async Task Audio_payload_over_4_KiB_is_refused_before_allocating()
+    {
+        var json = """{"PtsMs":1}"""u8.ToArray();
+        var ms = Raw((byte)MessageType.Audio, (uint)json.Length, json, ScreenProtocol.MaxAudioBytes + 1u);
+        var e = await Assert.ThrowsAsync<ScreenProtocolException>(() => ScreenCodec.ReadAsync(ms, CancellationToken.None).AsTask());
+        Assert.Equal("Audio packet too large.", e.Message);
+        Assert.Equal(ms.Length, ms.Position); // stopped at the length: no payload bytes were there to read, none were asked for
+    }
+
+    [Fact]
+    public async Task Writing_an_oversized_audio_packet_is_refused()
+    {
+        await Assert.ThrowsAsync<ScreenProtocolException>(() =>
+            ScreenCodec.WriteAsync(new MemoryStream(), new Audio(1, new byte[ScreenProtocol.MaxAudioBytes + 1]), CancellationToken.None).AsTask());
+    }
+
+    [Fact]
+    public async Task Payload_on_a_non_payload_message_is_refused()
+    {
+        var json = """{"On":true}"""u8.ToArray();
+        var ms = Raw((byte)MessageType.AudioState, (uint)json.Length, json, 1, [0]);
+        var e = await Assert.ThrowsAsync<ScreenProtocolException>(() => ScreenCodec.ReadAsync(ms, CancellationToken.None).AsTask());
+        Assert.Equal("Unexpected payload.", e.Message);
+    }
+
+    [Fact]
+    public async Task Unknown_json_fields_are_skipped()
+    {
+        var json = """{"Version":1,"DeviceName":"New","DevicePublicKey":"AQID","Features":["paused","audio"],"x":1}"""u8.ToArray();
+        var h = Assert.IsType<Hello>(await ScreenCodec.ReadAsync(Raw((byte)MessageType.Hello, (uint)json.Length, json), CancellationToken.None));
+        Assert.Equal(["paused", "audio"], h.Features!);
+        Assert.Equal(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Skip, ScreenCodec.JsonOptions.UnmappedMemberHandling);
+    }
 }

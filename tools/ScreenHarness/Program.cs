@@ -18,6 +18,7 @@ switch (args[0])
     case "--monitors":
         foreach (var m in DxgiDuplicationSet.ListMonitors())
             Console.WriteLine($"Monitor {m.Index + 1}: {m.Rect.Width}x{m.Rect.Height} at ({m.Rect.X},{m.Rect.Y}) {m.Rotation} on {m.Adapter}");
+        Console.WriteLine($"User desktop showing: {(InputDesktop.IsUserDesktop() ? "yes" : "no (locked or a secure screen)")}");
         return 0;
     case "--capture" when args.Length >= 3:
         return Capture(double.Parse(args[1].TrimEnd('s')), args[2], args.Length > 3 ? int.Parse(args[3]) - 1 : null);

@@ -8,6 +8,8 @@ public sealed record CapturedFrame(ReadOnlyMemory<byte> Bgra, int Width, int Hei
 /// Keeps a picture of the screen of a fixed size (chosen at start). When capture is lost it disposes the duplication
 /// and recreates it every second (every 5 s after 5 failures); while lost, <see cref="Next"/> returns null and
 /// <see cref="Unavailable"/> fires once. A new layout (resolution change) is fitted and centred in the same picture.
+/// No picture is given until Windows hands a real frame to a (re)built duplication, and none while the user's desktop
+/// isn't the one on screen (lock screen, sign-in, UAC): never a black stand-in that would look like a live screen.
 /// </summary>
 public sealed class DesktopDuplicationCapture : IFrameProvider
 {
@@ -18,18 +20,22 @@ public sealed class DesktopDuplicationCapture : IFrameProvider
     private readonly TimeProvider _time;
     private readonly byte[] _clean, _out;
     private readonly PointerState _pointer = new();
+    private readonly Func<bool> _onUserDesktop;
     private IDuplicationSet? _set;
+    private bool _fresh = true; // no real frame from this duplication yet
     private int _offX, _offY, _failures;
     private DateTimeOffset _retryAt;
 
     public DesktopDuplicationCapture(ScreenScope scope, int maxLongEdge = 1920)
         : this(scope, maxLongEdge, (s, w, h) => new DxgiDuplicationSet(s, w, h), null) { }
 
-    internal DesktopDuplicationCapture(ScreenScope scope, int maxLongEdge, SetFactory factory, TimeProvider? time)
+    internal DesktopDuplicationCapture(ScreenScope scope, int maxLongEdge, SetFactory factory, TimeProvider? time,
+        Func<bool>? onUserDesktop = null)
     {
         _scope = scope;
         _factory = factory;
         _time = time ?? TimeProvider.System;
+        _onUserDesktop = onUserDesktop ?? InputDesktop.IsUserDesktop;
         _set = factory(scope, maxLongEdge, maxLongEdge); // throws if no monitor can be found at all
         Width = _set.Layout.Width;
         Height = _set.Layout.Height;
@@ -47,12 +53,19 @@ public sealed class DesktopDuplicationCapture : IFrameProvider
     /// <summary>The current picture (the last one when the screen hasn't changed), or null while unavailable.</summary>
     public CapturedFrame? Next(TimeSpan timeout)
     {
+        if (!_onUserDesktop())
+        {
+            if (_set != null) Lose("the screen is locked or a secure screen is showing");
+            _retryAt = _time.GetUtcNow(); // rebuild as soon as the desktop is back
+            return null;
+        }
         if (_set == null)
         {
             if (_time.GetUtcNow() < _retryAt) return null;
             try
             {
                 _set = _factory(_scope, Width, Height);
+                _fresh = true;
                 _offX = ((Width - _set.Layout.Width) / 2) & ~1;
                 _offY = ((Height - _set.Layout.Height) / 2) & ~1;
                 Array.Clear(_clean);
@@ -67,13 +80,14 @@ public sealed class DesktopDuplicationCapture : IFrameProvider
 
         try
         {
-            _set.Acquire(_clean, Width, Height, Width * 4, _offX, _offY, (int)timeout.TotalMilliseconds, _pointer);
+            if (_set.Acquire(_clean, Width, Height, Width * 4, _offX, _offY, (int)timeout.TotalMilliseconds, _pointer)) _fresh = false;
         }
         catch (CaptureLostException e)
         {
             Lose(e.Message);
             return null;
         }
+        if (_fresh) return null; // rebuilt but nothing drawn yet (e.g. still locked): not a black frame
 
         _failures = 0;
         Available = true;

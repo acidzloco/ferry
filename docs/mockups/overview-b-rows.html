@@ -261,6 +261,7 @@ function show(id, btn){
   document.querySelectorAll('.view').forEach(v=>v.classList.toggle('on', v.id==='v-'+id));
   document.querySelectorAll('.rail button[data-view]').forEach(b=>b.classList.toggle('on', b===btn));
 }
+if (location.hash === '#browse') show('browse', document.querySelector('[data-view=browse]'));
 </script>
 </body>
 </html>

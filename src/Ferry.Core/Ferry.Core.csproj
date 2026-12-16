@@ -13,5 +13,6 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Ferry.Core.Tests" />
+    <InternalsVisibleTo Include="Ferry.Screen.Tests" />
   </ItemGroup>
 </Project>

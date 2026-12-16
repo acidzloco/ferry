@@ -1,0 +1,171 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Security;
+using System.Net.Sockets;
+using System.Security.Authentication;
+using Ferry.Core.Server;
+using Ferry.Core.Sites;
+using Ferry.Core.Tests.TestUtil;
+using Ferry.Screen.Auth;
+using Ferry.Screen.Host;
+using Ferry.Screen.Protocol;
+
+namespace Ferry.Screen.Tests.TestUtil;
+
+/// <summary>Produces numbered frames every 20 ms; first frame and requested ones are key.</summary>
+public sealed class FakeScreenSource(FakeSourceLog log) : IScreenSource
+{
+    private long _pts;
+    private volatile bool _key = true;
+
+    public VideoConfig Start(ScreenScope scope, int maxBitrate)
+    {
+        log.Starts.Enqueue(scope);
+        return new VideoConfig("h264", scope.MonitorIndex is { } i ? 1000 + i : 1920, 1080, 20, maxBitrate);
+    }
+
+    public async ValueTask<EncodedFrame?> NextAsync(CancellationToken ct)
+    {
+        await Task.Delay(20, ct);
+        var key = _key;
+        _key = false;
+        _pts += 50;
+        return new EncodedFrame(_pts, key, new byte[] { 0, 0, 0, 1, (byte)(key ? 0x65 : 0x41) });
+    }
+
+    public void RequestKeyframe() => _key = true;
+    public void SetBitrate(int bps) => log.Bitrates.Enqueue(bps);
+    public void Stop() => Interlocked.Increment(ref log.Stops);
+}
+
+public sealed class FakeSourceLog
+{
+    public readonly ConcurrentQueue<ScreenScope> Starts = new();
+    public readonly ConcurrentQueue<int> Bitrates = new();
+    public int Stops;
+}
+
+public sealed class FakeApprover : IScreenApprover
+{
+    public Func<string, Task<Approval>> Answer { get; set; } = _ => Task.FromResult(Approval.AllowOnce);
+    public ConcurrentQueue<string> Asked { get; } = new();
+
+    public async Task<Approval> AskAsync(string deviceName, IPAddress ip, CancellationToken ct)
+    {
+        Asked.Enqueue(deviceName);
+        return await Answer(deviceName).WaitAsync(ct);
+    }
+}
+
+/// <summary>A host on loopback with fakes; dispose stops it.</summary>
+public sealed class ScreenHost : IAsyncDisposable
+{
+    public const string User = "ali", Pass = "rahsia123";
+    public TempDir Dir { get; } = new();
+    public FakeSourceLog Log { get; } = new();
+    public FakeApprover Approver { get; } = new();
+    public AllowedDevices Allowed { get; }
+    public ShareCodes Codes { get; } = new();
+    public ScreenServer Server { get; }
+    public ConcurrentQueue<string> Activity { get; } = new();
+    public string Fingerprint { get; }
+
+    public ScreenHost(Action<ScreenServerOptions>? configure = null)
+    {
+        var users = new UserStore(Dir.Combine("users.json"));
+        users.AddOrUpdate(User, Pass, Dir.Path, false);
+        Allowed = new AllowedDevices(Dir.Combine("screen-devices.json"));
+        var cert = CertificateProvider.LoadOrCreate(Path.Combine(Path.GetTempPath(), "ferry-test-cert.pfx"));
+        Fingerprint = CertificateProvider.Fingerprint(cert);
+        var options = new ScreenServerOptions
+        {
+            Port = 0, BindAddress = IPAddress.Loopback, Mode = ScreenMode.AskEveryTime,
+            ApprovalTimeout = TimeSpan.FromSeconds(5), IdleTimeout = TimeSpan.FromSeconds(2),
+        };
+        configure?.Invoke(options);
+        Server = new ScreenServer(options, users, cert, Allowed, Codes, () => new FakeScreenSource(Log), Approver);
+        Server.Activity += m => Activity.Enqueue(m);
+    }
+
+    public static async Task<ScreenHost> StartAsync(Action<ScreenServerOptions>? configure = null)
+    {
+        var h = new ScreenHost(configure);
+        await h.Server.StartAsync(CancellationToken.None);
+        return h;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await Server.StopAsync();
+        Dir.Dispose();
+    }
+}
+
+/// <summary>Protocol-level viewer for host tests (the real ScreenClient comes in Task 4).</summary>
+public sealed class RawViewer : IAsyncDisposable
+{
+    private readonly TcpClient _tcp = new();
+    public SslStream Ssl { get; private set; } = null!;
+    public DeviceIdentity Identity { get; }
+    public string? HostFingerprint { get; private set; }
+
+    public RawViewer(DeviceIdentity? identity = null) => Identity = identity ?? DeviceIdentity.LoadOrCreate(new InMemorySecretStore());
+
+    public static async Task<RawViewer> ConnectAsync(int port, DeviceIdentity? identity = null)
+    {
+        var v = new RawViewer(identity);
+        await v._tcp.ConnectAsync(IPAddress.Loopback, port);
+        v.Ssl = new SslStream(v._tcp.GetStream(), false);
+        await v.Ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
+        {
+            TargetHost = "ferry", EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13,
+            RemoteCertificateValidationCallback = (_, cert, _, _) => { v.HostFingerprint = CertificateProvider.Fingerprint(cert!); return true; },
+        });
+        return v;
+    }
+
+    public ValueTask Send(ScreenMessage m) => ScreenCodec.WriteAsync(Ssl, m, CancellationToken.None);
+    public async Task<ScreenMessage> Read(int seconds = 10) =>
+        await ScreenCodec.ReadAsync(Ssl, CancellationToken.None).AsTask().WaitAsync(TimeSpan.FromSeconds(seconds));
+
+    /// <summary>Hello + challenge + response. Returns the first message after the response.</summary>
+    public async Task<ScreenMessage> LoginAsync(string method, string? user = null, string? secret = null, string name = "Laptop")
+    {
+        await Send(new Hello(ScreenProtocol.Version, name, Identity.PublicKey));
+        var challenge = Assert.IsType<AuthChallenge>(await Read());
+        Assert.Equal(32, challenge.Nonce.Length);
+        await Send(new AuthResponse(method, user, secret, Identity.Sign(challenge.Nonce, HostFingerprint!)));
+        return await Read();
+    }
+
+    /// <summary>Reads until the stream is streaming: AuthResult(true) then VideoConfig.</summary>
+    public async Task<VideoConfig> ExpectStreamingAsync(ScreenMessage first)
+    {
+        if (first is Waiting) first = await Read();
+        var ok = Assert.IsType<AuthResult>(first);
+        Assert.True(ok.Ok, ok.Reason);
+        return Assert.IsType<VideoConfig>(await Read());
+    }
+
+    public async Task<Frame> NextFrameAsync(bool ack = true)
+    {
+        while (true)
+        {
+            var m = await Read();
+            if (m is Frame f)
+            {
+                if (ack) await Send(new Ack(f.PtsMs));
+                return f;
+            }
+            if (m is Bye b) throw new IOException("bye: " + b.Reason);
+        }
+    }
+
+    public void Kill() { _tcp.Client.LingerState = new LingerOption(true, 0); _tcp.Close(); }
+
+    public async ValueTask DisposeAsync()
+    {
+        try { await Ssl.DisposeAsync(); } catch { }
+        _tcp.Dispose();
+    }
+}

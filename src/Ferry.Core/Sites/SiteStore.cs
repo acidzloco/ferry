@@ -28,13 +28,19 @@ public sealed class SiteStore
     public IReadOnlyList<Site> Sites { get { lock (_lock) return _sites.ToList(); } }
 
     /// <summary>Adds a site, or replaces the one with <paramref name="id"/>.</summary>
-    public Site Save(string name, ConnectionProfile profile, string? folder = null, Guid? id = null)
+    public Site Save(string name, ConnectionProfile profile, string? folder = null, Guid? id = null, int? screenPort = null)
     {
         lock (_lock)
         {
             var existing = id is { } g ? _sites.FirstOrDefault(s => s.Id == g) : null;
             var site = new Site(existing?.Id ?? Guid.NewGuid(), name, profile with { Password = null }, folder,
-                existing?.LastRemotePath, existing?.LastLocalPath);
+                existing?.LastRemotePath, existing?.LastLocalPath)
+            {
+                ScreenPort = screenPort ?? existing?.ScreenPort ?? Site.DefaultScreenPort,
+                // The pin belongs to that PC: pointing the site at another host forgets it (no false "changed" alarm).
+                ScreenFingerprint = existing != null && string.Equals(existing.ProfileWithoutSecret.Host, profile.Host,
+                    StringComparison.OrdinalIgnoreCase) ? existing.ScreenFingerprint : null,
+            };
             if (string.IsNullOrEmpty(profile.Password)) _secrets.Remove(Key(site.Id));
             else _secrets.Set(Key(site.Id), profile.Password);
             if (existing != null) _sites[_sites.IndexOf(existing)] = site; else _sites.Add(site);
@@ -58,6 +64,10 @@ public sealed class SiteStore
 
     public void UpdatePin(Guid id, string fingerprint) =>
         Update(id, s => s with { ProfileWithoutSecret = s.ProfileWithoutSecret with { PinnedFingerprint = fingerprint } });
+
+    /// <summary>Remote screen port and/or pinned certificate (null leaves a value as it is).</summary>
+    public void UpdateScreen(Guid id, int? port = null, string? fingerprint = null) =>
+        Update(id, s => s with { ScreenPort = port ?? s.ScreenPort, ScreenFingerprint = fingerprint ?? s.ScreenFingerprint });
 
     public void UpdateLastPaths(Guid id, string? remote, string? local) =>
         Update(id, s => s with { LastRemotePath = remote, LastLocalPath = local });

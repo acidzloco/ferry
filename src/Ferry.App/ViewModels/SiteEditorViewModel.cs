@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using Ferry.Core.Remote;
+using Ferry.Core.Sites;
 
 namespace Ferry.App.ViewModels;
 
@@ -18,12 +19,14 @@ public sealed partial class SiteEditorViewModel : ObservableObject
     [ObservableProperty] public partial string PrivateKeyPath { get; set; } = "";
     [ObservableProperty] public partial string Folder { get; set; } = "";
     [ObservableProperty, NotifyPropertyChangedFor(nameof(IsValid))] public partial int MaxConnections { get; set; } = 2;
+    /// <summary>The host's remote screen port (View screen).</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsValid))] public partial int ScreenPort { get; set; } = Site.DefaultScreenPort;
 
     public IReadOnlyList<Protocol> Protocols { get; } = Enum.GetValues<Protocol>();
     public bool IsSftp => Protocol == Protocol.Sftp;
 
     public bool IsValid => !string.IsNullOrWhiteSpace(Name) && !string.IsNullOrWhiteSpace(Host)
-        && Port is >= 1 and <= 65535 && MaxConnections is >= 1 and <= 8;
+        && Port is >= 1 and <= 65535 && MaxConnections is >= 1 and <= 8 && ScreenPort is >= 1 and <= 65535;
 
     public static SiteEditorViewModel New() => new();
 
@@ -35,7 +38,7 @@ public sealed partial class SiteEditorViewModel : ObservableObject
         return e;
     }
 
-    public static SiteEditorViewModel FromProfile(string name, ConnectionProfile p, string? folder)
+    public static SiteEditorViewModel FromProfile(string name, ConnectionProfile p, string? folder, int screenPort = Site.DefaultScreenPort)
     {
         var e = new SiteEditorViewModel
         {
@@ -43,6 +46,7 @@ public sealed partial class SiteEditorViewModel : ObservableObject
             PrivateKeyPath = p.PrivateKeyPath ?? "", Folder = folder ?? "", MaxConnections = p.MaxConnections,
         };
         e.Port = p.Port;
+        e.ScreenPort = screenPort;
         return e;
     }
 

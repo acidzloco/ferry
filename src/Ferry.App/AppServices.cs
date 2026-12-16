@@ -32,7 +32,9 @@ public sealed class AppServices
     public static TimeSpan ShutdownBudget { get; } = TimeSpan.FromSeconds(5);
 
     public static AppServices Create(AppPaths paths, ISecretStore secrets, IUiDispatcher ui, ITicker ticker, IDialogService dialogs, Action<string> applyTheme, ILog? log = null,
-        IStartupRegistration? startup = null, NetworkTrust? trust = null)
+        IStartupRegistration? startup = null, NetworkTrust? trust = null, Func<Ferry.Screen.Host.IScreenSource>? screenSource = null,
+        Func<IReadOnlyList<string>>? monitors = null, Func<Ferry.Screen.Viewer.IScreenDecoder>? decoder = null,
+        Action<ScreenViewerViewModel>? showViewer = null)
     {
         log ??= new FileLog(paths.Logs);
         startup ??= NoStartup.Instance;
@@ -41,14 +43,23 @@ public sealed class AppServices
         var settings = store.Load();
         applyTheme(settings.Theme);
         var sites = LoadOrReset(paths.Sites, p => new SiteStore(p, secrets));
+        // This device's remote-screen identity (P-256; private key in the DPAPI secret store), made on first use.
+        var identity = new Lazy<Ferry.Screen.Auth.DeviceIdentity>(() => Ferry.Screen.Auth.DeviceIdentity.LoadOrCreate(secrets));
         var users = LoadOrReset(paths.Users, p => new UserStore(p));
         AppServices? self = null;
         void Save(AppSettings s) => self?._settingsStore.Save(s);
         var main = new MainViewModel(
             new BrowseViewModel(sites, dialogs, ticker, () => settings),
             new ServerViewModel(paths, () => settings, Save, users, ui, dialogs, startup, trust),
-            new SitesViewModel(sites, dialogs),
-            new SettingsViewModel(() => settings, Save, applyTheme));
+            new SitesViewModel(sites, dialogs, decoder == null || showViewer == null ? null : (target, savePin) =>
+            {
+                var trust = new DialogCertificateTrust(dialogs);
+                showViewer(new ScreenViewerViewModel(target,
+                    pin => new Ferry.Screen.Viewer.ScreenClient(target.Host, target.Port, pin, trust, identity.Value, Environment.MachineName),
+                    decoder, dialogs, ui, savePin));
+            }),
+            new SettingsViewModel(() => settings, Save, applyTheme),
+            new RemoteScreenViewModel(paths, () => settings, Save, users, ui, dialogs, log, screenSource, monitors, trust, ticker));
         self = new AppServices(paths, settings, store, main, log) { _startup = startup };
         return self;
     }
@@ -83,6 +94,7 @@ public sealed class AppServices
         var server = Main.Server!;
         if (trayLaunch && server.Users.Count > 0) await server.StartCommand.ExecuteAsync(null);
         else await server.AutoStartAsync();
+        await Main.Screen!.StartAsync(); // listens again only if the saved mode is not Off
         Log.Info(trayLaunch ? $"Ferry started in the tray (server {(server.IsRunning ? "on" : "off")})" : "Ferry started");
         if (trayLaunch && !server.IsRunning)
         {
@@ -103,6 +115,7 @@ public sealed class AppServices
             await Bounded.RunAsync("disconnect", () => browse.DisconnectCommand.ExecuteAsync(null), Left(), Log);
         if (ExtraShutdownStep is { } extra) await Bounded.RunAsync("extra step", extra, Left(), Log);
         await Bounded.RunAsync("stop server", () => Main.Server!.DisposeAsync().AsTask(), Left(), Log);
+        await Bounded.RunAsync("stop remote screen", () => Main.Screen!.DisposeAsync().AsTask(), Left(), Log);
         Log.Info("Ferry closed");
     }
 
@@ -113,6 +126,8 @@ public sealed class AppServices
         catch (Exception e) { Log.Error("save settings (session end) failed", e); }
         try { Main.Server!.StopNow(TimeSpan.FromSeconds(2)); }
         catch (Exception e) { Log.Error("stop server (session end) failed", e); }
+        try { Main.Screen!.StopNow(TimeSpan.FromSeconds(1)); }
+        catch (Exception e) { Log.Error("stop remote screen (session end) failed", e); }
         Log.Info("Ferry closed for Windows sign-out/shutdown");
     }
 

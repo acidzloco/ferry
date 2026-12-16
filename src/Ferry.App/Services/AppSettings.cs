@@ -1,6 +1,7 @@
 using System.Net;
 using Ferry.Core.Server;
 using Ferry.Core.Transfer;
+using Ferry.Screen.Host;
 
 namespace Ferry.App.Services;
 
@@ -16,6 +17,16 @@ public sealed class AppSettings
     /// <summary>Start Ferry hidden in the tray when Windows signs in (the server starts too).</summary>
     public bool StartWithWindows { get; set; }
     public ServerSettings Server { get; set; } = new();
+    public ScreenSettings Screen { get; set; } = new();
+}
+
+/// <summary>Remote screen (host side). The share code is never stored: it lives only in memory.</summary>
+public sealed class ScreenSettings
+{
+    public ScreenMode Mode { get; set; } = ScreenMode.Off;
+    public int Port { get; set; } = 2122;
+    /// <summary>Null = all monitors; otherwise the 0-based monitor shared.</summary>
+    public int? MonitorIndex { get; set; }
 }
 
 public sealed class ServerSettings

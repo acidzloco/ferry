@@ -1,0 +1,27 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Ferry.App.ViewModels"
+        x:Class="Ferry.App.Views.ScreenViewerWindow"
+        x:DataType="vm:ScreenViewerViewModel"
+        Title="{Binding Title}" Width="1280" Height="800" MinWidth="480" MinHeight="320"
+        Background="#111111">
+  <DockPanel>
+    <Border DockPanel.Dock="Top" Background="#1F1F1F" Padding="10,6">
+      <Grid ColumnDefinitions="*,Auto,Auto">
+        <TextBlock x:Name="StatusLine" Text="{Binding StatusText}" VerticalAlignment="Center" Opacity="0.85"
+                   TextTrimming="CharacterEllipsis" />
+        <Button x:Name="RefreshButton" Grid.Column="1" Content="Refresh" Margin="8,0" IsEnabled="{Binding IsStreaming}"
+                Command="{Binding RefreshCommand}" ToolTip.Tip="Ask the host for a fresh full picture" />
+        <Button x:Name="DisconnectButton" Grid.Column="2" Content="Disconnect" Command="{Binding DisconnectCommand}" />
+      </Grid>
+    </Border>
+    <Grid>
+      <!-- Uniform = aspect fit (letterboxed); the picture is never stretched. -->
+      <Image x:Name="Picture" Stretch="Uniform" RenderOptions.BitmapInterpolationMode="HighQuality" />
+      <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8" MaxWidth="560"
+                  IsVisible="{Binding !IsStreaming}">
+        <TextBlock Text="{Binding StatusText}" FontSize="16" TextWrapping="Wrap" TextAlignment="Center" Foreground="#DDDDDD" />
+      </StackPanel>
+    </Grid>
+  </DockPanel>
+</Window>

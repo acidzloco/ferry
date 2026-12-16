@@ -2,9 +2,11 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 using Ferry.App.ViewModels;
 using Ferry.App.Views.Dialogs;
 using Ferry.Core.Transfer;
+using Ferry.Screen.Host;
 using FluentAvalonia.UI.Controls;
 
 namespace Ferry.App.Services;
@@ -17,11 +19,16 @@ public sealed class DialogService(Func<TopLevel?> topLevel) : IDialogService
     /// <summary>A dialog is on screen or waiting to be shown.</summary>
     public bool IsOpen => _one.CurrentCount == 0;
 
-    private async Task<FAContentDialogResult> ShowAsync(FAContentDialog dialog)
+    private async Task<FAContentDialogResult> ShowAsync(FAContentDialog dialog, CancellationToken ct = default)
     {
         if (topLevel() is not { } top) return FAContentDialogResult.None;
         await _one.WaitAsync();
-        try { return await dialog.ShowAsync(top); }
+        try
+        {
+            // Still waiting behind another dialog when the question stopped mattering: don't show a stale one.
+            if (ct.IsCancellationRequested) return FAContentDialogResult.None;
+            return await dialog.ShowAsync(top);
+        }
         finally { _one.Release(); }
     }
 
@@ -84,6 +91,40 @@ public sealed class DialogService(Func<TopLevel?> topLevel) : IDialogService
         }) == FAContentDialogResult.Primary ? box.Text : null;
     }
 
+    public async Task<Ferry.Screen.Viewer.ScreenCredentials?> AskScreenCredentialsAsync(string host, string? user, string? password)
+    {
+        var useCode = new RadioButton { Content = "Share code from the host", GroupName = "screen-signin", IsChecked = string.IsNullOrEmpty(user) };
+        var useLogin = new RadioButton { Content = "Ferry user on the host", GroupName = "screen-signin", IsChecked = !string.IsNullOrEmpty(user) };
+        var code = new TextBox { PlaceholderText = "6 digits", MaxLength = 6, Width = 140, HorizontalAlignment = HorizontalAlignment.Left };
+        var name = new TextBox { Text = user ?? "", PlaceholderText = "User" };
+        var pass = new TextBox { Text = password ?? "", PasswordChar = '•', PlaceholderText = "Password" };
+        void Sync()
+        {
+            code.IsEnabled = useCode.IsChecked == true;
+            name.IsEnabled = pass.IsEnabled = useLogin.IsChecked == true;
+        }
+        useCode.IsCheckedChanged += (_, _) => Sync();
+        useLogin.IsCheckedChanged += (_, _) => Sync();
+        Sync();
+        var panel = new StackPanel
+        {
+            Spacing = 8, MinWidth = 360,
+            Children =
+            {
+                Text($"{host} doesn't know this device yet. The host still has to allow you after this."),
+                useCode, code, useLogin, name, pass,
+            },
+        };
+        if (await ShowAsync(new FAContentDialog
+            {
+                Title = "Sign in to view the screen", Content = panel, PrimaryButtonText = "Connect", CloseButtonText = "Cancel",
+                DefaultButton = FAContentDialogButton.Primary,
+            }) != FAContentDialogResult.Primary) return null;
+        return useCode.IsChecked == true
+            ? new Ferry.Screen.Viewer.ScreenCredentials(null, null, code.Text?.Trim())
+            : new Ferry.Screen.Viewer.ScreenCredentials(name.Text?.Trim(), pass.Text, null);
+    }
+
     public Task ShowErrorAsync(string title, string message) =>
         ShowAsync(new FAContentDialog { Title = title, Content = Text(message), CloseButtonText = "OK" });
 
@@ -119,6 +160,40 @@ public sealed class DialogService(Func<TopLevel?> topLevel) : IDialogService
         var picked = await top.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = title, AllowMultiple = false });
         return picked.FirstOrDefault()?.TryGetLocalPath();
     }
+
+    public async Task<Approval> ApproveScreenAsync(string device, string ip, CancellationToken ct)
+    {
+        var prompt = new ApprovalPromptViewModel(device, ip);
+        var dialog = new FAContentDialog
+        {
+            Title = "Someone wants to view your screen",
+            Content = new ApproveScreenDialog { DataContext = prompt },
+            PrimaryButtonText = "Allow once",
+            SecondaryButtonText = "Always allow this device",
+            CloseButtonText = "Deny",
+            DefaultButton = FAContentDialogButton.Close, // Enter or Esc never lets anyone in
+        };
+        var timedOut = false;
+        void GiveUp()
+        {
+            timedOut = true;
+            dialog.Hide();
+        }
+        prompt.Expired += GiveUp;
+        var timer = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Normal, (_, _) => prompt.Tick());
+        using var cancelled = ct.Register(() => Dispatcher.UIThread.Post(GiveUp));
+        timer.Start();
+        try { return ToApproval(await ShowAsync(dialog, ct), timedOut || ct.IsCancellationRequested); }
+        finally { timer.Stop(); }
+    }
+
+    /// <summary>Allow once / Always allow / anything else (Deny, closed, timed out) = Deny.</summary>
+    internal static Approval ToApproval(FAContentDialogResult result, bool timedOut) => timedOut ? Approval.Deny : result switch
+    {
+        FAContentDialogResult.Primary => Approval.AllowOnce,
+        FAContentDialogResult.Secondary => Approval.AlwaysAllow,
+        _ => Approval.Deny,
+    };
 
     public async Task<bool> EditSiteAsync(SiteEditorViewModel editor)
     {

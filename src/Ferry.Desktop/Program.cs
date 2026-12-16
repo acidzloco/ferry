@@ -23,6 +23,11 @@ internal static class Program
         Ferry.App.App.CreateStartup = () => new RunKeyStartup(Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "Ferry.exe"));
         Ferry.App.App.CreateNetworkTrust = () => new Ferry.Core.Server.NetworkTrust(
             new Ferry.Core.Server.SystemAdapterLookup(WindowsNetworkProfiles.Snapshot));
+        // Remote screen: DXGI Desktop Duplication + Media Foundation H.264. Nothing is captured until the host allows a viewer.
+        Ferry.App.App.CreateScreenSource = () => new Ferry.Screen.Windows.Codec.WindowsScreenSource();
+        Ferry.App.App.CreateDecoder = () => new Ferry.Screen.Windows.Codec.MfH264Decoder();
+        Ferry.App.App.ListMonitors = () => Ferry.Screen.Windows.Capture.DxgiDuplicationSet.ListMonitors()
+            .Select(m => $"Monitor {m.Index + 1} — {m.Rect.Width}×{m.Rect.Height}").ToList();
         BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }
 

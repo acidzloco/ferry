@@ -30,6 +30,16 @@ public partial class App : Application
     /// <summary>The platform's network trust (Windows: real Public/Private profiles). Null = Core default.</summary>
     public static Func<Ferry.Core.Server.NetworkTrust>? CreateNetworkTrust { get; set; }
 
+    /// <summary>Set by the platform head: captures and encodes this device's screen (Windows: DXGI + Media Foundation).
+    /// Null = remote screen hosting is not available on this platform.</summary>
+    public static Func<Ferry.Screen.Host.IScreenSource>? CreateScreenSource { get; set; }
+
+    /// <summary>Set by the platform head: an H.264 decoder for viewing a remote screen (null = viewing unavailable).</summary>
+    public static Func<Ferry.Screen.Viewer.IScreenDecoder>? CreateDecoder { get; set; }
+
+    /// <summary>Set by the platform head: the monitors a user can pick to share ("Monitor 1 — 1920×1080", …).</summary>
+    public static Func<IReadOnlyList<string>>? ListMonitors { get; set; }
+
     /// <summary>Command-line arguments (e.g. --tray when started at sign-in).</summary>
     public static string[] LaunchArgs { get; set; } = [];
 
@@ -87,19 +97,25 @@ public partial class App : Application
             return TopLevel.GetTopLevel(window);
         });
         var services = AppServices.Create(paths, CreateSecretStore!(paths), new AvaloniaUiDispatcher(), new AvaloniaTicker(),
-            dialogs, ApplyTheme, startup: CreateStartup?.Invoke(), trust: CreateNetworkTrust?.Invoke());
+            dialogs, ApplyTheme, startup: CreateStartup?.Invoke(), trust: CreateNetworkTrust?.Invoke(),
+            screenSource: CreateScreenSource, monitors: ListMonitors, decoder: CreateDecoder, showViewer: vm =>
+            {
+                new Views.ScreenViewerWindow { DataContext = vm }.Show();
+                _ = vm.StartAsync(); // reports its own errors in the window
+            });
         var log = services.Log;
         _log = log;
         InstallSafetyNet(log, dialogs);
         window.DataContext = services.Main;
         var server = services.Main.Server!;
+        var screen = services.Main.Screen!;
         var queue = services.Main.Browse!.Queue;
         var lifecycle = new LifecycleController(() => services.Settings, _ => services.SaveSettings(),
-            () => server.IsRunning || queue.HasWork, () => dialogs.IsOpen);
+            () => server.IsRunning || queue.HasWork || screen.IsListening, () => dialogs.IsOpen);
 
         var exiting = false;
         TrayIcon tray = null!;
-        tray = CreateTray(icon, server, ShowWindow, () => _ = ConfirmThenExitAsync());
+        tray = CreateTray(icon, server, screen, ShowWindow, () => _ = ConfirmThenExitAsync());
 
         // Exiting drops queued/running transfers: ask first (the window comes back to show the question).
         async Task ConfirmThenExitAsync()
@@ -185,7 +201,25 @@ public partial class App : Application
         if (_showPending) Dispatcher.UIThread.Post(ShowWindow); // someone opened Ferry again while it was starting
     }
 
-    private TrayIcon CreateTray(WindowIcon icon, ViewModels.ServerViewModel server, Action show, Action exit)
+    /// <summary>"Stop screen sharing": in the tray menu only while someone is viewing the screen.</summary>
+    internal static NativeMenuItem CreateStopSharingItem(ViewModels.RemoteScreenViewModel screen)
+    {
+        var item = new NativeMenuItem("Stop screen sharing") { IsVisible = screen.IsSharing };
+        item.Click += (_, _) => screen.StopSharingCommand.Execute(null);
+        screen.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(screen.IsSharing)) item.IsVisible = screen.IsSharing;
+        };
+        return item;
+    }
+
+    /// <summary>Banner + tray tooltip while someone watches (see <see cref="Views.SharingIndicator"/>).</summary>
+    internal static Views.SharingIndicator CreateSharingIndicator(ViewModels.RemoteScreenViewModel screen, Action<string?> setTooltip) =>
+        new(screen, setTooltip);
+
+    private Views.SharingIndicator? _sharing;
+
+    private TrayIcon CreateTray(WindowIcon icon, ViewModels.ServerViewModel server, ViewModels.RemoteScreenViewModel screen, Action show, Action exit)
     {
         var open = new NativeMenuItem("Open Ferry");
         open.Click += (_, _) => show();
@@ -204,13 +238,15 @@ public partial class App : Application
         var tray = new TrayIcon
         {
             Icon = icon,
-            Menu = new NativeMenu { Items = { open, toggle, new NativeMenuItemSeparator(), quit } },
+            Menu = new NativeMenu { Items = { open, toggle, CreateStopSharingItem(screen), new NativeMenuItemSeparator(), quit } },
         };
         tray.Clicked += (_, _) => show();
+        string? sharingTip = null;
+        _sharing = CreateSharingIndicator(screen, tip => { sharingTip = tip; Refresh(); });
 
         void Refresh()
         {
-            tray.ToolTipText = LifecycleController.TrayTooltip(server.IsRunning, server.ActualPort);
+            tray.ToolTipText = sharingTip ?? LifecycleController.TrayTooltip(server.IsRunning, server.ActualPort);
             toggle.Header = server.IsRunning ? "Turn server off" : "Turn server on";
         }
         server.PropertyChanged += (_, e) =>

@@ -5,7 +5,7 @@
     <AssemblyName>Ferry</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <Product>Ferry</Product>
-    <Version>0.4.0</Version>
+    <Version>0.5.0</Version>
     <ApplicationIcon>..\Ferry.App\Assets\ferry.ico</ApplicationIcon>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
@@ -13,6 +13,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Ferry.App\Ferry.App.csproj" />
+    <ProjectReference Include="..\Ferry.Screen.Windows\Ferry.Screen.Windows.csproj" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Ferry.App.Tests" />

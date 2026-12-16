@@ -1,0 +1,241 @@
+using System.Net.Sockets;
+using System.Security.Authentication;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Ferry.App.Services;
+using Ferry.Core.Remote;
+using Ferry.Screen.Host;
+using Ferry.Screen.Protocol;
+using Ferry.Screen.Viewer;
+
+namespace Ferry.App.ViewModels;
+
+public enum ViewerState { Connecting, Waiting, Streaming, Ended, Failed }
+
+/// <summary>Where to connect: the site's host and screen port, its screen pin, and its login to prefill the prompt.</summary>
+public sealed record ScreenViewerTarget(string Title, string Host, int Port, string? Pin, string? User, string? Password);
+
+/// <summary>
+/// One "View screen" window: connects (key login first; asks for user/password or a share code only when the host
+/// doesn't know this device), waits for the host to allow, then decodes frames for the window. View only.
+/// </summary>
+public sealed partial class ScreenViewerViewModel : ObservableObject, IAsyncDisposable
+{
+    private readonly ScreenViewerTarget _target;
+    private readonly Func<string?, IScreenConnection> _connect;
+    private readonly Func<IScreenDecoder> _createDecoder;
+    private readonly IDialogService _dialogs;
+    private readonly IUiDispatcher _ui;
+    private readonly Action<string> _savePin;
+    private readonly TimeProvider _time;
+    private readonly CancellationTokenSource _life = new();
+    private IScreenConnection? _connection;
+    private Task? _loop;
+    private DecodedFrame? _pending;
+    private int _disposed;
+
+    public ScreenViewerViewModel(ScreenViewerTarget target, Func<string?, IScreenConnection> connect, Func<IScreenDecoder> createDecoder,
+        IDialogService dialogs, IUiDispatcher ui, Action<string> savePin, TimeProvider? time = null)
+    {
+        _target = target;
+        _connect = connect;
+        _createDecoder = createDecoder;
+        _dialogs = dialogs;
+        _ui = ui;
+        _savePin = savePin;
+        _time = time ?? TimeProvider.System;
+        Title = $"{target.Title} — screen";
+    }
+
+    public string Title { get; }
+
+    [ObservableProperty] public partial ViewerState State { get; private set; } = ViewerState.Connecting;
+    [ObservableProperty] public partial string StatusText { get; private set; } = "";
+    [ObservableProperty] public partial string? Error { get; private set; }
+
+    /// <summary>A decoded picture for the window, raised on the UI thread (only the newest if the UI falls behind).</summary>
+    public event Action<DecodedFrame>? FrameReady;
+
+    /// <summary>Disconnect was pressed: the window should close.</summary>
+    public event Action? CloseRequested;
+
+    public bool IsStreaming => State == ViewerState.Streaming;
+
+    partial void OnStateChanged(ViewerState value) => OnPropertyChanged(nameof(IsStreaming));
+
+    /// <summary>Connects and starts streaming; returns once streaming (frames continue in the background) or failed.</summary>
+    public async Task StartAsync()
+    {
+        State = ViewerState.Connecting;
+        StatusText = $"Connecting to {_target.Host}…";
+        var credentials = ScreenCredentials.None;
+        var pin = _target.Pin;
+        string? accepted = null;
+        IScreenConnection connection;
+        while (true)
+        {
+            connection = _connect(pin);
+            _connection = connection;
+            try
+            {
+                await connection.ConnectAsync(credentials, new Status(this), _life.Token);
+                break;
+            }
+            catch (ScreenCredentialsRequiredException)
+            {
+                // The certificate was accepted already: don't ask about it again on the retry.
+                if (connection.AcceptedFingerprint is { } fp) pin = accepted = fp;
+                await connection.DisposeAsync();
+                StatusText = "The host needs a sign-in for this device.";
+                if (await _dialogs.AskScreenCredentialsAsync(_target.Host, _target.User, _target.Password) is not { } given)
+                {
+                    Fail("Not connected: no sign-in given.");
+                    return;
+                }
+                credentials = given;
+            }
+            catch (OperationCanceledException)
+            {
+                await connection.DisposeAsync();
+                return;
+            }
+            catch (Exception e)
+            {
+                await connection.DisposeAsync();
+                Fail(Describe(e));
+                return;
+            }
+        }
+
+        if ((connection.AcceptedFingerprint ?? accepted) is { } pinNow) _savePin(pinNow);
+        State = ViewerState.Streaming;
+        StatusText = "Streaming";
+        _loop = Task.Run(() => ReceiveAsync(connection, _life.Token));
+    }
+
+    private string Describe(Exception e) => e switch
+    {
+        ScreenRefusedException r => Explain(r.Message),
+        FingerprintMismatchException => $"The identity of {_target.Host} has CHANGED since last time, so Ferry did not connect or sign in. " +
+                                        "This can mean someone is intercepting. If you reinstalled Ferry there, remove the site's screen pin by re-adding the site.",
+        AuthenticationException a => a.Message,
+        SocketException or IOException or TimeoutException => $"Could not reach {_target.Host}:{_target.Port}. Is remote screen turned on there? ({e.Message})",
+        _ => $"Could not connect: {e.Message}",
+    };
+
+    /// <summary>The host's reason (Bye) in words for the viewer.</summary>
+    private static string Explain(string reason) => reason switch
+    {
+        "stopped by host" => "The host stopped sharing.",
+        "remote screen turned off" => "The host turned remote screen off.",
+        "device revoked" => "The host removed this device.",
+        "screen unavailable" => "The host's screen can't be shown right now (locked, at the sign-in screen, or the monitor is gone).",
+        "host error" => "Something went wrong on the host; sharing stopped.",
+        "busy" => "Someone else is already viewing this screen.",
+        _ => reason.EndsWith('.') ? reason : $"Screen sharing ended: {reason}.",
+    };
+
+    private void Fail(string message)
+    {
+        Error = message;
+        StatusText = message;
+        State = ViewerState.Failed;
+    }
+
+    private async Task ReceiveAsync(IScreenConnection connection, CancellationToken ct)
+    {
+        var decoder = _createDecoder();
+        var windowStart = _time.GetTimestamp();
+        int frames = 0;
+        long bytes = 0;
+        long? minDelay = null;
+        long lastDelay = 0;
+        string? ended = null;
+        connection.ConfigChanged += _ => minDelay = null; // new stream timing after a monitor switch
+        try
+        {
+            await foreach (var frame in connection.FramesAsync(ct))
+            {
+                var arrival = (long)_time.GetElapsedTime(0).TotalMilliseconds;
+                var delay = arrival - frame.PtsMs;
+                minDelay = minDelay is { } m ? Math.Min(m, delay) : delay;
+                lastDelay = delay - minDelay.Value;
+                frames++;
+                bytes += frame.Data.Length;
+                if (decoder.Decode(frame) is { } picture && Interlocked.Exchange(ref _pending, picture) == null)
+                    _ui.Post(Deliver);
+                var elapsed = _time.GetElapsedTime(windowStart);
+                if (elapsed >= TimeSpan.FromSeconds(1))
+                {
+                    var text = $"{frames / elapsed.TotalSeconds:F0} fps · {bytes * 8 / elapsed.TotalSeconds / 1e6:F1} Mbit/s · lag {lastDelay} ms";
+                    _ui.Post(() => { if (State == ViewerState.Streaming) StatusText = text; });
+                    (windowStart, frames, bytes) = (_time.GetTimestamp(), 0, 0);
+                }
+            }
+            ended = "The host ended the stream.";
+        }
+        catch (ScreenEndedException e)
+        {
+            ended = Explain(e.Reason);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException)
+        {
+            ended = ct.IsCancellationRequested ? null : "Connection lost.";
+        }
+        finally
+        {
+            decoder.Dispose();
+            await connection.DisposeAsync();
+        }
+        if (ended != null)
+            _ui.Post(() =>
+            {
+                StatusText = ended;
+                State = ViewerState.Ended;
+            });
+    }
+
+    private void Deliver()
+    {
+        if (Interlocked.Exchange(ref _pending, null) is { } frame) FrameReady?.Invoke(frame);
+    }
+
+    [RelayCommand]
+    private async Task RefreshAsync()
+    {
+        if (_connection is { } c && State == ViewerState.Streaming)
+        {
+            try { await c.RequestKeyframeAsync(_life.Token); }
+            catch (Exception e) when (e is IOException or OperationCanceledException or ObjectDisposedException) { }
+        }
+    }
+
+    [RelayCommand]
+    private async Task DisconnectAsync()
+    {
+        await DisposeAsync();
+        CloseRequested?.Invoke();
+    }
+
+    /// <summary>Says goodbye to the host (Bye) and releases the decoder. Safe to call more than once.</summary>
+    public async ValueTask DisposeAsync()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) == 1) return;
+        _life.Cancel();
+        if (_loop != null)
+        {
+            try { await _loop.WaitAsync(TimeSpan.FromSeconds(3)); } catch { /* closing anyway */ }
+        }
+        if (_connection != null) await _connection.DisposeAsync(); // no-op if the loop already did it
+    }
+
+    private sealed class Status(ScreenViewerViewModel vm) : IProgress<string>
+    {
+        public void Report(string value) => vm._ui.Post(() =>
+        {
+            vm.StatusText = value;
+            if (value.StartsWith("Waiting", StringComparison.Ordinal)) vm.State = ViewerState.Waiting;
+        });
+    }
+}

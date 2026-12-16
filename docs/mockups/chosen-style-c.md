@@ -111,3 +111,30 @@ Spacing: main padding 30/36, card padding 16-26, grid gap 14-18. Sidebar 220 wid
 3. Browse restyle (segmented pane switch, breadcrumbs, rows, transfer bar).
 4. Server / Sites / Settings token pass.
 5. Off-screen screenshots + README screenshots + checklist above.
+
+## Addendum 2026-12-16 — after Remote Screen v1 (owner-approved)
+
+The owner approved these changes to the doc above (Remote Screen v1 shipped in v0.5.0/v0.5.1, after this doc was written):
+
+1. **View screen** opens **Ferry's own viewer** (site's screen port). The RustDesk launch above is dropped.
+2. **Sidebar, 6 items:** Overview (default) · Browse · Server · Remote screen · Sites · Settings.
+3. **Featured "This PC" card:** no View screen to itself; it shows remote-screen state (Off / Listening /
+   *X is viewing*) and a button to the Remote screen page.
+4. **Site kind:** new `Kind` on sites (PC / PS5 / Phone / Other). Old sites.json without it = **PC**; the
+   `+ PS5` preset sets PS5. Never guessed from name or port. **View screen hidden for PS5 and Phone.**
+   Card glyphs come from Kind.
+5. **"Host screen locked — waiting…"** on the viewer: a `Paused` protocol message, sent only to viewers that
+   say they understand it (`Hello.Features` contains `"paused"`). Protocol `Version` stays 1: the current
+   codec rejects any other version, so a bump would break old viewers and old hosts both ways.
+   Tests: new host + viewer without the feature never gets `Paused` and streams; new viewer + host that never
+   sends it streams.
+6. Fix in the same pass: sharing notice placement at 150% DPI, viewer status bar text clipped at the left,
+   Style C look for the Remote screen page and viewer window.
+
+Owner's notes kept: neutral demo paths in screenshots, a 900×560 minimum-size test, **v0.6.0** when Style C is
+done (before the Security Audit Pass).
+
+**Ruling (Claude): Browse stays two panes (This PC | site), restyled.** The mock's single pane with a
+segmented switch would remove drag between panes, which the "Delete nothing existing" constraint above
+protects. Breadcrumbs, rows, column header, per-row action and the transfer bar from the mock apply to each
+pane. Cost if wrong: the single-pane layout is a later, separate change.

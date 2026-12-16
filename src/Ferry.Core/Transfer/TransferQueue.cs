@@ -29,10 +29,21 @@ public sealed class TransferQueue : IAsyncDisposable
 
     private enum StopReason { None, Pause, Cancel }
 
+    /// <summary>
+    /// Per-item stop switch. Its CancellationTokenSource is never disposed: Pause/Cancel/Dispose on other
+    /// threads may still hold it after the item finished (a CTS without timers needs no disposal).
+    /// </summary>
     private sealed class Control
     {
-        public CancellationTokenSource Cts { get; } = new();
+        private readonly CancellationTokenSource _cts = new();
+        public CancellationToken Token => _cts.Token;
         public volatile StopReason Reason;
+
+        public void Stop(StopReason reason)
+        {
+            if (Reason == StopReason.None) Reason = reason;
+            _cts.Cancel();
+        }
     }
 
     public TransferQueue(Func<IRemoteFileSystem> remoteFactory, int parallelism,
@@ -89,7 +100,7 @@ public sealed class TransferQueue : IAsyncDisposable
     {
         var item = Find(id);
         if (item == null) return;
-        if (_running.TryGetValue(id, out var c)) { c.Reason = StopReason.Pause; c.Cts.Cancel(); }
+        if (_running.TryGetValue(id, out var c)) c.Stop(StopReason.Pause);
         else if (item.State == TransferState.Queued) item.State = TransferState.Paused;
     }
 
@@ -105,7 +116,7 @@ public sealed class TransferQueue : IAsyncDisposable
     {
         var item = Find(id);
         if (item == null) return;
-        if (_running.TryGetValue(id, out var c)) { c.Reason = StopReason.Cancel; c.Cts.Cancel(); }
+        if (_running.TryGetValue(id, out var c)) c.Stop(StopReason.Cancel);
         else if (item.State is TransferState.Queued or TransferState.Paused or TransferState.Failed)
         {
             item.State = TransferState.Cancelled;
@@ -134,7 +145,7 @@ public sealed class TransferQueue : IAsyncDisposable
     {
         await _shutdown.CancelAsync();
         _channel.Writer.TryComplete();
-        foreach (var c in _running.Values) c.Cts.Cancel();
+        foreach (var c in _running.Values) c.Stop(StopReason.Pause);
         try { await Task.WhenAll(_workers).WaitAsync(TimeSpan.FromSeconds(10)); } catch { /* shutting down */ }
         _shutdown.Dispose();
     }
@@ -174,7 +185,7 @@ public sealed class TransferQueue : IAsyncDisposable
     {
         var control = new Control();
         _running[item.Id] = control;
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(control.Cts.Token, _shutdown.Token);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(control.Token, _shutdown.Token);
         var ct = linked.Token;
         item.State = TransferState.Running;
         item.Error = null;
@@ -237,7 +248,6 @@ public sealed class TransferQueue : IAsyncDisposable
         finally
         {
             _running.TryRemove(item.Id, out _);
-            control.Cts.Dispose();
         }
     }
 

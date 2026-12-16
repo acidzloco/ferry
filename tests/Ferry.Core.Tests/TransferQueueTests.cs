@@ -223,4 +223,24 @@ public class TransferQueueTests
         Assert.Equal(TransferState.Completed, item.State);
         Assert.Equal(data, server.Files["/u.bin"]);
     }
+
+    [Fact]
+    public async Task Cancel_pause_and_dispose_racing_with_completion_never_throw()
+    {
+        for (var round = 0; round < 20; round++)
+        {
+            using var dir = new TempDir();
+            var server = new MemoryServer();
+            for (var i = 0; i < 30; i++) server.Files[$"/t{i}.bin"] = [1];
+            var q = new TransferQueue(server.Connect, 4);
+            var items = Enumerable.Range(0, 30).Select(i => q.EnqueueDownload($"/t{i}.bin", dir.Combine($"t{i}.bin"))).ToList();
+            var hammer = Task.Run(() =>
+            {
+                for (var k = 0; k < 200; k++)
+                    foreach (var it in items) { if (k % 2 == 0) q.Pause(it.Id); else q.Cancel(it.Id); }
+            });
+            await hammer;
+            await q.DisposeAsync();
+        }
+    }
 }

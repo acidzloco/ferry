@@ -10,7 +10,7 @@ This repo currently contains **Ferry.Core** — everything except the UI:
 |---|---|
 | `Remote/` | `IRemoteFileSystem` + `FtpRemote` (FluentFTP, FTP/FTPS) + `SftpRemote` (SSH.NET). TLS certs / SSH host keys are pinned on first use; a changed key throws `FingerprintMismatchException`. |
 | `Server/` | Ferry's own FTP/FTPS server: per-user root folder (path jail), PBKDF2 passwords, TLS required for non-LAN clients, login throttling, resume (REST/APPE), kick. |
-| `Transfer/` | Queue with N parallel connections, resume, auto-retry (5 attempts), pause/cancel, folder up/download. Downloads land as `*.ferrypart` until complete. |
+| `Transfer/` | Queue with N parallel connections, resume, auto-retry (5 attempts), pause/cancel, folder up/download. Downloads land as `*.ferrypart` until complete. Ferry only resumes data it wrote itself; an existing target waits in `NeedsDecision` until the user picks Overwrite / Skip / Rename. |
 | `Sites/` | Saved sites; passwords go to an `ISecretStore` (DPAPI / Android Keystore in the app heads), never to JSON. |
 
 ## Run the tests
@@ -36,6 +36,8 @@ Without `FERRY_SFTP_TEST` the SFTP tests return early and print "SFTP tests skip
 
 - Control port **2121**, passive ports **40000–40100**. (Windows/Hyper-V often reserve ports in
   49152+; check yours with `netsh int ipv4 show excludedportrange protocol=tcp`.)
+- Behind router port-forwarding, set `PassiveAddress` to your public IP so outside clients get it in PASV.
+- Limits: 50 connections total, 10 per IP, 60 s to log in, a transfer with no progress for 90 s is aborted.
 - For access from outside, the easy and safe way is **Tailscale** (works behind CGNAT, nothing to
   port-forward). Tailscale addresses count as "LAN". With plain port-forwarding, forward 2121 and
   40000–40100 and use **FTPS** — plain FTP from outside is refused.

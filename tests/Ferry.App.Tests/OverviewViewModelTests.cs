@@ -1,0 +1,195 @@
+using System.Net;
+using Ferry.App.Services;
+using Ferry.App.Tests.Fakes;
+using Ferry.App.ViewModels;
+using Ferry.Core.Remote;
+using Ferry.Core.Server;
+using Ferry.Core.Sites;
+
+namespace Ferry.App.Tests;
+
+public sealed class FakeLauncher : IAppLauncher
+{
+    public Dictionary<LaunchApp, string> Installed { get; } = [];
+    public List<string> Launched { get; } = [];
+    public string? Find(LaunchApp app) => Installed.GetValueOrDefault(app);
+    public void Launch(string path) => Launched.Add(path);
+}
+
+public class OverviewViewModelTests
+{
+    private sealed class World : IDisposable
+    {
+        public TempDir Dir { get; } = new();
+        public AppSettings Settings { get; } = new();
+        public SiteStore Store { get; }
+        public FakeLauncher Launcher { get; } = new();
+        public List<ScreenViewerTarget> Viewed { get; } = [];
+        public MainViewModel Main { get; }
+        public OverviewViewModel Overview => Main.Overview!;
+
+        public World(Action<SiteStore>? seed = null, bool withBrowse = true)
+        {
+            var paths = new AppPaths(Dir.Path);
+            Store = new SiteStore(paths.Sites, new InMemorySecretStore());
+            seed?.Invoke(Store);
+            var dialogs = new FakeDialogs();
+            var users = new UserStore(paths.Users);
+            var ui = new RecordingDispatcher();
+            Main = new MainViewModel(
+                withBrowse ? new BrowseViewModel(Store, dialogs, new ManualTicker(), () => Settings) : null,
+                new ServerViewModel(paths, () => Settings, _ => { }, users, ui, dialogs),
+                new SitesViewModel(Store, dialogs, (target, _) => Viewed.Add(target)),
+                new SettingsViewModel(() => Settings, _ => { }, _ => { }),
+                new RemoteScreenViewModel(paths, () => Settings, _ => { }, users, ui, dialogs, NullLog.Instance,
+                    () => new FakeScreenSource(), () => ["Monitor 1 — 1920×1080"]),
+                overview: m => new OverviewViewModel(m, Launcher,
+                    new MachineInfo("RIG-4090", "Windows 11", "NVIDIA GeForce RTX 4090", "100.101.102.103", "192.168.1.122")));
+        }
+
+        public DeviceCardViewModel Card(string name) => Overview.Devices.Single(d => d.Name == name);
+
+        public void Dispose() => Dir.Dispose();
+    }
+
+    private static void SeedThree(SiteStore s)
+    {
+        s.Save("Rig", new ConnectionProfile("192.168.1.31", 2121, Protocol.FtpsExplicit, "ali"), kind: SiteKind.PC);
+        s.Save("PS5", new ConnectionProfile("192.168.1.40", 2121, Protocol.Ftp, "anonymous"), kind: SiteKind.PS5);
+        s.Save("Phone", new ConnectionProfile("192.168.1.77", 2221, Protocol.Ftp, "u"), kind: SiteKind.Phone);
+    }
+
+    [Fact]
+    public void Overview_is_the_first_and_default_page()
+    {
+        using var w = new World();
+        Assert.Equal(["overview", "browse", "server", "screen", "sites", "settings"], w.Main.Pages.Select(p => p.Key));
+        Assert.Equal("overview", w.Main.SelectedPage.Key);
+        Assert.Same(w.Main.Overview, w.Main.PageViewModel("overview"));
+        Assert.Equal("server", w.Main.Page("server").Key);
+    }
+
+    [Fact]
+    public void This_pc_shows_the_machine_and_honest_server_and_screen_state()
+    {
+        using var w = new World();
+        var pc = w.Overview.ThisPc;
+        Assert.Equal("RIG-4090", pc.Name);
+        Assert.Equal("Windows 11 · NVIDIA GeForce RTX 4090", pc.Description);
+        Assert.Equal("Tailscale 100.101.102.103", pc.Address);
+        Assert.Equal("Server off", pc.ServerText);
+        Assert.Equal("Remote screen off", pc.ScreenText);
+    }
+
+    [Fact]
+    public void Each_saved_site_is_a_device_card_with_its_kind()
+    {
+        using var w = new World(SeedThree);
+        Assert.Equal(w.Main.Sites!.Sites.Select(r => r.Name), w.Overview.Devices.Select(d => d.Name)); // same order as the Sites page
+        Assert.Equal(3, w.Overview.Devices.Count);
+        Assert.Equal(SiteKind.PS5, w.Card("PS5").Kind);
+        Assert.Equal("192.168.1.40:2121", w.Card("PS5").Address);
+        Assert.Equal("FTP", w.Card("PS5").Subtitle);
+        Assert.All(w.Overview.Devices, d => Assert.Equal("Saved · not connected", d.StatusText));
+        Assert.All(w.Overview.Devices, d => Assert.False(d.IsOnline));
+        Assert.True(w.Overview.HasDevices);
+    }
+
+    [Fact]
+    public void Sites_added_later_show_up()
+    {
+        using var w = new World();
+        Assert.False(w.Overview.HasDevices);
+        w.Store.Save("Laptop", new ConnectionProfile("192.168.1.150", 2121, Protocol.Ftp, "u"));
+        w.Main.Sites!.Reload();
+        Assert.Equal("Laptop", Assert.Single(w.Overview.Devices).Name);
+        Assert.True(w.Overview.HasDevices);
+    }
+
+    [Fact]
+    public void View_screen_only_on_kinds_that_host_a_screen()
+    {
+        using var w = new World(SeedThree);
+        Assert.True(w.Card("Rig").CanViewScreen);
+        Assert.False(w.Card("PS5").CanViewScreen);
+        Assert.False(w.Card("Phone").CanViewScreen);
+        w.Overview.ViewScreenCommand.Execute(w.Card("Rig"));
+        Assert.Equal("192.168.1.31", Assert.Single(w.Viewed).Host);
+    }
+
+    [Fact]
+    public void Play_is_disabled_with_a_reason_when_the_app_is_missing()
+    {
+        using var w = new World(SeedThree);
+        Assert.False(w.Card("Rig").CanPlay);
+        Assert.Equal("Moonlight is not installed", w.Card("Rig").PlayTooltip);
+        Assert.False(w.Card("PS5").CanPlay);
+        Assert.Equal("chiaki-ng or PS Remote Play is not installed", w.Card("PS5").PlayTooltip);
+        Assert.False(w.Card("Phone").HasPlay);
+    }
+
+    [Fact]
+    public void Play_launches_the_installed_app()
+    {
+        using var w = new World(SeedThree);
+        w.Launcher.Installed[LaunchApp.Moonlight] = @"C:\Apps\Moonlight.exe";
+        w.Launcher.Installed[LaunchApp.PsRemotePlay] = @"C:\Apps\RemotePlay.exe";
+        w.Overview.Refresh();
+        Assert.True(w.Card("Rig").CanPlay);
+        Assert.Equal("Play with Moonlight", w.Card("Rig").PlayTooltip);
+        w.Overview.PlayCommand.Execute(w.Card("Rig"));
+        w.Overview.PlayCommand.Execute(w.Card("PS5")); // chiaki-ng missing: PS Remote Play
+        Assert.Equal([@"C:\Apps\Moonlight.exe", @"C:\Apps\RemotePlay.exe"], w.Launcher.Launched);
+
+        w.Launcher.Installed[LaunchApp.ChiakiNg] = @"C:\Apps\chiaki.exe"; // preferred when both are there
+        w.Overview.Refresh();
+        w.Overview.PlayCommand.Execute(w.Card("PS5"));
+        Assert.Equal(@"C:\Apps\chiaki.exe", w.Launcher.Launched[^1]);
+    }
+
+    [Fact]
+    public void Files_opens_browse_for_that_site()
+    {
+        using var w = new World(SeedThree, withBrowse: false);
+        var asked = new List<Site>();
+        w.Main.Sites!.ConnectRequested += asked.Add;
+        w.Overview.FilesCommand.Execute(w.Card("PS5"));
+        Assert.Equal("PS5", Assert.Single(asked).Name);
+        Assert.Equal("browse", w.Main.SelectedPage.Key);
+    }
+
+    [Fact]
+    public async Task A_site_browse_is_connected_to_shows_connected()
+    {
+        await using var server = await LocalServer.StartAsync();
+        using var w = new World(s => s.Save("Local", new ConnectionProfile("127.0.0.1", server.Port, Protocol.Ftp, LocalServer.User, LocalServer.Pass)));
+        var browse = w.Main.Browse!;
+        await using var _c = browse.Connection;
+        await browse.ConnectSiteAsync(w.Store.Sites.Single());
+        Assert.True(browse.Connection.IsConnected, browse.Error);
+        Assert.Equal("Connected", w.Card("Local").StatusText);
+        Assert.True(w.Card("Local").IsOnline);
+        await browse.DisconnectCommand.ExecuteAsync(null);
+        Assert.Equal("Saved · not connected", w.Card("Local").StatusText);
+    }
+
+    [Fact]
+    public void Header_buttons_go_where_they_say()
+    {
+        using var w = new World();
+        w.Overview.OpenScreenPageCommand.Execute(null);
+        Assert.Equal("screen", w.Main.SelectedPage.Key);
+        w.Overview.OpenSettingsCommand.Execute(null);
+        Assert.Equal("settings", w.Main.SelectedPage.Key);
+    }
+
+    [Fact]
+    public void Addresses_prefer_tailscale_then_a_private_lan_address()
+    {
+        var all = new[] { IPAddress.Parse("127.0.0.1"), IPAddress.Parse("172.22.48.1"), IPAddress.Parse("192.168.1.31"),
+            IPAddress.Parse("100.101.102.103"), IPAddress.Parse("fe80::1") };
+        Assert.Equal(("100.101.102.103", "192.168.1.31"), MachineInfo.PickAddresses(all)); // 172.x is usually Hyper-V/WSL
+        Assert.Equal((null, "192.168.1.31"), MachineInfo.PickAddresses([IPAddress.Parse("192.168.1.31"), IPAddress.Parse("8.8.8.8")]));
+        Assert.Equal((null, null), MachineInfo.PickAddresses([IPAddress.Loopback]));
+    }
+}

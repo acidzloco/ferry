@@ -41,10 +41,13 @@ public class PagesTests
         public void Dispose() => Dir.Dispose();
     }
 
+    /// <summary>Shows the window on Browse (Overview is the start page; these tests are about the other pages).</summary>
     private static MainWindow Show(MainViewModel vm)
     {
         var w = new MainWindow { DataContext = vm };
         w.Show();
+        vm.Go("browse");
+        Dispatcher.UIThread.RunJobs();
         return w;
     }
 
@@ -72,14 +75,14 @@ public class PagesTests
         Find<FilePaneView>(w, "RemotePane");
         Find<ListBox>(w, "QueueGrid");
 
-        world.Main.SelectedPage = world.Main.Pages[1];
+        world.Main.Go("server");
         Dispatcher.UIThread.RunJobs();
         Find<ToggleSwitch>(w, "ServerToggle");
         var startWithWindows = Find<CheckBox>(w, "StartWithWindowsBox");
         Assert.True(Find<CheckBox>(w, "CloseToTrayBox").IsChecked);
         Assert.False(startWithWindows.IsChecked);
 
-        world.Main.SelectedPage = world.Main.Pages[2];
+        world.Main.Go("screen");
         Assert.Equal("screen", world.Main.SelectedPage.Key);
         Dispatcher.UIThread.RunJobs();
         Assert.Equal("Off", Find<ComboBox>(w, "ScreenModeBox").SelectedItem is ModeOption m ? m.Title : null);
@@ -89,17 +92,17 @@ public class PagesTests
         Find<ItemsControl>(w, "ScreenDevicesList");
         Find<Button>(w, "StopSharingButton");
 
-        world.Main.SelectedPage = world.Main.Pages[3];
+        world.Main.Go("sites");
         Dispatcher.UIThread.RunJobs();
         Find<ListBox>(w, "SitesList");
 
-        world.Main.SelectedPage = world.Main.Pages[4];
+        world.Main.Go("settings");
         Dispatcher.UIThread.RunJobs();
         Find<ComboBox>(w, "ThemeBox").SelectedItem = "Light";
         Assert.Equal("Light", world.AppliedTheme);
         Assert.Equal("Light", world.Settings.Theme);
 
-        world.Main.SelectedPage = world.Main.Pages[0];
+        world.Main.Go("browse");
         Dispatcher.UIThread.RunJobs();
         Find<TextBox>(w, "QuickConnectHost"); // same page instance comes back
     }
@@ -139,7 +142,7 @@ public class PagesTests
     {
         using var world = new World();
         var w = Show(world.Main);
-        world.Main.SelectedPage = world.Main.Pages[1];
+        world.Main.Go("server");
         Dispatcher.UIThread.RunJobs();
         var toggle = Find<ToggleSwitch>(w, "ServerToggle");
         toggle.IsChecked = true;

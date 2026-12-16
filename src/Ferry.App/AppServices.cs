@@ -34,7 +34,7 @@ public sealed class AppServices
     public static AppServices Create(AppPaths paths, ISecretStore secrets, IUiDispatcher ui, ITicker ticker, IDialogService dialogs, Action<string> applyTheme, ILog? log = null,
         IStartupRegistration? startup = null, NetworkTrust? trust = null, Func<Ferry.Screen.Host.IScreenSource>? screenSource = null,
         Func<IReadOnlyList<string>>? monitors = null, Func<Ferry.Screen.Viewer.IScreenDecoder>? decoder = null,
-        Action<ScreenViewerViewModel>? showViewer = null)
+        Action<ScreenViewerViewModel>? showViewer = null, IAppLauncher? launcher = null, MachineInfo? machine = null)
     {
         log ??= new FileLog(paths.Logs);
         startup ??= NoStartup.Instance;
@@ -59,7 +59,8 @@ public sealed class AppServices
                     decoder, dialogs, ui, savePin));
             }),
             new SettingsViewModel(() => settings, Save, applyTheme),
-            new RemoteScreenViewModel(paths, () => settings, Save, users, ui, dialogs, log, screenSource, monitors, trust, ticker));
+            new RemoteScreenViewModel(paths, () => settings, Save, users, ui, dialogs, log, screenSource, monitors, trust, ticker),
+            m => new OverviewViewModel(m, launcher ?? NoAppLauncher.Instance, machine ?? MachineInfo.Detect()));
         self = new AppServices(paths, settings, store, main, log) { _startup = startup };
         return self;
     }
@@ -98,7 +99,7 @@ public sealed class AppServices
         Log.Info(trayLaunch ? $"Ferry started in the tray (server {(server.IsRunning ? "on" : "off")})" : "Ferry started");
         if (trayLaunch && !server.IsRunning)
         {
-            Main.SelectedPage = Main.Pages[1];
+            Main.Go("server");
             server.Error ??= "Add a user so the server can start (Ferry was started with Windows).";
         }
         return !(trayLaunch && server.IsRunning);

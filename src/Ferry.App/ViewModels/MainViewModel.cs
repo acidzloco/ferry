@@ -8,7 +8,7 @@ public sealed record NavItem(string Key, string Title, string Icon);
 public sealed partial class MainViewModel : ObservableObject
 {
     public MainViewModel(BrowseViewModel? browse = null, ServerViewModel? server = null, SitesViewModel? sites = null, SettingsViewModel? settings = null,
-        RemoteScreenViewModel? screen = null)
+        RemoteScreenViewModel? screen = null, Func<MainViewModel, OverviewViewModel>? overview = null)
     {
         Screen = screen;
         Browse = browse;
@@ -19,10 +19,19 @@ public sealed partial class MainViewModel : ObservableObject
         if (sites != null && browse != null)
             sites.ConnectRequested += async site =>
             {
-                SelectedPage = Pages[0];
+                Go("browse");
                 await browse.ConnectSiteAsync(site);
             };
+        Overview = overview?.Invoke(this); // last: it reads the other pages
     }
+
+    public OverviewViewModel? Overview { get; }
+
+    /// <summary>The page with this key.</summary>
+    public NavItem Page(string key) => Pages.First(p => p.Key == key);
+
+    /// <summary>Shows the page with this key.</summary>
+    public void Go(string key) => SelectedPage = Page(key);
 
     public BrowseViewModel? Browse { get; }
     public ServerViewModel? Server { get; }
@@ -32,6 +41,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     public ObservableCollection<NavItem> Pages { get; } =
     [
+        new("overview", "Overview", "Home"),
         new("browse", "Browse", "Folder"),
         new("server", "Server", "Globe"),
         new("screen", "Remote screen", "ShareScreen"),
@@ -45,6 +55,7 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>The view model shown for a page key.</summary>
     public object? PageViewModel(string key) => key switch
     {
+        "overview" => Overview,
         "browse" => Browse,
         "server" => Server,
         "sites" => Sites,

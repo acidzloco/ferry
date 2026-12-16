@@ -374,4 +374,24 @@ public class TransferQueueTests
             await q.DisposeAsync();
         }
     }
+
+    [Fact]
+    public async Task Snapshot_and_remove_finished()
+    {
+        using var dir = new TempDir();
+        var server = new MemoryServer();
+        server.Files["/a.bin"] = [1, 2, 3];
+        server.Files["/exists.bin"] = [9];
+        File.WriteAllBytes(dir.Combine("exists.bin"), [8]);
+        await using var q = new TransferQueue(server.Connect, 1);
+        var done = q.EnqueueDownload("/a.bin", dir.Combine("a.bin"));
+        var ask = q.EnqueueDownload("/exists.bin", dir.Combine("exists.bin"));
+        await q.WhenIdleAsync(Ct);
+        Assert.Equal(TransferState.Completed, done.State);
+        Assert.Equal(TransferState.NeedsDecision, ask.State);
+        Assert.Equal([done.Id, ask.Id], q.Snapshot().Select(i => i.Id));
+
+        q.RemoveFinished();
+        Assert.Equal([ask.Id], q.Snapshot().Select(i => i.Id));
+    }
 }

@@ -175,7 +175,16 @@ public sealed class TransferQueue : IAsyncDisposable
 
     private TransferItem? Find(Guid id) => Snapshot().FirstOrDefault(i => i.Id == id);
 
-    private List<TransferItem> Snapshot() { lock (_itemsLock) return Items.ToList(); }
+    /// <summary>Thread-safe copy of the items, in enqueue order (UIs poll this instead of binding <see cref="Items"/>).</summary>
+    public IReadOnlyList<TransferItem> Snapshot() { lock (_itemsLock) return Items.ToList(); }
+
+    /// <summary>Forgets Completed, Skipped and Cancelled items.</summary>
+    public void RemoveFinished()
+    {
+        lock (_itemsLock)
+            foreach (var item in Items.Where(i => i.State is TransferState.Completed or TransferState.Skipped or TransferState.Cancelled).ToList())
+                Items.Remove(item);
+    }
 
     private async Task WorkerAsync()
     {

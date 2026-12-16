@@ -115,8 +115,9 @@ public sealed partial class ScreenViewerViewModel : ObservableObject, IAsyncDisp
         if ((connection.AcceptedFingerprint ?? accepted) is { } pinNow) _savePin(pinNow);
         connection.PausedChanged += on => _ui.Post(() =>
         {
+            if (State != ViewerState.Streaming) return; // a late note after the end must not cover the reason
             IsHostPaused = on;
-            if (State == ViewerState.Streaming) StatusText = on ? PausedText : "Streaming";
+            StatusText = on ? PausedText : "Streaming";
         });
         State = ViewerState.Streaming;
         StatusText = "Streaming";
@@ -149,6 +150,7 @@ public sealed partial class ScreenViewerViewModel : ObservableObject, IAsyncDisp
     {
         Error = message;
         StatusText = message;
+        IsHostPaused = false;
         State = ViewerState.Failed;
     }
 
@@ -202,6 +204,7 @@ public sealed partial class ScreenViewerViewModel : ObservableObject, IAsyncDisp
             _ui.Post(() =>
             {
                 StatusText = ended;
+                IsHostPaused = false; // nothing is coming back: show why it ended, not "waiting…"
                 State = ViewerState.Ended;
             });
     }

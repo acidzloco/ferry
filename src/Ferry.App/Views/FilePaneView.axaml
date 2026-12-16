@@ -44,19 +44,58 @@
       <Setter Property="Margin" Value="16,0,0,0" />
     </Style>
     <Style Selector=":is(UserControl).narrow TextBlock.modCol"><Setter Property="IsVisible" Value="False" /></Style>
+    <!-- The row's own button (Open or Send/Get) is always laid out, so rows never change height;
+         it only shows (and takes clicks) while the row is hovered or selected. -->
     <Style Selector="Button.rowAction">
       <Setter Property="IsVisible" Value="False" />
     </Style>
-    <Style Selector="ListBoxItem:pointerover Button.rowAction.on, ListBoxItem:selected Button.rowAction.on">
+    <Style Selector="Button.rowAction">
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="Height" Value="24" />
+      <Setter Property="Padding" Value="10,0" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.rowAction.on">
       <Setter Property="IsVisible" Value="True" />
+      <Setter Property="Opacity" Value="0" />
+      <Setter Property="IsHitTestVisible" Value="False" />
+      <Setter Property="Focusable" Value="False" />
+    </Style>
+    <Style Selector="ListBoxItem:pointerover Button.rowAction.on, ListBoxItem:selected Button.rowAction.on">
+      <Setter Property="Opacity" Value="1" />
+      <Setter Property="IsHitTestVisible" Value="True" />
     </Style>
   </UserControl.Styles>
 
   <Border x:Name="Root" Classes="card" Padding="0" ClipToBounds="True" DragDrop.AllowDrop="True">
     <DockPanel>
       <!-- Title + tools -->
-      <Grid DockPanel.Dock="Top" ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto" Margin="14,12,10,4">
+      <Grid DockPanel.Dock="Top" ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto" Margin="14,10,10,8">
         <TextBlock x:Name="TitleText" Classes="cardTitle" VerticalAlignment="Center" Margin="2,0,10,0" />
+        <!-- Breadcrumbs (click a part to go there) or a typed path -->
+        <Panel Grid.Column="1" Margin="0,0,6,0" MinHeight="30" VerticalAlignment="Center">
+          <ScrollViewer x:Name="CrumbScroller" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
+            <StackPanel Orientation="Horizontal">
+              <TextBlock x:Name="EmptyCrumb" Classes="meta" Margin="6,0" VerticalAlignment="Center" IsVisible="{Binding !Breadcrumbs.Count}" />
+              <ItemsControl x:Name="Crumbs" ItemsSource="{Binding Breadcrumbs}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:Breadcrumb">
+                    <StackPanel Orientation="Horizontal">
+                      <TextBlock Classes="sep" Text="›" Foreground="{DynamicResource Ferry.Muted}" VerticalAlignment="Center" Margin="1,0" />
+                      <Button Classes="crumb" Content="{Binding Label}" ToolTip.Tip="{Binding Path}" CommandParameter="{Binding}"
+                              Command="{Binding $parent[UserControl].((vm:FilePaneViewModel)DataContext).GoToCommand}" />
+                    </StackPanel>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </ScrollViewer>
+          <TextBox x:Name="PathBox" Classes="mono" Text="{Binding Path, Mode=OneWay}" IsVisible="False" />
+        </Panel>
         <Button Grid.Column="2" Classes="ghost small" Command="{Binding UpCommand}" ToolTip.Tip="Up (Backspace)" Padding="6">
           <ui:FASymbolIcon Symbol="Up" />
         </Button>
@@ -71,29 +110,6 @@
         </Button>
       </Grid>
 
-      <!-- Breadcrumbs (click a part to go there) or a typed path -->
-      <Panel DockPanel.Dock="Top" Margin="10,0,10,6" MinHeight="30">
-        <ScrollViewer x:Name="CrumbScroller" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
-          <StackPanel Orientation="Horizontal">
-            <TextBlock x:Name="EmptyCrumb" Classes="meta" Margin="6,0" VerticalAlignment="Center" IsVisible="{Binding !Breadcrumbs.Count}" />
-            <ItemsControl x:Name="Crumbs" ItemsSource="{Binding Breadcrumbs}">
-              <ItemsControl.ItemsPanel>
-                <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
-              </ItemsControl.ItemsPanel>
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="vm:Breadcrumb">
-                  <StackPanel Orientation="Horizontal">
-                    <TextBlock Classes="sep" Text="›" Foreground="{DynamicResource Ferry.Muted}" VerticalAlignment="Center" Margin="1,0" />
-                    <Button Classes="crumb" Content="{Binding Label}" ToolTip.Tip="{Binding Path}" CommandParameter="{Binding}"
-                            Command="{Binding $parent[UserControl].((vm:FilePaneViewModel)DataContext).GoToCommand}" />
-                  </StackPanel>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-          </StackPanel>
-        </ScrollViewer>
-        <TextBox x:Name="PathBox" Classes="mono" Text="{Binding Path, Mode=OneWay}" IsVisible="False" />
-      </Panel>
 
       <TextBlock DockPanel.Dock="Bottom" Classes="error" Text="{Binding Error}" TextWrapping="Wrap" Margin="16,6,16,10"
                  IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
@@ -120,7 +136,7 @@
                   <ui:FASymbolIcon Symbol="Document" Foreground="{DynamicResource Ferry.Ink2}" IsVisible="{Binding IsPlainFile}" HorizontalAlignment="Left" />
                   <TextBlock Grid.Column="1" Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
                              Foreground="{DynamicResource Ferry.Ink}" ToolTip.Tip="{Binding Name}" />
-                  <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="8,-4,0,-4">
+                  <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="8,-3,0,-3" VerticalAlignment="Center">
                     <Button Classes="small rowAction" Classes.on="{Binding IsDirectory}" Content="Open" CommandParameter="{Binding}"
                             Command="{Binding $parent[UserControl].((vm:FilePaneViewModel)DataContext).QuickActionCommand}" />
                     <Button Classes="small rowAction" Classes.on="{Binding !IsDirectory}" CommandParameter="{Binding}"

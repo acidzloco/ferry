@@ -114,6 +114,16 @@ public partial class App : Application
         _log = log;
         InstallSafetyNet(log, dialogs);
         window.DataContext = services.Main;
+        // Wi-Fi / Tailscale coming up after a tray start, or another network: keep This PC's address current.
+        System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += (_, _) => _ = Task.Run(() =>
+        {
+            try
+            {
+                var (tailscale, lan) = Services.MachineInfo.CurrentAddresses();
+                Dispatcher.UIThread.Post(() => services.Main.Overview?.ThisPc.SetAddresses(tailscale, lan));
+            }
+            catch (System.Net.NetworkInformation.NetworkInformationException) { /* keep the last known address */ }
+        });
         var server = services.Main.Server!;
         var screen = services.Main.Screen!;
         var queue = services.Main.Browse!.Queue;

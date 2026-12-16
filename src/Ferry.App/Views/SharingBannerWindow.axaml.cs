@@ -18,6 +18,7 @@ public partial class SharingBannerWindow : Window
     private void Place()
     {
         if (Screens?.Primary is not { } screen || ClientSize.Width <= 0) return;
-        Position = BannerPlacement.BottomRight(screen.WorkingArea, screen.Scaling, ClientSize);
+        // Position is the outer corner: measure the outer size (same as the client size with no decorations).
+        Position = BannerPlacement.BottomRight(screen.WorkingArea, screen.Scaling, FrameSize ?? ClientSize);
     }
 }

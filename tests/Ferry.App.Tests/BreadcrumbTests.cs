@@ -22,6 +22,16 @@ public class BreadcrumbTests
     }
 
     [Fact]
+    public void Network_share_path_starts_at_the_share()
+    {
+        Assert.Equal(
+            [new(@"\\nas\share", @"\\nas\share\"), new("games", @"\\nas\share\games"), new("ps5", @"\\nas\share\games\ps5")],
+            Breadcrumb.Windows(@"\\nas\share\games\ps5"));
+        Assert.Equal([new Breadcrumb(@"\\nas\share", @"\\nas\share\")], Breadcrumb.Windows(@"\\nas\share\"));
+        Assert.All(Breadcrumb.Windows(@"\\nas\share\games"), c => Assert.True(Path.IsPathFullyQualified(c.Path), c.Path));
+    }
+
+    [Fact]
     public void Unix_remote_path_starts_at_root()
     {
         Assert.Equal([new("/", "/"), new("data", "/data"), new("games", "/data/games")], Breadcrumb.Unix("/data/games"));

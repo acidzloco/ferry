@@ -112,6 +112,46 @@ public class PagesTests
     }
 
     [AvaloniaFact]
+    public async Task Browse_at_900x560_with_a_transfer_still_shows_files()
+    {
+        using var world = new World();
+        var w = new MainWindow { DataContext = world.Main, Width = 900, Height = 560 };
+        w.Show();
+        world.Main.Go("browse");
+        for (var i = 0; i < 8; i++) File.WriteAllText(world.Dir.Combine($"f{i}.txt"), "x");
+        await world.Main.Browse!.Local.NavigateAsync(world.Dir.Path);
+        world.Main.Browse.Queue.Rows.Add(new TransferRowViewModel(Guid.NewGuid())); // a transfer is showing
+        Dispatcher.UIThread.RunJobs();
+
+        var list = Find<FilePaneView>(w, "LocalPane").GetVisualDescendants().OfType<ListBox>().Single(l => l.Name == "List");
+        var row = list.GetVisualDescendants().OfType<ListBoxItem>().First().Bounds.Height;
+        Assert.True(list.Bounds.Height >= 3 * row, $"only {list.Bounds.Height:0} px for files ({row:0} px rows) under a transfer");
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task A_row_keeps_its_height_when_its_button_shows()
+    {
+        using var world = new World();
+        var w = Show(world.Main);
+        File.WriteAllText(world.Dir.Combine("a.txt"), "x");
+        File.WriteAllText(world.Dir.Combine("b.txt"), "x");
+        await world.Main.Browse!.Local.NavigateAsync(world.Dir.Path);
+        Dispatcher.UIThread.RunJobs();
+        var list = Find<FilePaneView>(w, "LocalPane").GetVisualDescendants().OfType<ListBox>().Single(l => l.Name == "List");
+        var items = list.GetVisualDescendants().OfType<ListBoxItem>().ToList();
+        var before = items.Select(i => i.Bounds.Height).ToList();
+
+        list.SelectedIndex = 0; // selected rows show their Send button
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Contains(items[0].GetVisualDescendants().OfType<Button>(), b => b.Content as string == "Send" && b.Opacity > 0.99 && b.IsHitTestVisible);
+        Assert.DoesNotContain(items[1].GetVisualDescendants().OfType<Button>(), b => b.Content as string == "Send" && (b.Opacity > 0 || b.IsHitTestVisible));
+        Assert.Equal(before, items.Select(i => i.Bounds.Height).ToList());
+        w.Close();
+    }
+
+    [AvaloniaFact]
     public void Every_page_renders_with_its_key_controls()
     {
         using var world = new World();

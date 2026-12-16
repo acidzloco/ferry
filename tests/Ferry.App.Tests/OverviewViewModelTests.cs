@@ -82,6 +82,23 @@ public class OverviewViewModelTests
     }
 
     [Fact]
+    public void Address_follows_network_changes()
+    {
+        using var w = new World();
+        var pc = w.Overview.ThisPc;
+        var changed = new List<string?>();
+        pc.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        pc.SetAddresses(null, "10.0.0.7"); // Tailscale went down, Wi-Fi came up
+        Assert.Equal("LAN 10.0.0.7", pc.Address);
+        Assert.Contains(changed, n => string.IsNullOrEmpty(n) || n == nameof(pc.Address));
+
+        pc.SetAddresses(null, null);
+        Assert.Equal("No network", pc.Address);
+        Assert.Equal("RIG-4090", pc.Name); // the rest of the machine stays
+    }
+
+    [Fact]
     public void Each_saved_site_is_a_device_card_with_its_kind()
     {
         using var w = new World(SeedThree);

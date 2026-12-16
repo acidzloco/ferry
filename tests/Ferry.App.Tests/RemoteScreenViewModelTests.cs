@@ -95,12 +95,15 @@ public class RemoteScreenViewModelTests
         Assert.Equal("Test phone", vm.SessionDevice);
         Assert.Equal(("Test phone", "127.0.0.1"), Assert.Single(world.Dialogs.Approvals));
 
-        vm.Mode = ScreenMode.Off;
-        await ScreenWorld.UntilAsync(() => !vm.IsSharing && !vm.IsListening);
-        var ended = await Assert.ThrowsAsync<ScreenEndedException>(async () =>
+        // Read the stream the whole time, as a real viewer does: a viewer that stops reading can lose the Bye
+        // (its later heartbeat meets the host's closed socket, the reset discards unread data on Windows).
+        var reading = Task.Run(async () =>
         {
             await foreach (var _ in client.FramesAsync(CancellationToken.None).WithCancellation(new CancellationTokenSource(10_000).Token)) { }
-        });
+        }, TestContext.Current.CancellationToken);
+        vm.Mode = ScreenMode.Off;
+        await ScreenWorld.UntilAsync(() => !vm.IsSharing && !vm.IsListening);
+        var ended = await Assert.ThrowsAsync<ScreenEndedException>(() => reading);
         Assert.Equal("remote screen turned off", ended.Reason);
         Assert.Equal(ScreenMode.Off, world.Settings.Screen.Mode);
     }

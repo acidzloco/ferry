@@ -4,9 +4,9 @@
         x:Class="Ferry.App.Views.SharingBannerWindow"
         x:DataType="vm:RemoteScreenViewModel"
         Title="Ferry — screen sharing" Topmost="True" ShowInTaskbar="False" CanResize="False"
-        SizeToContent="WidthAndHeight" WindowStartupLocation="Manual"
+        SizeToContent="WidthAndHeight" WindowStartupLocation="Manual" WindowDecorations="None"
         Background="{DynamicResource Ferry.CardRaised}">
-  <Border Padding="16,12" BorderBrush="{DynamicResource Ferry.Amber}" BorderThickness="0,0,0,3">
+  <Border Padding="16,12" BorderBrush="{DynamicResource Ferry.Amber}" BorderThickness="1,1,1,3">
     <StackPanel Orientation="Horizontal" Spacing="14">
       <Ellipse Width="12" Height="12" Fill="{DynamicResource Ferry.Amber}" VerticalAlignment="Center" />
       <StackPanel VerticalAlignment="Center" Spacing="2">

@@ -11,9 +11,18 @@ namespace Ferry.App.ViewModels;
 /// <summary>The featured "This PC" card: real machine, real server and remote-screen state.</summary>
 public sealed class ThisPcViewModel(MainViewModel main, MachineInfo machine) : ObservableObject
 {
-    public string Name => machine.Name;
-    public string Description => machine.Gpu is { } gpu ? $"{machine.Os} · {gpu}" : machine.Os;
-    public string Address => machine.TailscaleIp is { } ts ? $"Tailscale {ts}" : machine.LanIp is { } lan ? $"LAN {lan}" : "No network";
+    private MachineInfo _machine = machine;
+
+    public string Name => _machine.Name;
+    public string Description => _machine.Gpu is { } gpu ? $"{_machine.Os} · {gpu}" : _machine.Os;
+    public string Address => _machine.TailscaleIp is { } ts ? $"Tailscale {ts}" : _machine.LanIp is { } lan ? $"LAN {lan}" : "No network";
+
+    /// <summary>The network changed (Wi-Fi up, Tailscale down, another network): show the new addresses. UI thread.</summary>
+    public void SetAddresses(string? tailscaleIp, string? lanIp)
+    {
+        _machine = _machine with { TailscaleIp = tailscaleIp, LanIp = lanIp };
+        OnPropertyChanged(nameof(Address));
+    }
 
     public bool IsServerOn => main.Server?.IsRunning == true;
     public string ServerText => main.Server is { IsRunning: true } s ? $"Server on · {s.ActualPort}" : "Server off";

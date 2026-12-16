@@ -24,3 +24,15 @@ public class BannerPlacementTests
     public void A_banner_wider_than_the_screen_still_starts_on_it() =>
         Assert.Equal(new PixelPoint(0, 0), BannerPlacement.BottomRight(new PixelRect(0, 0, 300, 50), 1.0, new Size(360, 64)));
 }
+
+public class SharingBannerWindowTests
+{
+    [Avalonia.Headless.XUnit.AvaloniaFact]
+    public void Banner_has_no_title_bar_so_placement_measures_what_shows()
+    {
+        // Position is the window's outer corner; with a title bar the client size would put the notice
+        // that much lower, onto the taskbar.
+        var banner = new SharingBannerWindow();
+        Assert.Equal(Avalonia.Controls.WindowDecorations.None, banner.WindowDecorations);
+    }
+}

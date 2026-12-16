@@ -176,6 +176,32 @@ public class ScreenViewerViewModelTests
     }
 
     [Theory]
+    [InlineData("screen unavailable")]
+    [InlineData("stopped by host")]
+    public async Task A_session_that_ends_while_locked_drops_the_waiting_note(string reason)
+    {
+        var world = new World();
+        await world.Vm.StartAsync();
+        world.Connections[0].Pause(true);
+        Assert.True(world.Vm.IsHostPaused);
+        world.Connections[0].End(new ScreenEndedException(reason));
+        await UntilAsync(() => world.Vm.State == ViewerState.Ended);
+        Assert.False(world.Vm.IsHostPaused); // the overlay would hide the "why it ended" message
+    }
+
+    [Fact]
+    public async Task A_connection_lost_while_locked_drops_the_waiting_note()
+    {
+        var world = new World();
+        await world.Vm.StartAsync();
+        world.Connections[0].Pause(true);
+        world.Connections[0].End(new IOException("reset"));
+        await UntilAsync(() => world.Vm.State == ViewerState.Ended);
+        Assert.Equal("Connection lost.", world.Vm.StatusText);
+        Assert.False(world.Vm.IsHostPaused);
+    }
+
+    [Theory]
     [InlineData("screen unavailable", "The host's screen can't be shown right now (locked, at the sign-in screen, or the monitor is gone).")]
     [InlineData("host error", "Something went wrong on the host; sharing stopped.")]
     [InlineData("device revoked", "The host removed this device.")]

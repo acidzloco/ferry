@@ -31,6 +31,26 @@ public class ScreenshotTests
         Assert.DoesNotContain(Environment.MachineName, DemoMachine.Name, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Fact]
+    public void A_demo_folder_that_Ferry_did_not_make_is_never_touched()
+    {
+        using var dir = new TempDir();
+        var mine = Directory.CreateDirectory(dir.Combine("FerryDemo")).FullName;
+        File.WriteAllText(Path.Combine(mine, "my-notes.txt"), "keep me");
+
+        Assert.False(TryPrepareDemo(mine));
+        RemoveDemo(mine);
+        Assert.Equal("keep me", File.ReadAllText(Path.Combine(mine, "my-notes.txt")));
+
+        var ours = dir.Combine("Fresh");
+        Assert.True(TryPrepareDemo(ours));
+        File.WriteAllText(Path.Combine(ours, "x.bin"), "x");
+        Assert.True(TryPrepareDemo(ours)); // a leftover from an earlier render is ours: cleaned and reused
+        Assert.False(File.Exists(Path.Combine(ours, "x.bin")));
+        RemoveDemo(ours);
+        Assert.False(Directory.Exists(ours));
+    }
+
     private static void Settle()
     {
         // Let the sidebar's selection indicator finish its animation before capturing.
@@ -47,23 +67,49 @@ public class ScreenshotTests
         var outDir = Environment.GetEnvironmentVariable("FERRY_SCREENSHOTS");
         if (string.IsNullOrEmpty(outDir)) return;
         Directory.CreateDirectory(outDir);
+        bool ready;
         try
         {
-            if (Directory.Exists(DemoRoot)) Directory.Delete(DemoRoot, true);
-            Directory.CreateDirectory(DemoRoot);
+            ready = TryPrepareDemo(DemoRoot);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             Assert.Skip($"Cannot create the neutral demo folder {DemoRoot}: {e.Message}");
+            return;
         }
+        if (!ready) Assert.Skip($"{DemoRoot} already exists and is not Ferry's demo folder; left alone.");
         try
         {
             await RenderAsync(outDir);
         }
         finally
         {
-            Directory.Delete(DemoRoot, true);
+            RemoveDemo(DemoRoot);
         }
+    }
+
+    private const string DemoMarker = ".ferry-screenshot-demo";
+
+    /// <summary>
+    /// Makes an empty demo folder at <paramref name="root"/>. A folder that is already there is reused only if it carries
+    /// Ferry's marker (a leftover from an earlier render); anyone else's folder is never emptied: returns false.
+    /// </summary>
+    internal static bool TryPrepareDemo(string root)
+    {
+        if (Directory.Exists(root))
+        {
+            if (!File.Exists(Path.Combine(root, DemoMarker))) return false;
+            Directory.Delete(root, true);
+        }
+        Directory.CreateDirectory(root);
+        File.WriteAllText(Path.Combine(root, DemoMarker), "Made by Ferry's screenshot test; deleted after rendering.");
+        return true;
+    }
+
+    /// <summary>Deletes the demo folder, but only if it is Ferry's (has the marker).</summary>
+    internal static void RemoveDemo(string root)
+    {
+        if (File.Exists(Path.Combine(root, DemoMarker))) Directory.Delete(root, true);
     }
 
     private static async Task RenderAsync(string outDir)

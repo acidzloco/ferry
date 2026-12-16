@@ -19,6 +19,9 @@ public sealed record MachineInfo(string Name, string Os, string? Gpu, string? Ta
 
     /// <summary>Tailscale = 100.64.0.0/10. LAN = private IPv4, preferring 192.168.x, then 10.x, then 172.16-31.x
     /// (usually Hyper-V/WSL switches).</summary>
+    /// <summary>This PC's addresses right now (reads the adapters; call off the UI thread).</summary>
+    public static (string? Tailscale, string? Lan) CurrentAddresses() => PickAddresses(LocalAddresses());
+
     public static (string? Tailscale, string? Lan) PickAddresses(IEnumerable<IPAddress> addresses)
     {
         var v4 = addresses.Where(a => a.AddressFamily == AddressFamily.InterNetwork).Select(a => a.GetAddressBytes()).ToList();

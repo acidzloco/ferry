@@ -31,6 +31,12 @@ stamped from one session clock. Viewer: a dedicated network reader routes audio 
 - Sound stops (capture stopped) on real lock / secure desktop / sign-in, not on encoder hiccups; never before the first
   video frame was sent.
 - Device change: log `sound device changed`, no `AudioState` resend, pts continuous.
+- **Owner (plan review): every ms-sensitive test uses an injected `TimeProvider` (`FakeTimeProvider` from
+  Microsoft.Extensions.TimeProvider.Testing 11.1.0, already in the test projects) — no `Thread.Sleep`, no wall-clock
+  waits for timing assertions.** This covers AvSync, JitterBuffer, offset, the session clock (Tasks 3/5: `ScreenServer`
+  takes an optional `TimeProvider` for its session clock; fake sources advance the fake clock instead of sleeping),
+  and the Task 10 end-to-end sync test (driven by the fake clock, not 10 s of real time).
+- Version goes to **0.7.0** in Task 10 (`Directory.Build.props`, `VersionTests`, screenshots re-rendered).
 - Tests use synthetic tones/fakes only; the real-sound probe (`ScreenHarness --sound`) is run by the owner only.
 - `TreatWarningsAsErrors` is on: use the NAudio 3.3.0 types that are **not** `[Obsolete]` (check at build; if
   `WasapiLoopbackCapture`/`WasapiOut` are obsolete, use `WasapiRecorder`/`WasapiPlayer`).
@@ -153,12 +159,15 @@ stamped from one session clock. Viewer: a dedicated network reader routes audio 
 **Interfaces:**
 - Consumes: Tasks 1–4.
 - Produces: `Session.WantsAudio = options.SendAudio && hello.Features contains "audio"`. Each loop iteration evaluates
-  `shouldSound = WantsAudio && options.ShareSound && audioFactory != null && sentAny && !_source.ScreenLocked && !ended`.
+  `canSound = WantsAudio && options.ShareSound && audioFactory != null && !_source.ScreenLocked && !ended`.
+  **Start** only when `canSound` and the last loop iteration actually sent a frame (owner: after a pause, sound waits
+  for the first frame sent again — not just `ScreenLocked`); **stop** when `!canSound` (a null-frame hiccup alone does
+  not stop it).
   On false→true: create + `Start()` a source, `_audioBase = SessionMs`, `QueueAudio(new AudioState(true))`, start a pump
   (`Audio(packet.PtsMs + _audioBase, data)` → `QueueAudio`), log `Remote screen: sound on for {name}`. On true→false:
   `Stop()`, `QueueAudio(new AudioState(false))` unless the session is ending, log `Remote screen: sound off for {name}`.
-  `DeviceChanged` → log `Remote screen: sound device changed` only. `Unavailable(reason)` → log once
-  `Remote screen: sound unavailable: {reason}`, sound stays off for this session, picture continues.
+  `DeviceChanged` → log `Remote screen: sound device changed` only. `Unavailable(reason)` → log **once per session**
+  `Remote screen: sound unavailable: {reason}` (no device → reason `no output device`), sound stays off for this session, picture continues.
 
 - [ ] **Step 1: Write the failing tests** (loopback server + `ScreenClient` or raw codec reader as in `ScreenServerTests`)
   - `Switch_off_sends_no_sound_and_never_starts_the_source` — audio viewer, ShareSound=false, 40 frames → no AudioState/Audio; `FakeAudioSource.Started == 0`.
@@ -166,11 +175,14 @@ stamped from one session clock. Viewer: a dedicated network reader routes audio 
   - `Sound_starts_after_the_first_frame_with_state_then_packets` — order: VideoConfig, Frame, …, AudioState(true), Audio…; no audio message before the first Frame.
   - `Locked_at_connect_sends_no_sound_until_unlocked` — `ScreenLocked = true` from start → no AudioState; unlock → AudioState(true).
   - `Lock_stops_the_capture_and_unlock_restarts_it` — Started/Stopped counters and AudioState(false)/(true).
+  - `After_a_pause_sound_waits_for_the_first_new_frame` — locked → unlocked but source still returns null → no
+    AudioState(true) until a frame has been sent again.
+  - `No_output_device_is_logged_once` — Unavailable raised 3 times → one `sound unavailable: no output device` line.
   - `An_encoder_hiccup_does_not_stop_sound` — fake video returns null for 3 frames while not locked → still one source, no AudioState(false).
   - `Toggle_mid_session` — on → AudioState(true) + packets; off → AudioState(false), source stopped, no more Audio.
   - `Audio_and_video_share_one_timeline_across_a_monitor_switch` — fake video and audio stamp from their own Start; after `SetScope` (300 ms restart) audio wire pts and video wire pts produced at the same moment differ ≤ 40 ms.
   - `Device_change_is_logged_without_a_new_state` — raise DeviceChanged → log line, no extra AudioState, pts keep increasing.
-  - `No_output_device_keeps_the_picture` — fake raises Unavailable at Start → frames continue, one log line, no AudioState.
+  - `No_output_device_keeps_the_picture` — fake raises Unavailable("no output device") at Start → frames continue, no AudioState.
   - `Old_viewer_never_sees_with_sound` — approver receives `withSound == false` for a viewer without `"audio"`; `true` for one with it when ShareSound is on.
 - [ ] **Step 2: Run** `dotnet test tests/Ferry.Screen.Tests --filter FullyQualifiedName~ScreenServerAudioTests` — Expected: FAIL.
 - [ ] **Step 3: Implement** in `ScreenServer.Session`.
@@ -302,14 +314,17 @@ stamped from one session clock. Viewer: a dedicated network reader routes audio 
 ### Task 10: End-to-end check, notices, docs
 
 **Files:**
-- Modify: `THIRD_PARTY_NOTICES.md`, `src/Ferry.Desktop/Ferry.Desktop.csproj` (ship `THIRD_PARTY_NOTICES.md` next to the exe), `README.md` (sound section + owner checklist)
+- Modify: `Directory.Build.props` (0.7.0), `docs/screenshots/*.png`, `THIRD_PARTY_NOTICES.md`, `src/Ferry.Desktop/Ferry.Desktop.csproj` (ship `THIRD_PARTY_NOTICES.md` next to the exe), `README.md` (sound section + owner checklist)
 - Test: `tests/Ferry.Screen.Tests/SoakTests.cs`, `tests/Ferry.App.Tests/VersionTests.cs` (notices shipped)
 
 - [ ] **Step 1: Write the failing tests**
   - `Sound_and_picture_stay_in_sync_end_to_end` — loopback server+client, fake video source stamping frames and a fake audio source making a click every 500 ms aligned with a "flash" frame; over 10 s with 0–150 ms injected video delay, measured offset at the viewer stays in −45…+125 ms.
-  - `Opus_encode_is_fast_enough` — 500 frames, mean encode < 2 ms.
+  - Encode speed: not a unit test (CPU time can't come from a fake clock, and a wall-clock threshold is the flaky
+    kind the owner ruled out). `ScreenHarness --sound` also prints mean Opus encode time per 20 ms frame; target
+    < 2 ms, read by the owner on this PC.
+  - `Version_is_0_7_0` (VersionTests: `AppVersionText` = "Ferry 0.7.0").
   - `Notices_ship_with_the_exe` — published/build output folder of Ferry.Desktop contains `THIRD_PARTY_NOTICES.md` that includes "Concentus" and the BSD clause "Redistributions in binary form must reproduce".
 - [ ] **Step 2: Run** them — Expected: FAIL (notices not shipped / text missing).
-- [ ] **Step 3: Implement**: notices say "MIT and BSD-3-Clause", list Concentus 2.2.3 (BSD-3-Clause, full text) and NAudio.Wasapi/NAudio.Core 3.3.0 (MIT); README owner checklist (YouTube lip-sync, MT5 alert, headphones mid-session, Win+L with sound, `ScreenHarness --sound 20` silence behaviour).
+- [ ] **Step 3: Implement**: `Directory.Build.props` Version 0.7.0, re-render screenshots (`FERRY_SCREENSHOTS`); notices say "MIT and BSD-3-Clause", list Concentus 2.2.3 (BSD-3-Clause, full text) and NAudio.Wasapi/NAudio.Core 3.3.0 (MIT); README owner checklist (YouTube lip-sync, MT5 alert, headphones mid-session, Win+L with sound, `ScreenHarness --sound 20` silence behaviour).
 - [ ] **Step 4: Run** `dotnet test`, `dotnet build -c Release`, `dotnet list package --vulnerable --include-transitive` — Expected: all PASS, 0 warnings, no vulnerable packages.
 - [ ] **Step 5: Commit** `docs: sound notices, README checklist; e2e sync test`.

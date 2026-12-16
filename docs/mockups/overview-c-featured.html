@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ferry mock C — Featured device</title>
+<style>
+  :root{
+    --bg:#0f1215; --bg-2:#14191e; --card:#171d24; --card-2:#1c232b;
+    --line:#252e38;
+    --ink:#f1f5f8; --ink-2:#c3cdd6; --muted:#8391a0;
+    --mint:#5fe3c0; --mint-2:#8ff0d6; --mint-ink:#052019;
+    --amber:#f0b35a; --violet:#b4a4ff; --red:#ff7b72;
+    --r:16px;
+    --font:"Segoe UI Variable Display","Segoe UI",Inter,system-ui,sans-serif;
+    --mono:"Cascadia Code","Cascadia Mono",Consolas,ui-monospace,monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;color:var(--ink);font:14.5px/1.5 var(--font);background:
+    radial-gradient(900px 480px at 85% -10%, rgba(95,227,192,.10), transparent 60%),
+    radial-gradient(700px 420px at -10% 110%, rgba(180,164,255,.07), transparent 60%),
+    var(--bg)}
+  button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
+  .app{display:grid;grid-template-columns:220px 1fr;min-height:100vh}
+
+  /* sidebar — bigger type, no boxes */
+  .side{padding:26px 18px 20px;border-right:1px solid #1b2229;display:flex;flex-direction:column;gap:26px;background:rgba(10,13,16,.55)}
+  .brand{display:flex;align-items:center;gap:11px}
+  .mark{width:34px;height:34px;border-radius:10px;background:var(--mint);color:var(--mint-ink);display:grid;place-items:center;font-weight:800;font-size:17px;letter-spacing:-.5px}
+  .brand b{font-size:19px;font-weight:650;letter-spacing:-.3px}
+  .nav{display:flex;flex-direction:column;gap:4px}
+  .nav button{display:flex;align-items:center;gap:12px;padding:11px 12px;border-radius:11px;font-size:15px;color:var(--ink-2);text-align:left}
+  .nav button svg{width:19px;height:19px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+  .nav button:hover{background:#151b21;color:var(--ink)}
+  .nav button.on{background:rgba(95,227,192,.10);color:var(--mint-2)}
+  .nav button.on svg{stroke:var(--mint)}
+  .side .sp{flex:1}
+  .side .foot{font-size:12.5px;color:var(--muted);display:flex;flex-direction:column;gap:8px}
+  .side .foot .r{display:flex;align-items:center;gap:9px}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--mint)}
+  .dot.off{background:#55616d}
+  .dot.v{background:var(--violet)}
+  .dot.a{background:var(--amber)}
+
+  main{padding:30px 36px 34px;max-width:1240px}
+  .head{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;margin-bottom:26px}
+  h1{margin:0;font-size:30px;font-weight:680;letter-spacing:-.6px}
+  .sub{color:var(--muted);font-size:14px;margin-top:6px}
+  .btn{display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 17px;border-radius:11px;font-size:14px;font-weight:620;color:var(--ink-2);border:1px solid var(--line);background:#151b21;transition:.12s}
+  .btn:hover{color:var(--ink);border-color:#36424f}
+  .btn svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+  .btn.pri{background:var(--mint);border-color:transparent;color:var(--mint-ink)}
+  .btn.pri:hover{background:var(--mint-2)}
+  .btn.sm{height:34px;padding:0 12px;font-size:13px;border-radius:9px}
+
+  .cols{display:grid;grid-template-columns:1.35fr 1fr;gap:18px;align-items:start}
+  .stack{display:flex;flex-direction:column;gap:14px}
+
+  /* featured card */
+  .hero{background:linear-gradient(180deg,#182028,#141a20);border:1px solid var(--line);border-radius:var(--r);padding:26px 26px 22px;position:relative;overflow:hidden}
+  .hero::after{content:"";position:absolute;inset:auto -40px -90px auto;width:280px;height:280px;border-radius:50%;background:radial-gradient(closest-side, rgba(95,227,192,.16), transparent)}
+  .hero .row1{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--muted)}
+  .pill{font-size:11.5px;font-weight:650;letter-spacing:.3px;padding:3px 9px;border-radius:999px;background:rgba(95,227,192,.12);color:var(--mint-2);border:1px solid rgba(95,227,192,.25)}
+  .hero h2{margin:14px 0 4px;font-size:42px;line-height:1;font-weight:720;letter-spacing:-1.5px}
+  .hero .desc{color:var(--ink-2);font-size:14.5px}
+  .hero .kv{display:flex;gap:26px;margin:22px 0 22px;padding:16px 0;border-top:1px solid #1e262e;border-bottom:1px solid #1e262e;position:relative;z-index:1}
+  .hero .kv div{min-width:0}
+  .hero .k{font-size:11.5px;text-transform:uppercase;letter-spacing:.7px;color:var(--muted)}
+  .hero .v{font-family:var(--mono);font-size:13.5px;color:var(--ink-2);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .hero .acts{display:flex;gap:10px;position:relative;z-index:1}
+
+  /* small device cards */
+  .dev{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px 18px;display:flex;flex-direction:column;gap:12px}
+  .dev:hover{border-color:#33404d}
+  .dev .top{display:flex;align-items:center;gap:12px}
+  .glyph{width:38px;height:38px;border-radius:10px;background:#1d2530;display:grid;place-items:center;flex:none}
+  .glyph svg{width:19px;height:19px;stroke:var(--violet);fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+  .glyph.m svg{stroke:var(--mint)}
+  .glyph.a svg{stroke:var(--amber)}
+  .dev b{font-size:16.5px;font-weight:650;display:flex;gap:8px;align-items:center}
+  .dev .d{font-size:12.5px;color:var(--muted)}
+  .dev .st{margin-left:auto;font-size:12.5px;color:var(--ink-2);display:flex;align-items:center;gap:7px;white-space:nowrap}
+  .dev .addr{font-family:var(--mono);font-size:12px;color:var(--muted);padding-top:10px;border-top:1px solid #1e262e}
+  .dev .acts{display:flex;gap:8px;flex-wrap:wrap}
+
+  /* AI strip */
+  .ai{grid-column:1/-1;margin-top:4px;display:flex;align-items:center;gap:16px;border:1px dashed #2a343f;border-radius:var(--r);padding:16px 20px;color:var(--muted)}
+  .ai b{color:var(--ink);font-size:14.5px}
+  .ai .grow{flex:1}
+  .ai .dots{display:flex;gap:4px}
+  .ai .dots span{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:750;color:#0c1116}
+  .d1{background:#e2a860}.d2{background:#8ab8ff}.d3{background:#6fe0b8}
+
+  /* browse view — divergent: tabs + one big pane */
+  .view{display:none}
+  .view.on{display:block}
+  .seg{display:inline-flex;background:#12171c;border:1px solid var(--line);border-radius:11px;padding:3px;gap:2px}
+  .seg button{height:34px;padding:0 16px;border-radius:8px;font-size:13.5px;color:var(--muted)}
+  .seg button.on{background:#1d252e;color:var(--ink)}
+  .crumbs{font-family:var(--mono);font-size:12.5px;color:var(--muted);display:flex;gap:6px;align-items:center;margin:18px 0 12px}
+  .crumbs b{color:var(--ink-2);font-weight:500}
+  .pane{background:var(--card);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
+  .frow{display:grid;grid-template-columns:1fr 110px 150px 110px;gap:12px;align-items:center;padding:11px 20px;border-bottom:1px solid #1d252d;font-size:14px;color:var(--ink-2)}
+  .frow:hover{background:#1b222a}
+  .frow.sel{background:#1a2a2b;box-shadow:inset 3px 0 0 var(--mint)}
+  .frow .n{display:flex;align-items:center;gap:10px;min-width:0}
+  .frow .n span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .frow .n svg{width:17px;height:17px;stroke:#9aa8b6;fill:none;stroke-width:1.6;flex:none;stroke-linecap:round;stroke-linejoin:round}
+  .frow.dir .n svg{stroke:var(--amber)}
+  .frow.pkg .n svg{stroke:var(--violet)}
+  .frow .meta{font-family:var(--mono);font-size:12px;color:var(--muted);text-align:right}
+  .frow .go{text-align:right}
+  .frow .go button{height:28px;padding:0 10px;border-radius:7px;border:1px solid var(--line);font-size:12px;color:var(--ink-2)}
+  .frow .go button:hover{border-color:#37434f;color:var(--ink)}
+  .drop{border-top:1px dashed #2a343f;padding:18px 20px;text-align:center;color:var(--muted);font-size:13px}
+  .xfer{margin-top:14px;display:flex;align-items:center;gap:14px;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:12px 18px}
+  .xfer .lbl{font-size:13px;color:var(--ink-2);font-weight:600;white-space:nowrap}
+  .prog{flex:1;height:6px;border-radius:99px;background:#222b35;overflow:hidden}
+  .prog i{display:block;height:100%;width:68%;background:linear-gradient(90deg,#2e9d88,#7aebcf);border-radius:99px}
+  .xfer .m{font-family:var(--mono);font-size:12px;color:var(--muted);white-space:nowrap}
+  .badge{position:fixed;right:14px;bottom:14px;font-size:11px;color:#6d7a87;background:#12171c;border:1px solid #222b34;padding:4px 9px;border-radius:7px}
+  @media (max-width:960px){.cols{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div class="brand"><div class="mark">F</div><b>Ferry</b></div>
+    <nav class="nav">
+      <button class="on" data-view="overview" onclick="show('overview',this)">
+        <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>Overview</button>
+      <button data-view="browse" onclick="show('browse',this)">
+        <svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Browse</button>
+      <button><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="1.5"/><rect x="3" y="13" width="18" height="7" rx="1.5"/></svg>Server</button>
+      <button><svg viewBox="0 0 24 24"><path d="M12 21s7-4.4 7-10a7 7 0 1 0-14 0c0 5.6 7 10 7 10z"/><circle cx="12" cy="11" r="2.4"/></svg>Sites</button>
+      <button><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M4 12h2M18 12h2M12 4v2M12 18v2"/><circle cx="12" cy="12" r="7"/></svg>Settings</button>
+    </nav>
+    <div class="sp"></div>
+    <div class="foot">
+      <div class="r"><span class="dot"></span>Tailscale connected</div>
+      <div class="r"><span class="dot"></span>Server on · 2121</div>
+      <div style="opacity:.65;padding-top:4px">Mock C · v0.3</div>
+    </div>
+  </aside>
+
+  <main>
+    <!-- OVERVIEW -->
+    <section class="view on" id="v-overview">
+      <div class="head">
+        <div>
+          <h1>Your devices</h1>
+          <div class="sub">Tap a device to move files, see its screen or play.</div>
+        </div>
+        <button class="btn"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Add device</button>
+      </div>
+
+      <div class="cols">
+        <article class="hero">
+          <div class="row1"><span class="pill">Online</span><span>·</span><span>Tailscale 100.64.12.3</span></div>
+          <h2>4090</h2>
+          <div class="desc">Windows 11 · RTX 4090 · Ferry server on port 2121</div>
+          <div class="kv">
+            <div><div class="k">Role</div><div class="v">Home base · always on</div></div>
+            <div><div class="k">Transfers</div><div class="v">1 active · 68%</div></div>
+            <div><div class="k">MCP</div><div class="v">Off</div></div>
+          </div>
+          <div class="acts">
+            <button class="btn pri" onclick="show('browse',document.querySelector('.side [data-view=browse]'))"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Files</button>
+            <button class="btn"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8"/><path d="M10 10l3 2-3 2z"/></svg>View screen</button>
+            <button class="btn"><svg viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z"/></svg>Play</button>
+          </div>
+        </article>
+
+        <div class="stack">
+          <article class="dev">
+            <div class="top">
+              <div class="glyph"><svg viewBox="0 0 24 24"><path d="M6 9h12a3 3 0 0 1 3 3v2a3 3 0 0 1-3 3h-1l-1.5-2h-7L7 17H6a3 3 0 0 1-3-3v-2a3 3 0 0 1 3-3z"/><path d="M8 12v2M7 13h2M15.5 12.5h.01M17.5 14h.01"/></svg></div>
+              <div><b>PS5</b><div class="d">FW 13.60 nexHEN · via 4090</div></div>
+              <div class="st"><span class="dot"></span>Online</div>
+            </div>
+            <div class="addr">192.168.1.123:2121 · 1 connection</div>
+            <div class="acts">
+              <button class="btn sm pri"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Files</button>
+              <button class="btn sm"><svg viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z"/></svg>Play</button>
+            </div>
+          </article>
+
+          <article class="dev">
+            <div class="top">
+              <div class="glyph a"><svg viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg></div>
+              <div><b>Phone</b><div class="d">Android · this device</div></div>
+              <div class="st"><span class="dot"></span>Online</div>
+            </div>
+            <div class="addr">100.64.12.9</div>
+            <div class="acts">
+              <button class="btn sm"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Files</button>
+            </div>
+          </article>
+
+          <article class="dev">
+            <div class="top">
+              <div class="glyph m"><svg viewBox="0 0 24 24"><path d="M5 17a7 7 0 0 1 14 0"/><path d="M2 17h20"/><circle cx="12" cy="6" r="2"/></svg></div>
+              <div><b>Laptop</b><div class="d">Office · server off</div></div>
+              <div class="st"><span class="dot off"></span>Offline</div>
+            </div>
+            <div class="addr">100.64.12.14 · last seen yesterday</div>
+          </article>
+        </div>
+
+        <div class="ai">
+          <div class="glyph"><svg viewBox="0 0 24 24"><rect x="4" y="7" width="16" height="12" rx="3"/><path d="M9 3v3M15 3v3M9.5 13h.01M14.5 13h.01M9.5 16h5"/></svg></div>
+          <div><b>AI helpers are off</b><div>Claude, Gemini and DeepSeek can browse and queue transfers with your OK on every write.</div></div>
+          <div class="grow"></div>
+          <div class="dots"><span class="d1">C</span><span class="d2">G</span><span class="d3">D</span></div>
+          <button class="btn sm">Turn on in Settings</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- BROWSE -->
+    <section class="view" id="v-browse">
+      <div class="head" style="margin-bottom:14px">
+        <div>
+          <h1>Files</h1>
+          <div class="sub">4090 · FTP · connected</div>
+        </div>
+        <button class="btn sm">Disconnect</button>
+      </div>
+
+      <div style="display:flex;align-items:center;gap:14px">
+        <div class="seg">
+          <button class="on" onclick="seg(this,'local')">This PC</button>
+          <button onclick="seg(this,'remote')">4090 · share</button>
+        </div>
+        <div style="flex:1"></div>
+        <button class="btn sm"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg>Send to 4090</button>
+      </div>
+      <div class="crumbs" id="crumb"><b>C:</b>›<b>Users</b>›<b>acidz</b>›<b>Downloads</b></div>
+
+      <div class="pane" id="paneLocal">
+        <div class="frow dir"><div class="n"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span>PS5 backups</span></div><div class="meta">—</div><div class="meta">today 12:04</div><div class="go"><button>Open</button></div></div>
+        <div class="frow pkg sel"><div class="n"><svg viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg><span>game-update.pkg</span></div><div class="meta">3.3 MB</div><div class="meta">today 12:10</div><div class="go"><button>Send</button></div></div>
+        <div class="frow"><div class="n"><svg viewBox="0 0 24 24"><path d="M14 3v5h5"/><path d="M6 3h8l5 5v13H6z"/></svg><span>save-data.zip</span></div><div class="meta">410 KB</div><div class="meta">today 11:22</div><div class="go"><button>Send</button></div></div>
+        <div class="frow"><div class="n"><svg viewBox="0 0 24 24"><path d="M14 3v5h5"/><path d="M6 3h8l5 5v13H6z"/></svg><span>screenshot-1.png</span></div><div class="meta">1.2 MB</div><div class="meta">yesterday</div><div class="go"><button>Send</button></div></div>
+        <div class="drop">Drop files here to upload to 4090 · share</div>
+      </div>
+
+      <div class="pane" id="paneRemote" style="display:none">
+        <div class="frow dir"><div class="n"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span>PS5 backups</span></div><div class="meta">—</div><div class="meta">today 12:04</div><div class="go"><button>Open</button></div></div>
+        <div class="frow"><div class="n"><svg viewBox="0 0 24 24"><path d="M14 3v5h5"/><path d="M6 3h8l5 5v13H6z"/></svg><span>save-data.zip</span></div><div class="meta">410 KB</div><div class="meta">today 11:22</div><div class="go"><button>Get</button></div></div>
+        <div class="frow pkg"><div class="n"><svg viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg><span>game-update.pkg</span></div><div class="meta">3.3 MB</div><div class="meta">today 12:10</div><div class="go"><button>Get</button></div></div>
+        <div class="drop">Drop files here to download to This PC</div>
+      </div>
+
+      <div class="xfer">
+        <span class="lbl">1 active</span>
+        <span class="m">game-update.pkg → PS5</span>
+        <div class="prog"><i></i></div>
+        <span class="m">68% · 12.4 MB/s</span>
+        <button class="btn sm">Pause</button>
+        <button class="btn sm">Cancel</button>
+      </div>
+    </section>
+    <div class="badge">Mock C · Featured card — not final</div>
+  </main>
+</div>
+<script>
+function show(id, btn){
+  document.querySelectorAll('.view').forEach(v=>v.classList.toggle('on', v.id==='v-'+id));
+  document.querySelectorAll('.side [data-view]').forEach(b=>b.classList.toggle('on', b===btn));
+}
+function seg(btn, which){
+  btn.parentElement.querySelectorAll('button').forEach(b=>b.classList.toggle('on', b===btn));
+  document.getElementById('paneLocal').style.display = which==='local' ? '' : 'none';
+  document.getElementById('paneRemote').style.display = which==='remote' ? '' : 'none';
+  document.getElementById('crumb').innerHTML = which==='local'
+    ? '<b>C:</b>›<b>Users</b>›<b>acidz</b>›<b>Downloads</b>'
+    : '<b>/</b>›<b>share</b>';
+}
+</script>
+</body>
+</html>

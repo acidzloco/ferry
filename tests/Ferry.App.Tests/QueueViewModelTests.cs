@@ -155,4 +155,30 @@ public class QueueViewModelTests
         Assert.Empty(vm.Rows);
         Assert.Equal("No transfers", vm.Summary);
     }
+
+    [Fact]
+    public async Task For_all_answer_does_not_carry_over_to_a_later_batch()
+    {
+        await using var server = await LocalServer.StartAsync();
+        using var dir = new TempDir();
+        var ticker = new ManualTicker();
+        var dialogs = new FakeDialogs { ConflictAnswer = (ConflictAction.Overwrite, true) };
+        var vm = new QueueViewModel(ticker, dialogs);
+        await using var q = NewQueue(server);
+        vm.Attach(q);
+        TransferItem Up(string n)
+        {
+            File.WriteAllBytes(dir.Combine(n), [1, 2]);
+            File.WriteAllBytes(Path.Combine(server.Root.Path, n), [9]);
+            return q.EnqueueUpload(dir.Combine(n), "/" + n);
+        }
+        var a = new[] { Up("a1"), Up("a2") };
+        await FireUntilAsync(ticker, () => a.All(i => i.State == TransferState.Completed));
+        Assert.Single(dialogs.Conflicts);
+
+        dialogs.ConflictAnswer = (ConflictAction.Skip, false);
+        var later = Up("b1");
+        await FireUntilAsync(ticker, () => later.State == TransferState.Skipped);
+        Assert.Equal(2, dialogs.Conflicts.Count);
+    }
 }

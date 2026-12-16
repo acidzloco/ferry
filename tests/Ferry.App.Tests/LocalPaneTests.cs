@@ -102,4 +102,31 @@ public class LocalPaneTests
         Assert.NotNull(pane.Error);
         Assert.True(File.Exists(dir.Combine("b.txt")));
     }
+
+    [Fact]
+    public async Task Folder_without_access_is_an_error_not_empty()
+    {
+        var (dir, pane, _) = Setup();
+        using var _d = dir;
+        var locked = dir.Combine("locked");
+        Directory.CreateDirectory(locked);
+        File.WriteAllText(Path.Combine(locked, "x.txt"), "x");
+        static void Icacls(params string[] args)
+        {
+            using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("icacls", args) { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true })!;
+            p.WaitForExit();
+        }
+        Icacls(locked, "/deny", $"{Environment.UserName}:(RD)");
+        try
+        {
+            await pane.NavigateAsync(dir.Path);
+            Assert.False(await pane.NavigateAsync(locked));
+            Assert.NotNull(pane.Error);
+            Assert.Equal(dir.Path, pane.Path);
+        }
+        finally
+        {
+            Icacls(locked, "/remove:d", Environment.UserName);
+        }
+    }
 }

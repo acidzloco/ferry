@@ -4,7 +4,8 @@ public sealed record LocalEntry(string Name, string FullPath, bool IsDirectory, 
 
 public static class LocalFileSystem
 {
-    private static readonly EnumerationOptions Options = new() { AttributesToSkip = 0, IgnoreInaccessible = true };
+    // IgnoreInaccessible=false: a folder we may not read must fail, not look empty.
+    private static readonly EnumerationOptions Options = new() { AttributesToSkip = 0, IgnoreInaccessible = false };
 
     /// <summary>Ready drives ("This PC").</summary>
     public static IReadOnlyList<LocalEntry> Drives() =>

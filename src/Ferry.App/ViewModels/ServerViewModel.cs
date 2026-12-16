@@ -42,6 +42,7 @@ public sealed partial class ServerViewModel : ObservableObject, IAsyncDisposable
         PassiveAddress = s.PassiveAddress ?? "";
         RequireTlsForNonLan = s.RequireTlsForNonLan;
         StartWithApp = s.StartWithApp;
+        Warning = s.RequireTlsForNonLan ? null : TlsWarning;
         _loading = false;
         ReloadUsers();
     }
@@ -100,9 +101,28 @@ public sealed partial class ServerViewModel : ObservableObject, IAsyncDisposable
             Error = "Add a user first";
             return;
         }
-        _certificate ??= CertificateProvider.LoadOrCreate(_paths.Certificate);
+        var s = _settings().Server;
+        if (s.Port is < 0 or > 65535)
+        {
+            Error = "Port must be between 1 and 65535";
+            return;
+        }
+        if (s.PassiveFirst < 1024 || s.PassiveLast > 65535 || s.PassiveFirst > s.PassiveLast)
+        {
+            Error = "Passive ports must be a range between 1024 and 65535 (first ≤ last)";
+            return;
+        }
+        try
+        {
+            _certificate ??= CertificateProvider.LoadOrCreate(_paths.Certificate);
+        }
+        catch (Exception e) when (e is System.Security.Cryptography.CryptographicException or IOException or UnauthorizedAccessException)
+        {
+            Error = $"Could not load the server certificate ({_paths.Certificate}): {e.Message}. Delete that file to make a new one.";
+            return;
+        }
         Fingerprint = CertificateProvider.Fingerprint(_certificate);
-        var options = _settings().Server.ToOptions();
+        var options = s.ToOptions();
         ConfigureOptions?.Invoke(options);
         var server = new FtpServer(options, _users, _certificate);
         server.Activity += message => _ui.Post(() => AddActivity(message));

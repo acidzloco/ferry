@@ -144,4 +144,48 @@ public class BrowseViewModelTests
         Assert.False(b.Connection.IsConnected);
         Assert.NotNull(b.Error);
     }
+
+    [Fact]
+    public async Task Port_out_of_range_is_an_error_not_a_crash()
+    {
+        using var dir = new TempDir();
+        var b = NewBrowse(dir);
+        b.Host = "127.0.0.1";
+        b.Port = 99999;
+        await b.QuickConnectCommand.ExecuteAsync(null);
+        Assert.Equal("Port must be between 1 and 65535", b.Error);
+        Assert.False(b.Connection.IsConnected);
+    }
+
+    [Theory]
+    [InlineData(@"..\evil.txt")]
+    [InlineData(@"C:\evil.txt")]
+    [InlineData("..")]
+    public async Task Download_refuses_names_that_leave_the_target_folder(string name)
+    {
+        await using var server = await LocalServer.StartAsync();
+        File.WriteAllText(Path.Combine(server.Root.Path, "a.txt"), "a");
+        using var dir = new TempDir();
+        var target = dir.Combine("target");
+        Directory.CreateDirectory(target);
+        var b = NewBrowse(dir);
+        await using var _c = b.Connection;
+        await QuickConnectAsync(b, server);
+        await b.DownloadEntriesAsync([new FileEntryViewModel(name, "/a.txt", false, 1, null)], target);
+        Assert.Contains("unsafe", b.Error);
+        Assert.Empty(b.Connection.Queue!.Snapshot());
+    }
+
+    [Fact]
+    public async Task Pending_refresh_ends_when_disconnected_mid_batch()
+    {
+        await using var server = await LocalServer.StartAsync();
+        using var dir = new TempDir();
+        var files = Enumerable.Range(0, 30).Select(i => { var p = dir.Combine($"f{i}.bin"); File.WriteAllBytes(p, new byte[200_000]); return p; }).ToList();
+        var b = NewBrowse(dir);
+        await QuickConnectAsync(b, server);
+        await b.UploadPathsAsync(files, "/");
+        await b.DisconnectCommand.ExecuteAsync(null);
+        await b.PendingRefresh!.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+    }
 }

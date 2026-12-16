@@ -182,4 +182,44 @@ public class ServerViewModelTests
         await f.Vm.RemoveUserCommand.ExecuteAsync(f.Vm.Users.Single());
         Assert.Empty(f.Vm.Users);
     }
+
+    [Theory]
+    [InlineData(70000, 40000, 40100)]
+    [InlineData(2121, 40100, 40000)]
+    [InlineData(2121, 80, 90)]
+    [InlineData(2121, 40000, 70000)]
+    public async Task Bad_port_settings_are_an_error_not_a_crash(int port, int first, int last)
+    {
+        await using var f = new ServerFixture();
+        await f.Vm.AddUserAsync("ali", "rahsia123", f.Share.Path, false);
+        f.Settings.Server.Port = port;
+        f.Settings.Server.PassiveFirst = first;
+        f.Settings.Server.PassiveLast = last;
+        await f.Vm.StartCommand.ExecuteAsync(null);
+        Assert.False(f.Vm.IsRunning);
+        Assert.NotNull(f.Vm.Error);
+    }
+
+    [Fact]
+    public async Task Unreadable_certificate_is_an_error_not_a_crash()
+    {
+        await using var f = new ServerFixture();
+        await f.Vm.AddUserAsync("ali", "rahsia123", f.Share.Path, false);
+        File.WriteAllText(Path.Combine(f.Dir.Path, "server.pfx"), "not a certificate");
+        await f.Vm.StartCommand.ExecuteAsync(null);
+        Assert.False(f.Vm.IsRunning);
+        Assert.Contains("certificate", f.Vm.Error);
+    }
+
+    [Fact]
+    public async Task Tls_warning_shows_at_startup_when_saved_off()
+    {
+        var f = new ServerFixture();
+        await f.DisposeAsync();
+        var s = new AppSettings();
+        s.Server.RequireTlsForNonLan = false;
+        using var dir = new TempDir();
+        var vm = new ServerViewModel(new AppPaths(dir.Path), () => s, _ => { }, new UserStore(dir.Combine("u.json")), new RecordingDispatcher(), new FakeDialogs());
+        Assert.Contains("unsafe", vm.Warning);
+    }
 }

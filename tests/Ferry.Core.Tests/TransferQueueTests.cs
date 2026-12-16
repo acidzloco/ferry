@@ -394,4 +394,16 @@ public class TransferQueueTests
         q.RemoveFinished();
         Assert.Equal([ask.Id], q.Snapshot().Select(i => i.Id));
     }
+
+    [Fact]
+    public async Task WhenIdle_returns_after_dispose_even_with_queued_items()
+    {
+        using var dir = new TempDir();
+        var server = new MemoryServer();
+        for (var i = 0; i < 20; i++) server.Files[$"/f{i}.bin"] = new byte[10];
+        var q = new TransferQueue(server.Connect, 1);
+        for (var i = 0; i < 20; i++) q.EnqueueDownload($"/f{i}.bin", dir.Combine($"f{i}.bin"));
+        await q.DisposeAsync();
+        await q.WhenIdleAsync(Ct).WaitAsync(TimeSpan.FromSeconds(5));
+    }
 }

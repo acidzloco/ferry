@@ -67,11 +67,13 @@ public sealed partial class SitesViewModel : ObservableObject
         Reload();
     }
 
+    /// <summary>The site as stored now: a pin or last folders may have been saved since the list was loaded.</summary>
+    private Site? Current(SiteRowViewModel row) => _store.Sites.FirstOrDefault(s => s.Id == row.Site.Id);
+
     [RelayCommand]
     private async Task EditAsync(SiteRowViewModel? row)
     {
-        if (row == null) return;
-        var site = row.Site;
+        if (row == null || Current(row) is not { } site) return;
         var editor = SiteEditorViewModel.FromProfile(site.Name, _store.Resolve(site), site.Folder);
         if (!await _dialogs.EditSiteAsync(editor) || !editor.IsValid) return;
         _store.Save(editor.Name.Trim(), editor.ToProfile(site.ProfileWithoutSecret), NullIfEmpty(editor.Folder), site.Id);
@@ -89,7 +91,7 @@ public sealed partial class SitesViewModel : ObservableObject
     [RelayCommand]
     private void Connect(SiteRowViewModel? row)
     {
-        if (row != null) ConnectRequested?.Invoke(row.Site);
+        if (row != null && Current(row) is { } site) ConnectRequested?.Invoke(site);
     }
 
     private static string? NullIfEmpty(string s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();

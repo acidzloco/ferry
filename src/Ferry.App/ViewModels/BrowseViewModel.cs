@@ -66,6 +66,11 @@ public sealed partial class BrowseViewModel : ObservableObject
             Error = "Enter a host";
             return;
         }
+        if (Port is < 1 or > 65535)
+        {
+            Error = "Port must be between 1 and 65535";
+            return;
+        }
         var user = string.IsNullOrWhiteSpace(User) ? "anonymous" : User.Trim();
         await ConnectAsync(new ConnectionProfile(Host.Trim(), Port, Protocol, user, Password), null, null);
     }
@@ -152,6 +157,12 @@ public sealed partial class BrowseViewModel : ObservableObject
             return;
         }
         Error = null;
+        var unsafeNames = entries.Where(e => !IsPlainName(e.Name)).Select(e => e.Name).ToList();
+        if (unsafeNames.Count > 0)
+        {
+            Error = "Skipped unsafe name(s) from the server: " + string.Join(", ", unsafeNames);
+            entries = entries.Where(e => IsPlainName(e.Name)).ToList();
+        }
         try
         {
             foreach (var e in entries)
@@ -168,16 +179,21 @@ public sealed partial class BrowseViewModel : ObservableObject
         PendingRefresh = RefreshWhenIdleAsync(q, Local);
     }
 
+    /// <summary>A single file or folder name that stays inside the target folder (no "..", separators, drive letters).</summary>
+    private static bool IsPlainName(string name) =>
+        name.Length > 0 && name is not ("." or "..") && name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0
+        && name == Path.GetFileName(name);
+
     private async Task RefreshWhenIdleAsync(Core.Transfer.TransferQueue q, FilePaneViewModel pane)
     {
         try
         {
             await q.WhenIdleAsync(CancellationToken.None);
         }
-        catch (ObjectDisposedException)
+        catch (OperationCanceledException)
         {
-            return; // disconnected meanwhile
+            return;
         }
-        await pane.RefreshCommand.ExecuteAsync(null);
+        if (ReferenceEquals(Connection.Queue, q)) await pane.RefreshCommand.ExecuteAsync(null); // not after a disconnect
     }
 }

@@ -67,6 +67,8 @@ public sealed partial class QueueViewModel : ObservableObject
             row.Refresh(item);
         }
         Summary = Summarize(items);
+        // "Do this for all remaining files" covers the batch it was given in; once nothing is left to do, ask again next time.
+        if (!items.Any(i => i.State is TransferState.Queued or TransferState.Running or TransferState.NeedsDecision)) _forAll = null;
     }
 
     private static string Summarize(IReadOnlyList<TransferItem> items)

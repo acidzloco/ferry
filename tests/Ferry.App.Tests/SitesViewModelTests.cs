@@ -143,4 +143,23 @@ public class SitesViewModelTests
         vm.ConnectCommand.Execute(vm.Sites[1]);
         Assert.Equal("alpha", requested?.Name);
     }
+
+    [Fact]
+    public async Task Pin_saved_after_page_loaded_survives_edit_and_reaches_connect()
+    {
+        var (vm, store, dialogs, dir) = Setup();
+        using var _d = dir;
+        var site = store.Save("Rig", new ConnectionProfile("h", 21, Protocol.FtpsExplicit, "u"));
+        vm.Reload();
+        store.UpdatePin(site.Id, "AA:BB"); // trusted during a connect, page not reloaded
+
+        Site? requested = null;
+        vm.ConnectRequested += s => requested = s;
+        vm.ConnectCommand.Execute(vm.Sites.Single());
+        Assert.Equal("AA:BB", requested!.ProfileWithoutSecret.PinnedFingerprint);
+
+        dialogs.SiteEditor = e => { e.Name = "Rig 2"; return true; };
+        await vm.EditCommand.ExecuteAsync(vm.Sites.Single());
+        Assert.Equal("AA:BB", store.Sites.Single().ProfileWithoutSecret.PinnedFingerprint);
+    }
 }

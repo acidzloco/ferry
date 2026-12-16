@@ -22,6 +22,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Ferry.Screen\Ferry.Screen.csproj" />
+    <ProjectReference Include="..\..\src\Ferry.Screen.Windows\Ferry.Screen.Windows.csproj" />
   </ItemGroup>
 
 </Project>

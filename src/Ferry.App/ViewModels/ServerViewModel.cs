@@ -1,0 +1,218 @@
+using System.Collections.ObjectModel;
+using System.Net.Sockets;
+using System.Security.Cryptography.X509Certificates;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Ferry.App.Services;
+using Ferry.Core.Server;
+
+namespace Ferry.App.ViewModels;
+
+public sealed record SessionRowViewModel(Guid Id, string Remote, string User, string Security, string Transfer, string Since);
+
+/// <summary>The Server page: Ferry's own FTP/FTPS server, its users, live sessions and activity.</summary>
+public sealed partial class ServerViewModel : ObservableObject, IAsyncDisposable
+{
+    private const int MaxActivity = 500;
+    private const string TlsWarning = "Plain FTP from outside is unsafe: passwords and files travel unencrypted. Keep this on unless every client is on your home network or Tailscale.";
+
+    private readonly AppPaths _paths;
+    private readonly Func<AppSettings> _settings;
+    private readonly Action<AppSettings> _save;
+    private readonly UserStore _users;
+    private readonly IUiDispatcher _ui;
+    private readonly IDialogService _dialogs;
+    private readonly bool _loading;
+    private FtpServer? _server;
+    private X509Certificate2? _certificate;
+
+    public ServerViewModel(AppPaths paths, Func<AppSettings> settings, Action<AppSettings> save, UserStore users, IUiDispatcher ui, IDialogService dialogs)
+    {
+        _paths = paths;
+        _settings = settings;
+        _save = save;
+        _users = users;
+        _ui = ui;
+        _dialogs = dialogs;
+        _loading = true;
+        var s = settings().Server;
+        Port = s.Port;
+        PassiveFirst = s.PassiveFirst;
+        PassiveLast = s.PassiveLast;
+        PassiveAddress = s.PassiveAddress ?? "";
+        RequireTlsForNonLan = s.RequireTlsForNonLan;
+        StartWithApp = s.StartWithApp;
+        _loading = false;
+        ReloadUsers();
+    }
+
+    /// <summary>Test aid: adjust the options before the server starts (e.g. bind to loopback).</summary>
+    internal Action<FtpServerOptions>? ConfigureOptions { get; init; }
+
+    [ObservableProperty] public partial bool IsRunning { get; set; }
+    [ObservableProperty] public partial string StatusText { get; set; } = "Stopped";
+    [ObservableProperty] public partial string? Warning { get; set; }
+    [ObservableProperty] public partial string? Error { get; set; }
+    [ObservableProperty] public partial bool RestartNeeded { get; set; }
+    [ObservableProperty] public partial string Fingerprint { get; set; } = "";
+    [ObservableProperty] public partial int ActualPort { get; set; }
+
+    [ObservableProperty] public partial int Port { get; set; }
+    [ObservableProperty] public partial int PassiveFirst { get; set; }
+    [ObservableProperty] public partial int PassiveLast { get; set; }
+    [ObservableProperty] public partial string PassiveAddress { get; set; } = "";
+    [ObservableProperty] public partial bool RequireTlsForNonLan { get; set; }
+    [ObservableProperty] public partial bool StartWithApp { get; set; }
+
+    public ObservableCollection<string> Addresses { get; } = [];
+    public ObservableCollection<SessionRowViewModel> Sessions { get; } = [];
+    public ObservableCollection<string> Activity { get; } = [];
+    public ObservableCollection<FtpUser> Users { get; } = [];
+
+    partial void OnPortChanged(int value) => Update(s => s.Port = value);
+    partial void OnPassiveFirstChanged(int value) => Update(s => s.PassiveFirst = value);
+    partial void OnPassiveLastChanged(int value) => Update(s => s.PassiveLast = value);
+    partial void OnPassiveAddressChanged(string value) => Update(s => s.PassiveAddress = string.IsNullOrWhiteSpace(value) ? null : value.Trim());
+    partial void OnStartWithAppChanged(bool value) => Update(s => s.StartWithApp = value, restart: false);
+
+    partial void OnRequireTlsForNonLanChanged(bool value)
+    {
+        Warning = value ? null : TlsWarning;
+        Update(s => s.RequireTlsForNonLan = value);
+    }
+
+    private void Update(Action<ServerSettings> change, bool restart = true)
+    {
+        if (_loading) return;
+        var all = _settings();
+        change(all.Server);
+        _save(all);
+        if (restart && IsRunning) RestartNeeded = true;
+    }
+
+    [RelayCommand]
+    private async Task StartAsync()
+    {
+        if (IsRunning) return;
+        Error = null;
+        if (_users.Users.Count == 0)
+        {
+            Error = "Add a user first";
+            return;
+        }
+        _certificate ??= CertificateProvider.LoadOrCreate(_paths.Certificate);
+        Fingerprint = CertificateProvider.Fingerprint(_certificate);
+        var options = _settings().Server.ToOptions();
+        ConfigureOptions?.Invoke(options);
+        var server = new FtpServer(options, _users, _certificate);
+        server.Activity += message => _ui.Post(() => AddActivity(message));
+        server.SessionChanged += _ => _ui.Post(RefreshSessions);
+        try
+        {
+            await server.StartAsync(CancellationToken.None);
+        }
+        catch (SocketException e)
+        {
+            await server.DisposeAsync();
+            Error = e.SocketErrorCode == SocketError.AddressAlreadyInUse
+                ? $"Port {options.Port} is in use by another program. Pick another port."
+                : e.Message;
+            return;
+        }
+        _server = server;
+        ActualPort = server.Port;
+        IsRunning = true;
+        RestartNeeded = false;
+        StatusText = $"Running on port {server.Port}";
+        Addresses.Clear();
+        foreach (var ip in NetworkInfo.LanAddresses()) Addresses.Add($"LAN  {ip}:{server.Port}");
+        if (NetworkInfo.TailscaleAddress() is { } ts) Addresses.Add($"Tailscale  {ts}:{server.Port}");
+    }
+
+    [RelayCommand]
+    private async Task StopAsync()
+    {
+        if (_server is not { } server) return;
+        _server = null;
+        await server.DisposeAsync();
+        IsRunning = false;
+        RestartNeeded = false;
+        StatusText = "Stopped";
+        Addresses.Clear();
+        Sessions.Clear();
+    }
+
+    /// <summary>Starts the server if the user asked for it to start with Ferry.</summary>
+    public Task AutoStartAsync() => StartWithApp && _users.Users.Count > 0 ? StartAsync() : Task.CompletedTask;
+
+    [RelayCommand]
+    private void Kick(SessionRowViewModel? row)
+    {
+        if (row != null) _server?.Kick(row.Id);
+    }
+
+    [RelayCommand]
+    private async Task NewUserAsync()
+    {
+        var edit = await _dialogs.EditUserAsync(null);
+        if (edit != null) await AddUserAsync(edit.Name, edit.Password, edit.Folder, edit.ReadOnly);
+    }
+
+    [RelayCommand]
+    private async Task EditUserAsync(FtpUser? user)
+    {
+        if (user == null) return;
+        var edit = await _dialogs.EditUserAsync(new UserEdit(user.Name, "", user.RootPath, user.ReadOnly));
+        if (edit == null) return;
+        if (edit.Password.Length == 0)
+        {
+            Error = "Enter the password again to save changes";
+            return;
+        }
+        await AddUserAsync(edit.Name, edit.Password, edit.Folder, edit.ReadOnly);
+    }
+
+    public Task AddUserAsync(string name, string password, string folder, bool readOnly)
+    {
+        Error = null;
+        if (string.IsNullOrWhiteSpace(name) || password.Length == 0) Error = "Name and password are required";
+        else if (!Directory.Exists(folder)) Error = $"Folder not found: {folder}";
+        else
+        {
+            _users.AddOrUpdate(name.Trim(), password, folder, readOnly);
+            ReloadUsers();
+        }
+        return Task.CompletedTask;
+    }
+
+    [RelayCommand]
+    private async Task RemoveUserAsync(FtpUser? user)
+    {
+        if (user == null || !await _dialogs.ConfirmAsync("Remove user", $"Remove \"{user.Name}\"? They will no longer be able to log in.")) return;
+        _users.Remove(user.Name);
+        ReloadUsers();
+    }
+
+    internal void AddActivity(string message)
+    {
+        Activity.Insert(0, $"{DateTime.Now:HH:mm:ss}  {message}");
+        while (Activity.Count > MaxActivity) Activity.RemoveAt(Activity.Count - 1);
+    }
+
+    private void RefreshSessions()
+    {
+        Sessions.Clear();
+        if (_server == null) return;
+        foreach (var s in _server.Sessions.OrderBy(s => s.Since))
+            Sessions.Add(new SessionRowViewModel(s.Id, s.Remote.ToString(), s.User ?? "(logging in)", s.Tls ? "TLS" : "plain",
+                s.CurrentTransfer ?? "", s.Since.ToLocalTime().ToString("HH:mm:ss")));
+    }
+
+    private void ReloadUsers()
+    {
+        Users.Clear();
+        foreach (var u in _users.Users.OrderBy(u => u.Name, StringComparer.OrdinalIgnoreCase)) Users.Add(u);
+    }
+
+    public async ValueTask DisposeAsync() => await StopAsync();
+}

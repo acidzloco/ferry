@@ -19,5 +19,9 @@ public sealed class FakeDialogs : IDialogService
     public Task<bool> TrustAsync(string host, string fingerprint, bool changed) { lock (this) Trusts.Add((host, fingerprint, changed)); return Task.FromResult(TrustAnswer); }
     public Task<(ConflictAction Action, bool ForAll)?> AskConflictAsync(string name, string direction) { lock (this) Conflicts.Add(name); return Task.FromResult(ConflictAnswer); }
     public Task<string?> PromptAsync(string title, string initial) => Task.FromResult(PromptAnswer);
+    public UserEdit? UserAnswer { get; set; }
+    public string? FolderAnswer { get; set; }
+    public Task<UserEdit?> EditUserAsync(UserEdit? existing) => Task.FromResult(UserAnswer);
+    public Task<string?> PickFolderAsync(string title) => Task.FromResult(FolderAnswer);
     public Task ShowErrorAsync(string title, string message) { lock (this) Errors.Add(message); return Task.CompletedTask; }
 }

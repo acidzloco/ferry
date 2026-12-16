@@ -98,4 +98,7 @@ Just a normal FTP site: host = PS5 IP, port **2121**, protocol FTP, max connecti
 - [ ] Pull the Wi-Fi mid-transfer → item retries, then "Retry failed" finishes it.
 - [ ] FTPS from outside via Tailscale: first connect shows the fingerprint = the one on the Server page.
 - [ ] PS5 site (+ PS5 preset): browse, upload a .pkg, download a save; note whether resume works (SIZE/APPE).
+- [ ] PS5: open an **empty** folder (Ferry checks it exists with PWD/CWD; an error here = ftpsrv lacks them).
+- [ ] PS5: browse while a transfer runs (Ferry uses 2 connections: browse + 1 transfer). Refused = needs a fix.
+- [ ] PS5: switch the PS5 off while browsing → pane should show "Disconnected / Reconnect", not a hang.
 - [ ] Server page: kick a session; turn TLS off → warning shows.

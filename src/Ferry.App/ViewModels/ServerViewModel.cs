@@ -149,12 +149,26 @@ public sealed partial class ServerViewModel : ObservableObject, IAsyncDisposable
         if (NetworkInfo.TailscaleAddress() is { } ts) Addresses.Add($"Tailscale  {ts}:{server.Port}");
     }
 
+    /// <summary>Stops the listener without awaiting on this thread (safe to call from the UI thread at session end).</summary>
+    public void StopNow(TimeSpan wait)
+    {
+        if (_server is not { } server) return;
+        _server = null;
+        Task.Run(async () => await server.DisposeAsync()).Wait(wait);
+        Stopped();
+    }
+
     [RelayCommand]
     private async Task StopAsync()
     {
         if (_server is not { } server) return;
         _server = null;
         await server.DisposeAsync();
+        Stopped();
+    }
+
+    private void Stopped()
+    {
         IsRunning = false;
         RestartNeeded = false;
         StatusText = "Stopped";

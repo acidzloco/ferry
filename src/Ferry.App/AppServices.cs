@@ -11,8 +11,9 @@ public sealed class AppServices
 {
     private readonly SettingsStore _settingsStore;
 
-    private AppServices(AppPaths paths, AppSettings settings, SettingsStore store, MainViewModel main)
+    private AppServices(AppPaths paths, AppSettings settings, SettingsStore store, MainViewModel main, ILog log)
     {
+        Log = log;
         Paths = paths;
         Settings = settings;
         _settingsStore = store;
@@ -22,9 +23,16 @@ public sealed class AppServices
     public AppPaths Paths { get; }
     public AppSettings Settings { get; }
     public MainViewModel Main { get; }
+    public ILog Log { get; }
 
-    public static AppServices Create(AppPaths paths, ISecretStore secrets, IUiDispatcher ui, ITicker ticker, IDialogService dialogs, Action<string> applyTheme)
+    /// <summary>Test hook: an extra step run during shutdown.</summary>
+    internal Func<Task>? ExtraShutdownStep { get; set; }
+
+    public static TimeSpan ShutdownBudget { get; } = TimeSpan.FromSeconds(5);
+
+    public static AppServices Create(AppPaths paths, ISecretStore secrets, IUiDispatcher ui, ITicker ticker, IDialogService dialogs, Action<string> applyTheme, ILog? log = null)
     {
+        log ??= new FileLog(paths.Logs);
         Directory.CreateDirectory(paths.Root);
         var store = new SettingsStore(paths.Settings);
         var settings = store.Load();
@@ -38,7 +46,7 @@ public sealed class AppServices
             new ServerViewModel(paths, () => settings, Save, users, ui, dialogs),
             new SitesViewModel(sites, dialogs),
             new SettingsViewModel(() => settings, Save, applyTheme));
-        self = new AppServices(paths, settings, store, main);
+        self = new AppServices(paths, settings, store, main, log);
         return self;
     }
 
@@ -67,13 +75,34 @@ public sealed class AppServices
         await Main.Server!.AutoStartAsync();
     }
 
-    /// <summary>On exit: remember folders, pause transfers, stop the server.</summary>
-    public async Task ShutdownAsync()
+    /// <summary>On exit: remember folders, pause transfers, stop the server. Bounded by <paramref name="budget"/>; never throws.</summary>
+    public async Task ShutdownAsync(TimeSpan? budget = null)
+    {
+        var deadline = DateTime.UtcNow + (budget ?? ShutdownBudget);
+        TimeSpan Left() => deadline - DateTime.UtcNow is var t && t > TimeSpan.Zero ? t : TimeSpan.Zero;
+        var browse = Main.Browse!;
+        await Bounded.RunAsync("save settings", () => { SaveSettings(); return Task.CompletedTask; }, Left(), Log);
+        if (browse.Connection.IsConnected)
+            await Bounded.RunAsync("disconnect", () => browse.DisconnectCommand.ExecuteAsync(null), Left(), Log);
+        if (ExtraShutdownStep is { } extra) await Bounded.RunAsync("extra step", extra, Left(), Log);
+        await Bounded.RunAsync("stop server", () => Main.Server!.DisposeAsync().AsTask(), Left(), Log);
+        Log.Info("Ferry closed");
+    }
+
+    /// <summary>Windows is signing out or shutting down: save and stop the listener quickly, on this thread. Never throws.</summary>
+    public void ShutdownForSessionEnd()
+    {
+        try { SaveSettings(); }
+        catch (Exception e) { Log.Error("save settings (session end) failed", e); }
+        try { Main.Server!.StopNow(TimeSpan.FromSeconds(2)); }
+        catch (Exception e) { Log.Error("stop server (session end) failed", e); }
+        Log.Info("Ferry closed for Windows sign-out/shutdown");
+    }
+
+    private void SaveSettings()
     {
         var browse = Main.Browse!;
         Settings.LastLocalPath = browse.Local.Path.Length > 0 ? browse.Local.Path : Settings.LastLocalPath;
         _settingsStore.Save(Settings);
-        if (browse.Connection.IsConnected) await browse.DisconnectCommand.ExecuteAsync(null);
-        await Main.Server!.DisposeAsync();
     }
 }

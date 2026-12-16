@@ -70,4 +70,51 @@ public class AppServicesTests
         Assert.True(File.Exists(Path.Combine(root, "users.json.bad")));
         await services.ShutdownAsync();
     }
+
+    [AvaloniaFact]
+    public async Task Shutdown_does_not_throw_when_settings_file_is_locked()
+    {
+        using var dir = new TempDir();
+        var services = Create(dir);
+        await services.StartAsync();
+        var settingsFile = services.Paths.Settings;
+        File.WriteAllText(settingsFile, "{}");
+        using (new FileStream(settingsFile, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            await services.ShutdownAsync();
+        Assert.Contains("save", File.ReadAllText(Path.Combine(services.Paths.Logs, "ferry.log")), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [AvaloniaFact]
+    public async Task Shutdown_respects_budget_when_a_step_hangs()
+    {
+        using var dir = new TempDir();
+        var services = Create(dir);
+        await services.StartAsync();
+        services.ExtraShutdownStep = () => new TaskCompletionSource().Task;
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        await services.ShutdownAsync(TimeSpan.FromMilliseconds(300));
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(2), $"took {sw.Elapsed}");
+    }
+
+    [AvaloniaFact]
+    public async Task Session_end_saves_settings_and_stops_server()
+    {
+        using var dir = new TempDir();
+        var services = Create(dir);
+        services.Settings.Server.Port = 0;
+        services.Main.Server!.ConfigureOptions = o => o.BindAddress = System.Net.IPAddress.Loopback;
+        await services.Main.Server!.AddUserAsync("ali", "rahsia123", dir.Path, false);
+        await services.StartAsync();
+        await services.Main.Server.StartCommand.ExecuteAsync(null);
+        Assert.True(services.Main.Server.IsRunning);
+        var port = services.Main.Server.ActualPort;
+        await services.Main.Browse!.Local.NavigateAsync(dir.Path);
+
+        services.ShutdownForSessionEnd();
+
+        Assert.False(services.Main.Server.IsRunning);
+        Assert.Contains(dir.Path.Replace("\\", "\\\\"), File.ReadAllText(services.Paths.Settings));
+        using var probe = new System.Net.Sockets.TcpClient();
+        await Assert.ThrowsAnyAsync<System.Net.Sockets.SocketException>(() => probe.ConnectAsync(System.Net.IPAddress.Loopback, port, TestContext.Current.CancellationToken).AsTask());
+    }
 }

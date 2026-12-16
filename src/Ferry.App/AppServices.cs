@@ -111,7 +111,7 @@ public sealed class AppServices
         Log.Info("Ferry closed for Windows sign-out/shutdown");
     }
 
-    private void SaveSettings()
+    public void SaveSettings()
     {
         var browse = Main.Browse!;
         Settings.LastLocalPath = browse.Local.Path.Length > 0 ? browse.Local.Path : Settings.LastLocalPath;

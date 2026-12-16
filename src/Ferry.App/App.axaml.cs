@@ -1,8 +1,11 @@
+using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Avalonia.Platform;
 using Avalonia.Styling;
+using Avalonia.Threading;
 using Ferry.App.Services;
 using Ferry.App.Views;
 using Ferry.Core.Sites;
@@ -11,8 +14,19 @@ namespace Ferry.App;
 
 public partial class App : Application
 {
+    private static Action? _showWindow;
+
     /// <summary>Set by the platform head: the secret store for this platform (Windows: DPAPI).</summary>
     public static Func<AppPaths, ISecretStore>? CreateSecretStore { get; set; }
+
+    /// <summary>Set by the platform head: start-at-sign-in registration (Windows: HKCU Run key).</summary>
+    public static Func<IStartupRegistration>? CreateStartup { get; set; }
+
+    /// <summary>Command-line arguments (e.g. --tray when started at sign-in).</summary>
+    public static string[] LaunchArgs { get; set; } = [];
+
+    /// <summary>Another launch asked this copy to show itself. Safe from any thread.</summary>
+    public static void RequestShow() => Dispatcher.UIThread.Post(() => _showWindow?.Invoke());
 
     public override void Initialize() => AvaloniaXamlLoader.Load(this);
 
@@ -24,25 +38,158 @@ public partial class App : Application
     public override void OnFrameworkInitializationCompleted()
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop && CreateSecretStore != null)
+            Run(desktop);
+        base.OnFrameworkInitializationCompleted();
+    }
+
+    private void Run(IClassicDesktopStyleApplicationLifetime desktop)
+    {
+        desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown; // hiding the window must not end the app
+        var icon = new WindowIcon(AssetLoader.Open(new Uri("avares://Ferry.App/Assets/ferry.ico")));
+        var window = new MainWindow { Icon = icon };
+        var paths = AppPaths.Default;
+        Directory.CreateDirectory(paths.Root);
+
+        void ShowWindow()
         {
-            var window = new MainWindow();
-            var paths = AppPaths.Default;
-            Directory.CreateDirectory(paths.Root);
-            var services = AppServices.Create(paths, CreateSecretStore(paths), new AvaloniaUiDispatcher(), new AvaloniaTicker(),
-                new DialogService(() => TopLevel.GetTopLevel(window)), ApplyTheme);
-            window.DataContext = services.Main;
-            window.Opened += async (_, _) => await services.StartAsync();
-            var closing = false;
-            window.Closing += async (_, e) =>
+            if (!window.IsVisible) window.Show();
+            if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
+            window.Activate();
+        }
+
+        // A dialog (e.g. a file conflict) while hidden in the tray brings the window back first.
+        var dialogs = new DialogService(() =>
+        {
+            if (!window.IsVisible) ShowWindow();
+            return TopLevel.GetTopLevel(window);
+        });
+        var services = AppServices.Create(paths, CreateSecretStore!(paths), new AvaloniaUiDispatcher(), new AvaloniaTicker(),
+            dialogs, ApplyTheme, startup: CreateStartup?.Invoke());
+        var log = services.Log;
+        InstallSafetyNet(log, dialogs);
+        window.DataContext = services.Main;
+        var server = services.Main.Server!;
+        var lifecycle = new LifecycleController(() => services.Settings, _ => services.SaveSettings(),
+            () => server.IsRunning || services.Main.Browse!.Queue.HasWork);
+
+        var exiting = false;
+        TrayIcon tray = null!;
+        tray = CreateTray(icon, server, ShowWindow, () => _ = ExitAsync());
+        _showWindow = ShowWindow;
+
+        async Task ExitAsync()
+        {
+            if (exiting) return;
+            exiting = true;
+            await services.ShutdownAsync();
+            tray.IsVisible = false;
+            Dispatcher.UIThread.Post(() => desktop.Shutdown()); // posted: never re-enter Close from inside Closing
+        }
+
+        void EndSession()
+        {
+            if (exiting) return;
+            exiting = true;
+            services.ShutdownForSessionEnd();
+            tray.IsVisible = false;
+        }
+
+        // Windows is signing out or shutting down: save fast and never block it.
+        desktop.ShutdownRequested += (_, _) => EndSession();
+
+        window.Closing += async (_, e) =>
+        {
+            if (exiting) return; // our own final close
+            var kind = e.CloseReason switch
             {
-                if (closing) return;
-                e.Cancel = true; // finish saving and stopping first, then close for real
-                closing = true;
-                try { await services.ShutdownAsync(); }
-                finally { window.Close(); }
+                WindowCloseReason.OSShutdown => CloseKind.SessionEnd,
+                WindowCloseReason.ApplicationShutdown => CloseKind.AppExit,
+                _ => CloseKind.UserClose,
             };
+            if (kind == CloseKind.SessionEnd)
+            {
+                EndSession();
+                return;
+            }
+            e.Cancel = true;
+            if (lifecycle.OnClose(kind, out var notice) == CloseAction.Hide)
+            {
+                if (notice != null) await dialogs.ShowErrorAsync("Ferry keeps running", notice);
+                window.Hide();
+                log.Info("Window hidden to the tray");
+            }
+            else
+            {
+                await ExitAsync();
+            }
+        };
+
+        if (LifecycleController.IsTrayLaunch(LaunchArgs))
+        {
+            Dispatcher.UIThread.Post(async () =>
+            {
+                if (await services.StartAsync(trayLaunch: true)) ShowWindow(); // the server could not start: show why
+            });
+        }
+        else
+        {
+            window.Opened += async (_, _) => await services.StartAsync();
             desktop.MainWindow = window;
         }
-        base.OnFrameworkInitializationCompleted();
+    }
+
+    private TrayIcon CreateTray(WindowIcon icon, ViewModels.ServerViewModel server, Action show, Action exit)
+    {
+        var open = new NativeMenuItem("Open Ferry");
+        open.Click += (_, _) => show();
+        var toggle = new NativeMenuItem();
+        toggle.Click += async (_, _) =>
+        {
+            if (server.IsRunning) await server.StopCommand.ExecuteAsync(null);
+            else
+            {
+                await server.StartCommand.ExecuteAsync(null);
+                if (!server.IsRunning) show(); // e.g. "Add a user first"
+            }
+        };
+        var quit = new NativeMenuItem("Exit");
+        quit.Click += (_, _) => exit();
+        var tray = new TrayIcon
+        {
+            Icon = icon,
+            Menu = new NativeMenu { Items = { open, toggle, new NativeMenuItemSeparator(), quit } },
+        };
+        tray.Clicked += (_, _) => show();
+
+        void Refresh()
+        {
+            tray.ToolTipText = LifecycleController.TrayTooltip(server.IsRunning, server.ActualPort);
+            toggle.Header = server.IsRunning ? "Turn server off" : "Turn server on";
+        }
+        server.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is nameof(server.IsRunning) or nameof(server.ActualPort)) Refresh();
+        };
+        Refresh();
+        TrayIcon.SetIcons(this, [tray]);
+        return tray;
+    }
+
+    /// <summary>Unexpected errors are logged and shown instead of closing Ferry.</summary>
+    private static void InstallSafetyNet(ILog log, IDialogService dialogs)
+    {
+        Dispatcher.UIThread.UnhandledException += (_, e) =>
+        {
+            log.Error("Unexpected error", e.Exception);
+            e.Handled = true;
+            _ = dialogs.ShowErrorAsync("Something went wrong",
+                $"{e.Exception.Message}\n\nFerry kept running. Details are in {Path.Combine(AppPaths.Default.Logs, "ferry.log")}.");
+        };
+        TaskScheduler.UnobservedTaskException += (_, e) =>
+        {
+            log.Error("Background task error", e.Exception);
+            e.SetObserved();
+        };
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => log.Error("Fatal error", e.ExceptionObject as Exception);
     }
 }

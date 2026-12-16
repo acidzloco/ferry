@@ -28,6 +28,17 @@ Windows account).
 - **Sites**: save connections; **+ PS5** fills in FTP / 2121 / anonymous / 1 connection.
 - **Settings**: theme, files at the same time (1–4), default answer when a file exists.
 
+### Always on (tray)
+
+- **Server page → Always on**: *Start Ferry with Windows* starts Ferry hidden in the tray when you sign in and
+  turns the server on (needs at least one user). *Keep running in the tray* makes the X button hide Ferry
+  while the server or transfers are running; with nothing running, X quits.
+- The tray icon is next to the clock — on Windows 11 it may be under the hidden-icons arrow (^).
+  Click it to open Ferry; right-click for *Turn server on/off* and *Exit*.
+- Only one Ferry runs per Windows user; opening it again brings the running one forward.
+- Logs: `%AppData%\Ferry\logs\ferry.log` (rotated at 1 MB, 5 files, passwords and tokens masked).
+- Start with Windows runs after you sign in, not before (no Windows service yet).
+
 ## Outside the house: phone → PC / 4090 → PS5 (Tailscale)
 
 1. Install Tailscale on the PC that stays home (e.g. the 4090 rig) and on the phone/laptop, same account.
@@ -102,3 +113,9 @@ Just a normal FTP site: host = PS5 IP, port **2121**, protocol FTP, max connecti
 - [ ] PS5: browse while a transfer runs (Ferry uses 2 connections: browse + 1 transfer). Refused = needs a fix.
 - [ ] PS5: switch the PS5 off while browsing → pane should show "Disconnected / Reconnect", not a hang.
 - [ ] Server page: kick a session; turn TLS off → warning shows.
+- [ ] Tray: server on → X hides to the tray (notice the first time) → tray icon opens it again → right-click Exit quits.
+- [ ] Tray: server off and no transfers → X quits Ferry.
+- [ ] Start with Windows ticked → sign out and in → Ferry is in the tray, server on, phone can connect.
+- [ ] Move Ferry.exe to another folder, run it once → sign out/in → it still starts (Run entry repaired).
+- [ ] Sign out of Windows while Ferry runs (with a transfer going) → sign-out is not blocked.
+- [ ] Open Ferry twice → the second opens the first window instead of a new copy.

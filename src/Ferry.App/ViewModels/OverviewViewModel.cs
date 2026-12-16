@@ -54,6 +54,19 @@ public sealed partial class DeviceCardViewModel : ObservableObject
     public string Address => $"{Site.ProfileWithoutSecret.Host}:{Site.ProfileWithoutSecret.Port}";
     public bool CanViewScreen { get; }
 
+    public bool IsPc => Kind == SiteKind.PC;
+    public bool IsPs5 => Kind == SiteKind.PS5;
+    public bool IsPhone => Kind == SiteKind.Phone;
+
+    /// <summary>A small outline drawing of the device kind (Ferry's own, 24x24 units).</summary>
+    public Avalonia.Media.Geometry Glyph => Avalonia.Media.Geometry.Parse(Kind switch
+    {
+        SiteKind.PC => "M3,4 H21 V16 H3 Z M9,20 H15 M12,16 V20",
+        SiteKind.PS5 => "M7,8 H17 A4,4 0 0 1 21,12 V14 A3,3 0 0 1 15.5,15.6 L14.5,14 H9.5 L8.5,15.6 A3,3 0 0 1 3,14 V12 A4,4 0 0 1 7,8 Z M7,11 V13 M6,12 H8",
+        SiteKind.Phone => "M8,2 H16 A2,2 0 0 1 18,4 V20 A2,2 0 0 1 16,22 H8 A2,2 0 0 1 6,20 V4 A2,2 0 0 1 8,2 Z M11,18 H13",
+        _ => "M4,5 H20 V19 H4 Z M4,9 H20",
+    });
+
     [ObservableProperty, NotifyPropertyChangedFor(nameof(StatusText))] public partial bool IsOnline { get; set; }
     public string StatusText => IsOnline ? "Connected" : "Saved · not connected";
 
@@ -146,6 +159,9 @@ public sealed partial class OverviewViewModel : ObservableObject
 
     [RelayCommand]
     private void OpenScreenPage() => _main.Go("screen");
+
+    [RelayCommand]
+    private void OpenBrowse() => _main.Go("browse");
 
     [RelayCommand]
     private void OpenSettings() => _main.Go("settings");

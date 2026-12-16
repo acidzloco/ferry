@@ -18,7 +18,7 @@ public sealed class FakeLauncher : IAppLauncher
 
 public class OverviewViewModelTests
 {
-    private sealed class World : IDisposable
+    internal sealed class World : IDisposable
     {
         public TempDir Dir { get; } = new();
         public AppSettings Settings { get; } = new();
@@ -52,7 +52,7 @@ public class OverviewViewModelTests
         public void Dispose() => Dir.Dispose();
     }
 
-    private static void SeedThree(SiteStore s)
+    internal static void SeedThree(SiteStore s)
     {
         s.Save("Rig", new ConnectionProfile("192.168.1.31", 2121, Protocol.FtpsExplicit, "ali"), kind: SiteKind.PC);
         s.Save("PS5", new ConnectionProfile("192.168.1.40", 2121, Protocol.Ftp, "anonymous"), kind: SiteKind.PS5);
@@ -181,6 +181,8 @@ public class OverviewViewModelTests
         Assert.Equal("screen", w.Main.SelectedPage.Key);
         w.Overview.OpenSettingsCommand.Execute(null);
         Assert.Equal("settings", w.Main.SelectedPage.Key);
+        w.Overview.OpenBrowseCommand.Execute(null);
+        Assert.Equal("browse", w.Main.SelectedPage.Key);
     }
 
     [Fact]

@@ -11,6 +11,7 @@ public partial class MainWindow : Window
 
     private static Control? CreatePage(string key, object? viewModel) => viewModel == null ? null : key switch
     {
+        "overview" => new OverviewPage { DataContext = viewModel },
         "browse" => new BrowsePage { DataContext = viewModel },
         "server" => new ServerPage { DataContext = viewModel },
         "sites" => new SitesPage { DataContext = viewModel },

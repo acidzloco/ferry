@@ -29,13 +29,13 @@
         <Button Grid.Column="5" Content="Disconnect" Command="{Binding DisconnectCommand}"
                 IsVisible="{Binding Connection.IsConnected}" />
         <StackPanel Grid.Column="6" Orientation="Horizontal" VerticalAlignment="Center" Spacing="6">
-          <Ellipse Width="10" Height="10" Fill="#22C55E" IsVisible="{Binding Connection.IsConnected}" />
-          <Ellipse Width="10" Height="10" Fill="#6B7280" IsVisible="{Binding !Connection.IsConnected}" />
+          <Ellipse Width="10" Height="10" Fill="{DynamicResource Ferry.Mint}" IsVisible="{Binding Connection.IsConnected}" />
+          <Ellipse Width="10" Height="10" Fill="{DynamicResource Ferry.Offline}" IsVisible="{Binding !Connection.IsConnected}" />
           <TextBlock Text="{Binding Connection.Title}" VerticalAlignment="Center" Opacity="0.8" />
         </StackPanel>
       </Grid>
     </Border>
-    <TextBlock Grid.Row="1" Text="{Binding Error}" Foreground="#F87171" Margin="4,6,0,0" TextWrapping="Wrap"
+    <TextBlock Grid.Row="1" Text="{Binding Error}" Foreground="{DynamicResource Ferry.Red}" Margin="4,6,0,0" TextWrapping="Wrap"
                IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
 
     <!-- Panes -->
@@ -51,7 +51,7 @@
       </StackPanel>
       <Panel Grid.Column="2">
         <v:FilePaneView x:Name="RemotePane" Title="Server" DataContext="{Binding Remote}" />
-        <Border Background="#CC111827" CornerRadius="8" IsVisible="{Binding Remote.IsDisconnected}">
+        <Border Background="{DynamicResource Ferry.Overlay}" CornerRadius="8" IsVisible="{Binding Remote.IsDisconnected}">
           <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="10">
             <TextBlock Text="Disconnected" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center" />
             <TextBlock Text="{Binding Remote.Error}" TextWrapping="Wrap" MaxWidth="360" Opacity="0.8" HorizontalAlignment="Center" />

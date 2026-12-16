@@ -5,9 +5,9 @@
         x:DataType="vm:RemoteScreenViewModel"
         Title="Ferry — screen sharing" Topmost="True" ShowInTaskbar="False" CanResize="False"
         SizeToContent="WidthAndHeight" WindowStartupLocation="Manual">
-  <Border Padding="14,10" BorderBrush="#F59E0B" BorderThickness="0,0,0,3">
+  <Border Padding="14,10" BorderBrush="{DynamicResource Ferry.Amber}" BorderThickness="0,0,0,3">
     <StackPanel Orientation="Horizontal" Spacing="14">
-      <Ellipse Width="12" Height="12" Fill="#F59E0B" VerticalAlignment="Center" />
+      <Ellipse Width="12" Height="12" Fill="{DynamicResource Ferry.Amber}" VerticalAlignment="Center" />
       <StackPanel VerticalAlignment="Center">
         <TextBlock Text="{Binding SessionDevice, StringFormat='{}{0} is viewing your screen'}" FontWeight="SemiBold" />
         <TextBlock Text="{Binding SessionAddress}" Opacity="0.6" FontSize="12" FontFamily="Consolas,monospace" />

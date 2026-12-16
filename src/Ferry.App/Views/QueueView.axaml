@@ -18,8 +18,8 @@
         <ListBox.ItemTemplate>
           <DataTemplate x:DataType="vm:TransferRowViewModel">
             <Grid ColumnDefinitions="28,2*,3*,90,60,2*,Auto">
-              <ui:FASymbolIcon Symbol="Upload" Foreground="#14B8A6" IsVisible="{Binding IsUpload}" />
-              <ui:FASymbolIcon Symbol="Download" Foreground="#60A5FA" IsVisible="{Binding !IsUpload}" />
+              <ui:FASymbolIcon Symbol="Upload" Foreground="{DynamicResource Ferry.Mint}" IsVisible="{Binding IsUpload}" />
+              <ui:FASymbolIcon Symbol="Download" Foreground="{DynamicResource Ferry.Violet}" IsVisible="{Binding !IsUpload}" />
               <TextBlock Grid.Column="1" Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip.Tip="{Binding Name}" />
               <StackPanel Grid.Column="2" Margin="12,0" VerticalAlignment="Center">
                 <ProgressBar Value="{Binding Percent}" Maximum="100" Height="6" />

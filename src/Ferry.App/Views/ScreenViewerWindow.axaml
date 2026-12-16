@@ -4,9 +4,9 @@
         x:Class="Ferry.App.Views.ScreenViewerWindow"
         x:DataType="vm:ScreenViewerViewModel"
         Title="{Binding Title}" Width="1280" Height="800" MinWidth="480" MinHeight="320"
-        Background="#111111">
+        Background="{DynamicResource Ferry.Bg}">
   <DockPanel>
-    <Border DockPanel.Dock="Top" Background="#1F1F1F" Padding="10,6">
+    <Border DockPanel.Dock="Top" Background="{DynamicResource Ferry.Card}" Padding="10,6">
       <Grid ColumnDefinitions="*,Auto,Auto">
         <TextBlock x:Name="StatusLine" Text="{Binding StatusText}" VerticalAlignment="Center" Opacity="0.85"
                    TextTrimming="CharacterEllipsis" />
@@ -20,7 +20,7 @@
       <Image x:Name="Picture" Stretch="Uniform" RenderOptions.BitmapInterpolationMode="HighQuality" />
       <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8" MaxWidth="560"
                   IsVisible="{Binding !IsStreaming}">
-        <TextBlock Text="{Binding StatusText}" FontSize="16" TextWrapping="Wrap" TextAlignment="Center" Foreground="#DDDDDD" />
+        <TextBlock Text="{Binding StatusText}" FontSize="16" TextWrapping="Wrap" TextAlignment="Center" Foreground="{DynamicResource Ferry.Ink2}" />
       </StackPanel>
     </Grid>
   </DockPanel>

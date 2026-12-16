@@ -23,7 +23,7 @@
           <ui:FASymbolIcon Symbol="NewFolder" />
         </Button>
       </Grid>
-      <TextBlock DockPanel.Dock="Bottom" Text="{Binding Error}" Foreground="#F87171" TextWrapping="Wrap" Margin="4,6,4,0"
+      <TextBlock DockPanel.Dock="Bottom" Text="{Binding Error}" Foreground="{DynamicResource Ferry.Red}" TextWrapping="Wrap" Margin="4,6,4,0"
                  IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
       <Grid DockPanel.Dock="Top" ColumnDefinitions="28,*,90,130" Margin="12,0,12,4" Opacity="0.6">
         <TextBlock Grid.Column="1" Text="Name" FontSize="12" />
@@ -35,7 +35,7 @@
           <ListBox.ItemTemplate>
             <DataTemplate x:DataType="vm:FileEntryViewModel">
               <Grid ColumnDefinitions="28,*,90,130">
-                <ui:FASymbolIcon Symbol="Folder" Foreground="#14B8A6" IsVisible="{Binding IsDirectory}" />
+                <ui:FASymbolIcon Symbol="Folder" Foreground="{DynamicResource Ferry.Amber}" IsVisible="{Binding IsDirectory}" />
                 <ui:FASymbolIcon Symbol="Document" IsVisible="{Binding !IsDirectory}" Opacity="0.8" />
                 <TextBlock Grid.Column="1" Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                 <TextBlock Grid.Column="2" Text="{Binding SizeText}" HorizontalAlignment="Right" VerticalAlignment="Center" Opacity="0.7" />

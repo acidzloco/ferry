@@ -3,6 +3,32 @@
 Source: proposal `docs/proposals/2026-12-16-ferry-hub-review.md`, reviewed by Gemini and DeepSeek,
 merged blueprint accepted by the owner. Each phase gets its own design + plan before code.
 
+## Order now (updated 2026-12-16)
+1. Remote Screen v1 (view only, Windows host + viewer): done, v0.5.0. Owner is running the real-hardware checklist
+   (1080 Ti PC host + laptop viewer now; 4090 capture/encode checks when that machine is free).
+2. Style C UI (`docs/mockups/chosen-style-c.md`), own branch, also covering the Remote screen page and viewer window.
+3. PS5 Ferry agent v1 (status only), below.
+The rest of this page keeps its order after these.
+
+## PS5 Ferry agent (.elf) v1 — status only (after Style C)
+Owner's scope:
+- Small C ELF built with ps5-payload-dev (in WSL2 Kali on the dev PC), no dependencies beyond the SDK.
+- Tiny TCP/HTTP status endpoint on the LAN, default port **2123**, returning JSON: agent version, firmware,
+  hostname, free storage, ftpsrv up/down (probe 127.0.0.1:2121), optional current title. Optional shared-token header.
+- Ferry: probe a PS5 site's host on 2121 (and 2123 if present) → Online/Offline on the PS5 card; hide *View screen*
+  on PS5 sites (tooltip: "PS5 can't share its screen — use Play").
+- Ship the .elf + install steps (where to copy via FTP, how to autoload on nexHEN 13.60) + a test checklist for the
+  owner on the console. Small and fail-safe: a failed ftpsrv probe reports "down", never crashes.
+- Not in v1: kernel patches, payload-loader changes, screen capture, input.
+- PS5 screen streaming stays with ProsperoSunshine + Moonlight or chiaki-ng (owner verified on FW 13.60 nexHEN).
+Notes for the design (Claude):
+- Testing happens only on the owner's console; nothing can be run from the PC. Before copying, the .elf's SHA-256 and
+  `strings` are checked by a second reviewer; the checklist covers load, endpoint, ftpsrv up/down, reboot/autoload.
+- Ferry needs to know a site is a PS5: an explicit site kind set by the PS5 preset (old sites: decide in design).
+- The status endpoint is readable by anything on the LAN unless the token is on: firmware, hostname and free
+  storage are visible. Decide token default in design. Requests are size-capped and time-limited.
+- nexHEN 13.60 autoload path and behaviour: research and confirm on the console during design; nothing assumed.
+
 ## Phase 1a — Always on (small, big effect)
 - Minimize to tray; Start with Windows (HKCU Run key) starting hidden in the tray; server keeps running.
 - Fix first: crash when saving fails on exit; ~40 s close with a dead server; global unhandled-error handler.

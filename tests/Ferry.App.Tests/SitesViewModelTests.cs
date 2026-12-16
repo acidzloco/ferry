@@ -194,4 +194,23 @@ public class SitesViewModelTests
         using var _d = dir;
         Assert.False(vm.CanViewScreen);
     }
+
+    [Fact]
+    public async Task The_site_editor_sets_the_remote_screen_port()
+    {
+        var (vm, store, dialogs, dir) = Setup();
+        using var _d = dir;
+        dialogs.SiteEditor = e => { Assert.Equal(2122, e.ScreenPort); e.Name = "Rig"; e.Host = "10.0.0.5"; e.ScreenPort = 2200; return true; };
+        await vm.AddCommand.ExecuteAsync(null);
+        Assert.Equal(2200, store.Sites.Single().ScreenPort);
+
+        dialogs.SiteEditor = e => { Assert.Equal(2200, e.ScreenPort); e.ScreenPort = 2300; return true; };
+        await vm.EditCommand.ExecuteAsync(vm.Sites.Single());
+        Assert.Equal(2300, store.Sites.Single().ScreenPort);
+
+        var editor = SiteEditorViewModel.New();
+        editor.Name = "x"; editor.Host = "y";
+        editor.ScreenPort = 0;
+        Assert.False(editor.IsValid);
+    }
 }

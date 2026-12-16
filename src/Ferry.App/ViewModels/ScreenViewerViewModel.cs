@@ -115,12 +115,24 @@ public sealed partial class ScreenViewerViewModel : ObservableObject, IAsyncDisp
 
     private string Describe(Exception e) => e switch
     {
-        ScreenRefusedException r => r.Message,
+        ScreenRefusedException r => Explain(r.Message),
         FingerprintMismatchException => $"The identity of {_target.Host} has CHANGED since last time, so Ferry did not connect or sign in. " +
                                         "This can mean someone is intercepting. If you reinstalled Ferry there, remove the site's screen pin by re-adding the site.",
         AuthenticationException a => a.Message,
         SocketException or IOException or TimeoutException => $"Could not reach {_target.Host}:{_target.Port}. Is remote screen turned on there? ({e.Message})",
         _ => $"Could not connect: {e.Message}",
+    };
+
+    /// <summary>The host's reason (Bye) in words for the viewer.</summary>
+    private static string Explain(string reason) => reason switch
+    {
+        "stopped by host" => "The host stopped sharing.",
+        "remote screen turned off" => "The host turned remote screen off.",
+        "device revoked" => "The host removed this device.",
+        "screen unavailable" => "The host's screen can't be shown right now (locked, at the sign-in screen, or the monitor is gone).",
+        "host error" => "Something went wrong on the host; sharing stopped.",
+        "busy" => "Someone else is already viewing this screen.",
+        _ => reason.EndsWith('.') ? reason : $"Screen sharing ended: {reason}.",
     };
 
     private void Fail(string message)
@@ -164,13 +176,7 @@ public sealed partial class ScreenViewerViewModel : ObservableObject, IAsyncDisp
         }
         catch (ScreenEndedException e)
         {
-            ended = e.Reason switch
-            {
-                "stopped by host" => "The host stopped sharing.",
-                "remote screen turned off" => "The host turned remote screen off.",
-                "device revoked" => "The host removed this device.",
-                _ => $"Screen sharing ended: {e.Reason}.",
-            };
+            ended = Explain(e.Reason);
         }
         catch (OperationCanceledException) { }
         catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException)

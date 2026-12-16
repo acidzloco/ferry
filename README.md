@@ -56,17 +56,22 @@ encoder when there is one).
   burnt after 3 wrong tries, cancelled when you switch Off; you still allow the guest. Codes are never saved or logged.
 - **Allowed devices**: the devices you chose to always allow. *Remove* makes one ask again (and cuts it off
   if it is watching); *Rename* changes how it is listed.
-- While someone watches, an orange card shows who, from where and since when, with **Stop sharing**;
-  the tray menu has *Stop screen sharing* too. One viewer at a time.
+- While someone watches, a small always-on-top notice in the corner says who, with **Stop sharing** (also when
+  an allowed device came in without asking); the tray tooltip says it too, and the tray menu has *Stop screen
+  sharing*. The page shows who, from where and since when. One viewer at a time.
+- Connections that haven't signed in are limited (3 per address, 8 in all); an unanswered connection can't block
+  the one viewer slot.
 - **Share**: all monitors (side by side, as Windows arranges them) or one monitor. **Port** 2122 (FTP uses 2121).
 - **Trusted networks only**: this PC, your home network and Tailscale can ask; anything else is refused,
   even if the FTP server is set to accept from anywhere. From outside, use Tailscale (section below).
-- Locked screen, UAC prompts and the sign-in screen are not shown; the viewer sees "unavailable" until you
-  are back on the desktop.
+- Locked screen, UAC prompts and the sign-in screen are never shown. A short one is waited out; if the screen
+  stays unavailable for 10 s (locked, signed out, the shared monitor unplugged) the session ends and the viewer
+  is told why.
 
 **On the viewing PC: Sites → View screen**
 
-Save the host as a site (its FTP login is reused), then **View screen**. The first time, check the
+Save the host as a site (its FTP login is reused; *Screen port* in the site editor if the host doesn't use
+2122), then **View screen**. The first time, check the
 certificate fingerprint against the host's Server page; it is remembered for that site. If the host doesn't
 know this device yet you sign in (Ferry user or share code), then wait for the host to allow. The window
 shows fps, Mbit/s and lag; *Refresh* asks for a fresh full picture; closing it ends the session.
@@ -175,10 +180,11 @@ Just a normal FTP site: host = PS5 IP, port **2121**, protocol FTP, max connecti
 - [ ] 4090 → laptop on the LAN: host *Ask every time*, laptop Sites → View screen → fingerprint matches the
       host's Server page → sign in → Allow once → picture within ~2 s; check the fps / Mbit/s / lag line.
 - [ ] All monitors vs one monitor (change *Share* while watching → the picture switches).
-- [ ] Win+L on the host → viewer shows unavailable → unlock → picture comes back by itself.
+- [ ] Win+L for a few seconds → picture comes back by itself; stay locked > 10 s → viewer told "screen can't be shown".
 - [ ] Unplug (or turn off) a monitor on the host while watching → picture keeps going / recovers.
 - [ ] Deny → viewer says "The host declined." Do nothing for 30 s → the same (timeout = Deny).
-- [ ] Always allow this device → reconnect → no prompt in *Only my allowed devices*. Remove it mid-stream → viewer is cut off.
+- [ ] Always allow this device → reconnect → no prompt in *Only my allowed devices*, but the corner notice + tray tooltip
+      show it (also with Ferry hidden in the tray). Remove it mid-stream → viewer is cut off.
 - [ ] Share code on a second device: wrong code 3 times → code is burnt; new code works once only.
 - [ ] Stop sharing from the page and from the tray; turn mode Off mid-stream → viewer told, nothing listens on 2122.
 - [ ] Tailscale from outside (phone hotspot): laptop → 4090's `100.x.y.z` works; the same from a non-Tailscale address is refused.

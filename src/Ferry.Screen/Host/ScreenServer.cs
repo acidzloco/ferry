@@ -11,8 +11,9 @@ using Ferry.Screen.Protocol;
 namespace Ferry.Screen.Host;
 
 /// <summary>
-/// The host side of remote screen. Order per connection: trusted network → TLS → Hello → busy? → login (password, share
-/// code or paired key, always with proof of the device key) → host user's approval → only then capture starts.
+/// The host side of remote screen. Order per connection: trusted network → pending cap → TLS → Hello → busy? → login
+/// (password, share code or paired key, always with proof of the device key) → the single slot is claimed → host user's
+/// approval → only then capture starts. Until sign-in a peer only reads the message types it may send.
 /// </summary>
 public sealed class ScreenServer
 {
@@ -28,7 +29,9 @@ public sealed class ScreenServer
     private readonly Lock _gate = new();
     private TcpListener? _listener;
     private CancellationTokenSource? _listening;
-    private Session? _session; // holds the single slot from Hello until the session ends
+    private Session? _session; // holds the single slot from a successful login until the session ends
+    private readonly Dictionary<IPAddress, int> _pending = [];
+    private int _pendingTotal;
     private int _trustErrorLogged;
 
     public ScreenServer(ScreenServerOptions options, UserStore users, X509Certificate2 certificate, AllowedDevices allowed,
@@ -162,6 +165,18 @@ public sealed class ScreenServer
             return;
         }
 
+        if (!EnterPending(ip))
+        {
+            Log($"Refused {ip}: too many connections that have not signed in");
+            client.Client.LingerState = new LingerOption(true, 0);
+            return;
+        }
+        var left = 0;
+        void LeavePending()
+        {
+            if (Interlocked.Exchange(ref left, 1) == 0) ExitPending(ip);
+        }
+
         Session? session = null;
         SslStream? ssl = null;
         try
@@ -178,18 +193,14 @@ public sealed class ScreenServer
                 }, hs.Token);
             }
 
-            var hello = await ReadAsync<Hello>(ssl, _options.HandshakeTimeout, serverCt);
+            var hello = await ReadAsync<Hello>(ssl, MessageType.Hello, _options.HandshakeTimeout, serverCt);
             var name = DeviceName.Clean(hello.DeviceName);
-            lock (_gate)
+            if (SlotTaken())
             {
-                if (_session == null) _session = session = new Session(this, ssl, name, ip, hello.DevicePublicKey, serverCt, () => client.Close());
-            }
-            if (session == null)
-            {
-                Log($"Remote screen: {name} ({ip}) refused: busy (someone is already viewing)");
-                await ScreenCodec.WriteAsync(ssl, new Bye("busy"), serverCt);
+                await RefuseBusyAsync(ssl, name, ip);
                 return;
             }
+            session = new Session(this, ssl, name, ip, hello.DevicePublicKey, serverCt, () => client.Close(), LeavePending);
             await session.RunAsync();
         }
         catch (Exception e) when (e is IOException or AuthenticationException or OperationCanceledException or SocketException
@@ -200,9 +211,11 @@ public sealed class ScreenServer
         catch (Exception e)
         {
             Log($"Remote screen: session error ({ip}): {e.GetType().Name}");
+            session?.End("host error"); // the viewer is told (Bye) rather than seeing the connection drop
         }
         finally
         {
+            LeavePending();
             if (session != null)
             {
                 await session.CleanupAsync(); // while the TLS stream is still open, so Bye can be sent
@@ -213,11 +226,52 @@ public sealed class ScreenServer
         }
     }
 
-    private static async Task<T> ReadAsync<T>(Stream s, TimeSpan timeout, CancellationToken ct) where T : ScreenMessage
+    private bool SlotTaken() { lock (_gate) return _session != null; }
+
+    /// <summary>Claims the single viewer slot (after a successful login).</summary>
+    private bool TryClaim(Session s)
+    {
+        lock (_gate)
+        {
+            if (_session != null) return false;
+            _session = s;
+            return true;
+        }
+    }
+
+    private async Task RefuseBusyAsync(Stream ssl, string name, IPAddress ip)
+    {
+        Log($"Remote screen: {name} ({ip}) refused: busy (someone is already viewing)");
+        await ScreenCodec.WriteAsync(ssl, new Bye("busy"), CancellationToken.None);
+    }
+
+    private bool EnterPending(IPAddress ip)
+    {
+        lock (_gate)
+        {
+            var mine = _pending.GetValueOrDefault(ip);
+            if (mine >= _options.MaxPendingPerAddress || _pendingTotal >= _options.MaxPending) return false;
+            _pending[ip] = mine + 1;
+            _pendingTotal++;
+            return true;
+        }
+    }
+
+    private void ExitPending(IPAddress ip)
+    {
+        lock (_gate)
+        {
+            _pendingTotal--;
+            if (_pending.GetValueOrDefault(ip) <= 1) _pending.Remove(ip);
+            else _pending[ip]--;
+        }
+    }
+
+    private static async Task<T> ReadAsync<T>(Stream s, MessageType type, TimeSpan timeout, CancellationToken ct) where T : ScreenMessage
     {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cts.CancelAfter(timeout);
-        var m = await ScreenCodec.ReadAsync(s, cts.Token);
+        var m = await ScreenCodec.ReadAsync(s, cts.Token, ScreenCodec.Accept(type));
         return m as T ?? throw new ScreenProtocolException($"Expected {typeof(T).Name}, got {m.GetType().Name}.");
     }
 
@@ -229,17 +283,21 @@ public sealed class ScreenServer
     /// watchdog, which closes the socket.
     /// </summary>
     private sealed class Session(ScreenServer server, SslStream ssl, string name, IPAddress ip, byte[] key,
-        CancellationToken serverCt, Action abort)
+        CancellationToken serverCt, Action abort, Action signedIn)
     {
+        private static readonly IReadOnlySet<MessageType> FromViewer =
+            ScreenCodec.Accept(MessageType.Ack, MessageType.RequestKeyframe, MessageType.Bye);
         private readonly CancellationTokenSource _loop = CancellationTokenSource.CreateLinkedTokenSource(serverCt);
         private volatile string? _endReason;
         private volatile bool _aborted;
         private IScreenSource? _source;
         private long _lastHeardTicks = Environment.TickCount64;
 
-        // Flow control: at most MaxInFlight un-acked frames; beyond that frames are dropped (never queued) and the
-        // stream resumes at the next keyframe.
-        private const int MaxInFlight = 2;
+        // Flow control: at most _maxInFlight un-acked frames (about 250 ms of video, at least 2). When the window is
+        // full nothing is captured until an ack makes room, so no reference frame is lost and no keyframe is needed;
+        // frames are dropped (stream resumes at a keyframe) only if one is somehow produced into a full window.
+        private int _maxInFlight = 2;
+        private readonly SemaphoreSlim _room = new(0);
         private readonly Lock _flow = new();
         private readonly Queue<(long Pts, long Ticks)> _inFlight = new();
         private readonly AdaptiveRate _rate = new(1_000_000, server._options.MaxBitrate);
@@ -258,6 +316,10 @@ public sealed class ScreenServer
             _endReason ??= reason;
             _loop.Cancel();
         }
+
+        private void SetWindow(VideoConfig config) => _maxInFlight = Math.Max(2, (int)Math.Ceiling(config.Fps / 4.0));
+
+        private bool WindowFull { get { lock (_flow) return _inFlight.Count >= _maxInFlight; } }
 
         private void Abort(string reason)
         {
@@ -309,7 +371,7 @@ public sealed class ScreenServer
             var nonce = RandomNumberGenerator.GetBytes(32);
             string[] methods = paired != null ? ["key", "password", "code"] : ["password", "code"];
             await Send(new AuthChallenge(nonce, methods));
-            var response = await ReadAsync<AuthResponse>(ssl, o.HandshakeTimeout, ct);
+            var response = await ReadAsync<AuthResponse>(ssl, MessageType.AuthResponse, o.HandshakeTimeout, ct);
             Touch();
 
             // Every method must prove the device holds the key it announced (so "Always allow" stores a real key).
@@ -329,6 +391,12 @@ public sealed class ScreenServer
                 return;
             }
             server._throttle.RecordSuccess(ip);
+            signedIn();
+            if (!server.TryClaim(this))
+            {
+                await server.RefuseBusyAsync(ssl, name, ip);
+                return;
+            }
 
             var skipDialog = o.Mode == ScreenMode.OnlyAllowedDevices && response.Method == "key";
             if (!skipDialog)
@@ -357,8 +425,19 @@ public sealed class ScreenServer
 
             // Approved: only now does anything get captured.
             PendingScope = null;
-            _source = server._sourceFactory();
-            var config = _source.Start(o.Scope, _rate.Current);
+            VideoConfig config;
+            try
+            {
+                _source = server._sourceFactory();
+                config = _source.Start(o.Scope, _rate.Current);
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                server.Log($"Remote screen: {name} ({ip}) allowed, but the screen can't be captured: {e.Message}");
+                End("screen unavailable");
+                return;
+            }
+            SetWindow(config);
             await Send(new AuthResult(true, null));
             await Send(config);
             Info = new ScreenSessionInfo(Guid.NewGuid(), name, ip, DateTime.UtcNow);
@@ -367,6 +446,7 @@ public sealed class ScreenServer
             Touch();
 
             var reader = Task.Run(() => ReadLoopAsync(ct), CancellationToken.None);
+            long? unavailableSince = null;
             try
             {
                 while (!ct.IsCancellationRequested)
@@ -376,12 +456,39 @@ public sealed class ScreenServer
                         PendingScope = null;
                         _source.Stop();
                         _source = server._sourceFactory();
-                        await Send(_source.Start(next, _rate.Current));
+                        VideoConfig changed;
+                        try { changed = _source.Start(next, _rate.Current); }
+                        catch (Exception e) when (e is not OperationCanceledException)
+                        {
+                            server.Log($"Remote screen: can't capture the chosen screen: {e.Message}");
+                            End("screen unavailable");
+                            break;
+                        }
+                        SetWindow(changed);
+                        await Send(changed);
                         _source.RequestKeyframe();
                         lock (_flow) { _inFlight.Clear(); _ptsBase = _lastPts + 1; _needKey = true; }
                     }
+                    if (WindowFull)
+                    {
+                        // The viewer is behind (slow link): wait for an ack instead of capturing a frame to throw away.
+                        await _room.WaitAsync(50, ct);
+                        continue;
+                    }
                     var frame = await _source.NextAsync(ct);
-                    if (frame == null) continue;
+                    if (frame == null)
+                    {
+                        // Locked, UAC / sign-in screen, monitor gone: tell the viewer rather than freeze if it lasts.
+                        var now = Environment.TickCount64;
+                        unavailableSince ??= now;
+                        if (now - unavailableSince.Value > (long)o.UnavailableTimeout.TotalMilliseconds)
+                        {
+                            End("screen unavailable");
+                            break;
+                        }
+                        continue;
+                    }
+                    unavailableSince = null;
                     if (Admit(frame) is not { } wirePts) continue;
                     await Send(new Frame(wirePts, frame.Key, frame.Data));
                 }
@@ -400,7 +507,7 @@ public sealed class ScreenServer
             long? admit;
             lock (_flow)
             {
-                if (_inFlight.Count >= MaxInFlight)
+                if (_inFlight.Count >= _maxInFlight)
                 {
                     _dropped++;
                     _needKey = true;
@@ -444,6 +551,7 @@ public sealed class ScreenServer
                     sentTicks = _inFlight.Dequeue().Ticks;
                     _acked++;
                 }
+                if (sentTicks != null && _room.CurrentCount == 0) _room.Release();
                 if (sentTicks is { } t)
                 {
                     var before = _rate.Current;
@@ -459,7 +567,7 @@ public sealed class ScreenServer
             {
                 while (!ct.IsCancellationRequested)
                 {
-                    var m = await ScreenCodec.ReadAsync(ssl, ct);
+                    var m = await ScreenCodec.ReadAsync(ssl, ct, FromViewer);
                     Touch();
                     switch (m)
                     {

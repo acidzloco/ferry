@@ -213,6 +213,12 @@ public partial class App : Application
         return item;
     }
 
+    /// <summary>Banner + tray tooltip while someone watches (see <see cref="Views.SharingIndicator"/>).</summary>
+    internal static Views.SharingIndicator CreateSharingIndicator(ViewModels.RemoteScreenViewModel screen, Action<string?> setTooltip) =>
+        new(screen, setTooltip);
+
+    private Views.SharingIndicator? _sharing;
+
     private TrayIcon CreateTray(WindowIcon icon, ViewModels.ServerViewModel server, ViewModels.RemoteScreenViewModel screen, Action show, Action exit)
     {
         var open = new NativeMenuItem("Open Ferry");
@@ -235,10 +241,12 @@ public partial class App : Application
             Menu = new NativeMenu { Items = { open, toggle, CreateStopSharingItem(screen), new NativeMenuItemSeparator(), quit } },
         };
         tray.Clicked += (_, _) => show();
+        string? sharingTip = null;
+        _sharing = CreateSharingIndicator(screen, tip => { sharingTip = tip; Refresh(); });
 
         void Refresh()
         {
-            tray.ToolTipText = LifecycleController.TrayTooltip(server.IsRunning, server.ActualPort);
+            tray.ToolTipText = sharingTip ?? LifecycleController.TrayTooltip(server.IsRunning, server.ActualPort);
             toggle.Header = server.IsRunning ? "Turn server off" : "Turn server on";
         }
         server.PropertyChanged += (_, e) =>

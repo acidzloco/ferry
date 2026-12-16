@@ -28,7 +28,7 @@ public sealed class SiteStore
     public IReadOnlyList<Site> Sites { get { lock (_lock) return _sites.ToList(); } }
 
     /// <summary>Adds a site, or replaces the one with <paramref name="id"/>.</summary>
-    public Site Save(string name, ConnectionProfile profile, string? folder = null, Guid? id = null)
+    public Site Save(string name, ConnectionProfile profile, string? folder = null, Guid? id = null, int? screenPort = null)
     {
         lock (_lock)
         {
@@ -36,8 +36,10 @@ public sealed class SiteStore
             var site = new Site(existing?.Id ?? Guid.NewGuid(), name, profile with { Password = null }, folder,
                 existing?.LastRemotePath, existing?.LastLocalPath)
             {
-                ScreenPort = existing?.ScreenPort ?? Site.DefaultScreenPort,
-                ScreenFingerprint = existing?.ScreenFingerprint,
+                ScreenPort = screenPort ?? existing?.ScreenPort ?? Site.DefaultScreenPort,
+                // The pin belongs to that PC: pointing the site at another host forgets it (no false "changed" alarm).
+                ScreenFingerprint = existing != null && string.Equals(existing.ProfileWithoutSecret.Host, profile.Host,
+                    StringComparison.OrdinalIgnoreCase) ? existing.ScreenFingerprint : null,
             };
             if (string.IsNullOrEmpty(profile.Password)) _secrets.Remove(Key(site.Id));
             else _secrets.Set(Key(site.Id), profile.Password);

@@ -111,4 +111,19 @@ public class ScreenCodecTests
         var e = await Assert.ThrowsAsync<ScreenProtocolException>(() => ScreenCodec.ReadAsync(ms, CancellationToken.None).AsTask());
         Assert.Contains("version", e.Message);
     }
+
+    [Fact]
+    public async Task A_message_type_the_reader_does_not_accept_is_refused_before_anything_is_allocated()
+    {
+        // A "Frame" announcing an 8 MB payload, sent where only Hello is allowed (a peer before login).
+        var prefix = new byte[9];
+        prefix[0] = (byte)MessageType.Frame;
+        BinaryPrimitives.WriteUInt32BigEndian(prefix.AsSpan(1), 0);
+        BinaryPrimitives.WriteUInt32BigEndian(prefix.AsSpan(5), 8 * 1024 * 1024);
+        var ms = new MemoryStream(prefix);
+        var e = await Assert.ThrowsAsync<ScreenProtocolException>(() =>
+            ScreenCodec.ReadAsync(ms, CancellationToken.None, ScreenCodec.Accept(MessageType.Hello)).AsTask());
+        Assert.Contains("Frame", e.Message);
+        Assert.Equal(1, ms.Position); // only the type byte was read
+    }
 }

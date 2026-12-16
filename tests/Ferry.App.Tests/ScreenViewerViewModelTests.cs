@@ -153,6 +153,28 @@ public class ScreenViewerViewModelTests
         Assert.True(world.Decoder.Disposed);
     }
 
+    [Theory]
+    [InlineData("screen unavailable", "The host's screen can't be shown right now (locked, at the sign-in screen, or the monitor is gone).")]
+    [InlineData("host error", "Something went wrong on the host; sharing stopped.")]
+    [InlineData("device revoked", "The host removed this device.")]
+    public async Task Host_endings_are_explained(string reason, string text)
+    {
+        var world = new World();
+        await world.Vm.StartAsync();
+        world.Connections[0].End(new ScreenEndedException(reason));
+        await UntilAsync(() => world.Vm.State == ViewerState.Ended);
+        Assert.Equal(text, world.Vm.StatusText);
+    }
+
+    [Fact]
+    public async Task A_host_that_cannot_capture_after_allowing_is_explained()
+    {
+        var world = new World();
+        world.Setup = c => c.OnConnect = (_, _) => throw new ScreenRefusedException("screen unavailable");
+        await world.Vm.StartAsync();
+        Assert.Equal("The host's screen can't be shown right now (locked, at the sign-in screen, or the monitor is gone).", world.Vm.Error);
+    }
+
     [Fact]
     public async Task Credentials_are_asked_only_when_key_login_is_refused()
     {

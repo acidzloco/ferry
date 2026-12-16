@@ -66,7 +66,7 @@ public sealed partial class SitesViewModel : ObservableObject
     private async Task CreateAsync(SiteEditorViewModel editor)
     {
         if (!await _dialogs.EditSiteAsync(editor) || !editor.IsValid) return;
-        _store.Save(editor.Name.Trim(), editor.ToProfile(null), NullIfEmpty(editor.Folder));
+        _store.Save(editor.Name.Trim(), editor.ToProfile(null), NullIfEmpty(editor.Folder), screenPort: editor.ScreenPort);
         Reload();
     }
 
@@ -77,9 +77,9 @@ public sealed partial class SitesViewModel : ObservableObject
     private async Task EditAsync(SiteRowViewModel? row)
     {
         if (row == null || Current(row) is not { } site) return;
-        var editor = SiteEditorViewModel.FromProfile(site.Name, _store.Resolve(site), site.Folder);
+        var editor = SiteEditorViewModel.FromProfile(site.Name, _store.Resolve(site), site.Folder, site.ScreenPort);
         if (!await _dialogs.EditSiteAsync(editor) || !editor.IsValid) return;
-        _store.Save(editor.Name.Trim(), editor.ToProfile(site.ProfileWithoutSecret), NullIfEmpty(editor.Folder), site.Id);
+        _store.Save(editor.Name.Trim(), editor.ToProfile(site.ProfileWithoutSecret), NullIfEmpty(editor.Folder), site.Id, editor.ScreenPort);
         Reload();
     }
 

@@ -20,6 +20,7 @@ public sealed class FakeScreenSource(FakeSourceLog log) : IScreenSource
 
     public VideoConfig Start(ScreenScope scope, int maxBitrate)
     {
+        if (log.FailStart) throw new InvalidOperationException("no such monitor");
         log.Starts.Enqueue(scope);
         return new VideoConfig("h264", scope.MonitorIndex is { } i ? 1000 + i : 1920, 1080, 20, maxBitrate);
     }
@@ -27,6 +28,7 @@ public sealed class FakeScreenSource(FakeSourceLog log) : IScreenSource
     public async ValueTask<EncodedFrame?> NextAsync(CancellationToken ct)
     {
         await Task.Delay(20, ct);
+        if (log.Unavailable) return null; // locked / monitor gone
         var key = _key;
         _key = false;
         _pts += 50;
@@ -43,6 +45,8 @@ public sealed class FakeSourceLog
     public readonly ConcurrentQueue<ScreenScope> Starts = new();
     public readonly ConcurrentQueue<int> Bitrates = new();
     public int Stops;
+    public volatile bool Unavailable;
+    public volatile bool FailStart;
 }
 
 public sealed class FakeApprover : IScreenApprover

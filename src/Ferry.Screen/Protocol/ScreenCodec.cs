@@ -27,12 +27,18 @@ public static class ScreenCodec
         await stream.FlushAsync(ct);
     }
 
-    public static async ValueTask<ScreenMessage> ReadAsync(Stream stream, CancellationToken ct)
+    /// <summary>The message types a reader is willing to take (anything else is refused before it is read).</summary>
+    public static IReadOnlySet<MessageType> Accept(params MessageType[] types) => new HashSet<MessageType>(types);
+
+    public static async ValueTask<ScreenMessage> ReadAsync(Stream stream, CancellationToken ct, IReadOnlySet<MessageType>? accept = null)
     {
         var small = new byte[5];
-        await stream.ReadExactlyAsync(small, ct);
+        await stream.ReadExactlyAsync(small.AsMemory(0, 1), ct);
         var type = (MessageType)small[0];
         var target = TargetType(type) ?? throw new ScreenProtocolException($"Unknown message type {small[0]}.");
+        // Refused before its lengths are read: a peer can't make us allocate for a message it may not send.
+        if (accept != null && !accept.Contains(type)) throw new ScreenProtocolException($"Unexpected {type} message.");
+        await stream.ReadExactlyAsync(small.AsMemory(1, 4), ct);
         var headerLen = BinaryPrimitives.ReadUInt32BigEndian(small.AsSpan(1));
         if (headerLen > ScreenProtocol.MaxHeaderBytes) throw new ScreenProtocolException("Message header too large.");
         var header = new byte[headerLen];

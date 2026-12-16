@@ -203,9 +203,11 @@ public class ScreenServerTests
         await using var a = await RawViewer.ConnectAsync(h.Server.Port);
         await a.ExpectStreamingAsync(await a.LoginAsync("password", ScreenHost.User, ScreenHost.Pass));
         await using var b = await RawViewer.ConnectAsync(h.Server.Port);
+        // Told right after Hello (no share code spent); the slot itself is only claimed after a login.
         await b.Send(new Hello(ScreenProtocol.Version, "Other", b.Identity.PublicKey));
         Assert.Equal("busy", Assert.IsType<Bye>(await b.Read()).Reason);
         await WaitUntil(() => h.Activity.Any(x => x.Contains("busy")));
+        Assert.Single(h.Approver.Asked);
         await a.NextFrameAsync(); // the first one keeps streaming
     }
 
@@ -289,5 +291,120 @@ public class ScreenServerTests
         Assert.True((await v.NextFrameAsync()).Key);
         Assert.Equal(2, h.Log.Starts.Count);
         Assert.Equal(1, h.Log.Stops); // the old capture was released
+    }
+
+    [Fact]
+    public async Task A_silent_peer_after_hello_does_not_hold_the_slot()
+    {
+        await using var h = await ScreenHost.StartAsync();
+        await using var squatter = await RawViewer.ConnectAsync(h.Server.Port);
+        await squatter.Send(new Hello(ScreenProtocol.Version, "Squatter", squatter.Identity.PublicKey)); // then nothing
+        await Task.Delay(200);
+        await using var real = await RawViewer.ConnectAsync(h.Server.Port);
+        await real.ExpectStreamingAsync(await real.LoginAsync("password", ScreenHost.User, ScreenHost.Pass));
+        await real.NextFrameAsync();
+    }
+
+    [Fact]
+    public async Task Connections_that_have_not_signed_in_are_capped_per_address()
+    {
+        await using var h = await ScreenHost.StartAsync(o => o.MaxPendingPerAddress = 2);
+        await using var a = await RawViewer.ConnectAsync(h.Server.Port);
+        await using var b = await RawViewer.ConnectAsync(h.Server.Port);
+        await Assert.ThrowsAnyAsync<Exception>(async () =>
+        {
+            await using var c = await RawViewer.ConnectAsync(h.Server.Port).WaitAsync(TimeSpan.FromSeconds(5));
+            await c.Send(new Hello(ScreenProtocol.Version, "C", c.Identity.PublicKey));
+            await c.Read(5);
+        });
+        await a.ExpectStreamingAsync(await a.LoginAsync("password", ScreenHost.User, ScreenHost.Pass)); // signed in: no longer pending
+        await using var d = await RawViewer.ConnectAsync(h.Server.Port); // a's place is free again: d gets in the door
+        await d.Send(new Hello(ScreenProtocol.Version, "D", d.Identity.PublicKey));
+        Assert.Equal("busy", Assert.IsType<Bye>(await d.Read()).Reason); // (and is told a is watching)
+    }
+
+    [Fact]
+    public async Task A_frame_sent_by_a_peer_before_login_closes_it()
+    {
+        await using var h = await ScreenHost.StartAsync();
+        await using var v = await RawViewer.ConnectAsync(h.Server.Port);
+        var prefix = new byte[9];
+        prefix[0] = (byte)MessageType.Frame;
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(prefix.AsSpan(5), 8 * 1024 * 1024);
+        await v.Ssl.WriteAsync(prefix);
+        await v.Ssl.FlushAsync();
+        await Assert.ThrowsAnyAsync<Exception>(() => v.Read(5));
+        Assert.Empty(h.Log.Starts);
+    }
+
+    [Fact]
+    public async Task A_link_with_150_ms_round_trips_streams_without_drops_or_keyframe_storms()
+    {
+        await using var h = await ScreenHost.StartAsync();
+        await using var v = await RawViewer.ConnectAsync(h.Server.Port);
+        await v.ExpectStreamingAsync(await v.LoginAsync("password", ScreenHost.User, ScreenHost.Pass));
+        var acks = System.Threading.Channels.Channel.CreateUnbounded<(long Pts, long Due)>();
+        var sender = Task.Run(async () =>
+        {
+            await foreach (var (pts, due) in acks.Reader.ReadAllAsync())
+            {
+                var wait = due - Environment.TickCount64;
+                if (wait > 0) await Task.Delay((int)wait);
+                await v.Send(new Ack(pts));
+            }
+        });
+        int frames = 0, keys = 0;
+        var end = Environment.TickCount64 + 2500;
+        while (Environment.TickCount64 < end)
+        {
+            var f = await v.NextFrameAsync(ack: false);
+            frames++;
+            if (f.Key) keys++;
+            acks.Writer.TryWrite((f.PtsMs, Environment.TickCount64 + 150));
+        }
+        var stats = h.Server.Stats!;
+        acks.Writer.Complete();
+        Assert.Equal(1, keys); // only the first: nothing was lost, so no new keyframe was needed
+        Assert.Equal(0, stats.Dropped);
+        Assert.True(frames >= 35, $"{frames} frames in 2.5 s"); // ~20 fps needs a window larger than the round trip
+    }
+
+    [Fact]
+    public async Task A_screen_that_stays_unavailable_ends_the_session_with_a_reason()
+    {
+        await using var h = await ScreenHost.StartAsync(o => o.UnavailableTimeout = TimeSpan.FromMilliseconds(500));
+        await using var v = await RawViewer.ConnectAsync(h.Server.Port);
+        await v.ExpectStreamingAsync(await v.LoginAsync("password", ScreenHost.User, ScreenHost.Pass));
+        await v.NextFrameAsync();
+        h.Log.Unavailable = true; // Win+L / monitor unplugged
+        var e = await Assert.ThrowsAsync<IOException>(async () => { while (true) await v.NextFrameAsync(); });
+        Assert.Equal("bye: screen unavailable", e.Message);
+        await WaitUntil(() => h.Server.Active == null && h.Log.Stops == 1);
+        Assert.Contains(h.Activity, a => a.Contains("screen unavailable"));
+    }
+
+    [Fact]
+    public async Task A_short_unavailability_recovers_without_ending()
+    {
+        await using var h = await ScreenHost.StartAsync(o => o.UnavailableTimeout = TimeSpan.FromSeconds(2));
+        await using var v = await RawViewer.ConnectAsync(h.Server.Port);
+        await v.ExpectStreamingAsync(await v.LoginAsync("password", ScreenHost.User, ScreenHost.Pass));
+        await v.NextFrameAsync();
+        h.Log.Unavailable = true;
+        await Task.Delay(500);
+        h.Log.Unavailable = false;
+        await v.NextFrameAsync();
+        Assert.NotNull(h.Server.Active);
+    }
+
+    [Fact]
+    public async Task A_screen_that_cannot_start_says_so_instead_of_dropping_the_connection()
+    {
+        await using var h = await ScreenHost.StartAsync();
+        h.Log.FailStart = true; // e.g. the chosen monitor is unplugged
+        await using var v = await RawViewer.ConnectAsync(h.Server.Port);
+        var first = await v.LoginAsync("password", ScreenHost.User, ScreenHost.Pass);
+        if (first is Waiting) first = await v.Read();
+        Assert.Equal("screen unavailable", Assert.IsType<Bye>(first).Reason);
     }
 }

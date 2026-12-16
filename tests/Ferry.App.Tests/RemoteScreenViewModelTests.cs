@@ -1,3 +1,5 @@
+using Avalonia.VisualTree;
+using Avalonia.Controls;
 using System.Net;
 using System.Text.Json;
 using Avalonia.Headless.XUnit;
@@ -285,5 +287,39 @@ public class RemoteScreenViewModelTests
         Assert.True(item.IsVisible);
         world.Vm.IsSharing = false;
         Assert.False(item.IsVisible);
+    }
+
+    [Avalonia.Headless.XUnit.AvaloniaFact]
+    public async Task While_someone_watches_an_always_on_top_notice_and_the_tray_say_who()
+    {
+        await using var world = new ScreenWorld();
+        var tips = new List<string?>();
+        using var indicator = App.CreateSharingIndicator(world.Vm, tips.Add);
+        Assert.Null(indicator.Banner);
+
+        world.Vm.Mode = ScreenMode.AskEveryTime;
+        await ScreenWorld.UntilAsync(() => world.Vm.IsListening);
+        await world.ConnectAsync(new ScreenCredentials("ali", "rahsia123", null), "Borrowed laptop");
+        await UntilUiAsync(() => indicator.Banner is { IsVisible: true });
+        var banner = indicator.Banner!;
+        Assert.True(banner.Topmost); // seen even when Ferry is hidden in the tray
+        Assert.Contains(banner.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "Borrowed laptop is viewing your screen");
+        Assert.Equal("Ferry — Borrowed laptop is viewing your screen", tips[^1]);
+
+        var stop = banner.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "BannerStopButton");
+        stop.Command!.Execute(null);
+        await UntilUiAsync(() => indicator.Banner == null);
+        Assert.Null(tips[^1]); // back to the normal tray text
+    }
+
+    private static async Task UntilUiAsync(Func<bool> done)
+    {
+        var until = DateTime.UtcNow.AddSeconds(10);
+        while (!done())
+        {
+            if (DateTime.UtcNow > until) throw new TimeoutException();
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            await Task.Delay(20, TestContext.Current.CancellationToken);
+        }
     }
 }

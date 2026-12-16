@@ -113,7 +113,7 @@ public class ScreenClientTests
     }
 
     [Fact]
-    public async Task Slow_viewer_gets_frames_dropped_not_queued_and_stays_connected()
+    public async Task A_stalled_viewer_holds_only_a_short_window_and_stays_connected()
     {
         await using var h = await ScreenHost.StartAsync(o => o.IdleTimeout = TimeSpan.FromSeconds(3));
         await using var c = Client(h, h.Fingerprint, new Trust(false));
@@ -122,17 +122,16 @@ public class ScreenClientTests
         Assert.True(await frames.MoveNextAsync());
         await Task.Delay(4000); // the viewer is busy: no acks for 4 s, only heartbeats
         var stats = h.Server.Stats!;
-        Assert.True(stats.Sent - stats.Acked <= 2, $"sent {stats.Sent}, acked {stats.Acked}");
-        Assert.True(stats.Dropped > 10, $"dropped {stats.Dropped}");
+        // 20 fps -> a window of 5 frames (~250 ms); nothing more is even captured until the viewer acks.
+        Assert.True(stats.Sent - stats.Acked <= 5, $"sent {stats.Sent}, acked {stats.Acked}");
+        Assert.True(stats.Sent <= 6, $"sent {stats.Sent}");
         Assert.NotNull(h.Server.Active); // heartbeats kept it alive past the 3 s idle timeout
-        Assert.NotEmpty(h.Log.Bitrates);
-        Assert.True(h.Log.Bitrates.Last() < 4_000_000);
 
-        // Catching up resumes with a keyframe (the decoder can't use frames after a gap).
+        // Catching up: frames keep flowing (nothing was lost, so no keyframe is needed), and the 4 s ack lag lowers the rate.
         var deadline = TimeSpan.FromSeconds(10);
-        Assert.True(await frames.MoveNextAsync().AsTask().WaitAsync(deadline));
-        while (!frames.Current.Key) Assert.True(await frames.MoveNextAsync().AsTask().WaitAsync(deadline));
-        Assert.True(await frames.MoveNextAsync().AsTask().WaitAsync(deadline)); // and keeps flowing after it
+        for (var i = 0; i < 20; i++) Assert.True(await frames.MoveNextAsync().AsTask().WaitAsync(deadline));
+        await WaitUntil(() => !h.Log.Bitrates.IsEmpty);
+        Assert.True(h.Log.Bitrates.Last() < 4_000_000);
     }
 
     private static async Task WaitUntil(Func<bool> condition)

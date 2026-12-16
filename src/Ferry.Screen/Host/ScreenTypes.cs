@@ -53,4 +53,10 @@ public sealed class ScreenServerOptions
     public TimeSpan HandshakeTimeout { get; set; } = TimeSpan.FromSeconds(10);
     public ScreenScope Scope { get; set; } = ScreenScope.AllMonitors;
     public int MaxBitrate { get; set; } = 4_000_000;
+    /// <summary>Connections from one address that have not signed in yet (the rest are closed at once).</summary>
+    public int MaxPendingPerAddress { get; set; } = 3;
+    /// <summary>Connections from all addresses that have not signed in yet.</summary>
+    public int MaxPending { get; set; } = 8;
+    /// <summary>A screen that can't be captured this long (locked, sign-in screen, monitor gone) ends the session.</summary>
+    public TimeSpan UnavailableTimeout { get; set; } = TimeSpan.FromSeconds(10);
 }

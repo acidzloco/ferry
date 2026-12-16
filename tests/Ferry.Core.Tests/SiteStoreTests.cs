@@ -109,4 +109,31 @@ public class SiteStoreTests
         Assert.Equal((2200, "11:22"), (s.ScreenPort, s.ScreenFingerprint));
         Assert.Null(s.ProfileWithoutSecret.PinnedFingerprint); // the screen pin is its own field
     }
+
+    [Fact]
+    public void Pointing_a_site_at_another_host_forgets_its_screen_pin()
+    {
+        using var dir = new TempDir();
+        var store = new SiteStore(dir.Combine("sites.json"), new InMemorySecretStore());
+        var site = store.Save("Rig", new ConnectionProfile("10.0.0.5", 2121, Protocol.FtpsExplicit, "ali", "x"));
+        store.UpdateScreen(site.Id, port: 2200, fingerprint: "11:22");
+        store.Save("Rig", new ConnectionProfile("10.0.0.5", 2121, Protocol.FtpsExplicit, "abu", "x"), id: site.Id);
+        Assert.Equal("11:22", store.Sites.Single().ScreenFingerprint); // same PC: kept
+
+        store.Save("Rig", new ConnectionProfile("10.0.0.9", 2121, Protocol.FtpsExplicit, "abu", "x"), id: site.Id);
+        var s = store.Sites.Single();
+        Assert.Null(s.ScreenFingerprint); // another PC: its identity is not the old one's
+        Assert.Equal(2200, s.ScreenPort);
+    }
+
+    [Fact]
+    public void The_screen_port_can_be_set_when_saving()
+    {
+        using var dir = new TempDir();
+        var store = new SiteStore(dir.Combine("sites.json"), new InMemorySecretStore());
+        var site = store.Save("Rig", new ConnectionProfile("10.0.0.5", 2121, Protocol.Ftp, "ali", "x"), screenPort: 2300);
+        Assert.Equal(2300, site.ScreenPort);
+        store.Save("Rig", new ConnectionProfile("10.0.0.5", 2121, Protocol.Ftp, "ali", "x"), id: site.Id);
+        Assert.Equal(2300, store.Sites.Single().ScreenPort); // not given: unchanged
+    }
 }

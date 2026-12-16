@@ -20,6 +20,7 @@ public class AdaptiveRateTests
     {
         var time = new FakeTimeProvider();
         var r = new AdaptiveRate(1_000_000, 4_000_000, time);
+        r.OnSample(Good, false); // the link's own round trip
         r.OnSample(Good, true);
         Assert.Equal(3_000_000, r.OnSample(TimeSpan.FromSeconds(2), true));
         time.Advance(TimeSpan.FromSeconds(1.1));
@@ -54,8 +55,23 @@ public class AdaptiveRateTests
     {
         var time = new FakeTimeProvider();
         var r = new AdaptiveRate(1_000_000, 4_000_000, time);
+        r.OnSample(Good, false); // the link's own round trip
         r.OnSample(Good, true);
         for (var i = 0; i < 10; i++) { time.Advance(TimeSpan.FromSeconds(1)); r.OnSample(TimeSpan.FromMilliseconds(300), false); }
         Assert.Equal(3_000_000, r.Current);
+    }
+
+    [Fact]
+    public void A_steady_long_round_trip_is_not_congestion_so_the_rate_recovers()
+    {
+        var time = new FakeTimeProvider();
+        var r = new AdaptiveRate(1_000_000, 4_000_000, time);
+        var rtt = TimeSpan.FromMilliseconds(200); // Tailscale over mobile data: slow but steady
+        r.OnSample(rtt, false);
+        r.OnSample(rtt, true); // one hiccup: 3.0 M
+        for (var i = 0; i < 6; i++) { time.Advance(TimeSpan.FromSeconds(1)); r.OnSample(rtt, false); }
+        Assert.Equal(3_300_000, r.Current);
+        time.Advance(TimeSpan.FromSeconds(2));
+        Assert.Equal(2_475_000, r.OnSample(rtt + TimeSpan.FromMilliseconds(600), false)); // queueing on top of it still counts
     }
 }

@@ -1,0 +1,23 @@
+using Ferry.App.Services;
+using Ferry.Core.Transfer;
+
+namespace Ferry.App.Tests.Fakes;
+
+/// <summary>Scriptable dialogs: set the answers, read back what was asked.</summary>
+public sealed class FakeDialogs : IDialogService
+{
+    public bool ConfirmAnswer { get; set; } = true;
+    public bool TrustAnswer { get; set; } = true;
+    public (ConflictAction Action, bool ForAll)? ConflictAnswer { get; set; } = (ConflictAction.Overwrite, false);
+    public string? PromptAnswer { get; set; }
+    public List<string> Confirms { get; } = [];
+    public List<(string Host, string Fingerprint, bool Changed)> Trusts { get; } = [];
+    public List<string> Conflicts { get; } = [];
+    public List<string> Errors { get; } = [];
+
+    public Task<bool> ConfirmAsync(string title, string message) { lock (this) Confirms.Add(message); return Task.FromResult(ConfirmAnswer); }
+    public Task<bool> TrustAsync(string host, string fingerprint, bool changed) { lock (this) Trusts.Add((host, fingerprint, changed)); return Task.FromResult(TrustAnswer); }
+    public Task<(ConflictAction Action, bool ForAll)?> AskConflictAsync(string name, string direction) { lock (this) Conflicts.Add(name); return Task.FromResult(ConflictAnswer); }
+    public Task<string?> PromptAsync(string title, string initial) => Task.FromResult(PromptAnswer);
+    public Task ShowErrorAsync(string title, string message) { lock (this) Errors.Add(message); return Task.CompletedTask; }
+}

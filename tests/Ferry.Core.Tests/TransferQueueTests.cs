@@ -406,4 +406,20 @@ public class TransferQueueTests
         await q.DisposeAsync();
         await q.WhenIdleAsync(Ct).WaitAsync(TimeSpan.FromSeconds(5));
     }
+
+    [Fact]
+    public async Task Cancel_works_on_an_item_waiting_for_a_decision()
+    {
+        using var dir = new TempDir();
+        var server = new MemoryServer();
+        server.Files["/a.bin"] = [9];
+        File.WriteAllBytes(dir.Combine("a.bin"), [1, 2]);
+        await using var q = new TransferQueue(server.Connect, 1);
+        var item = q.EnqueueUpload(dir.Combine("a.bin"), "/a.bin");
+        await q.WhenIdleAsync(Ct);
+        Assert.Equal(TransferState.NeedsDecision, item.State);
+        q.Cancel(item.Id);
+        Assert.Equal(TransferState.Cancelled, item.State);
+        Assert.Equal([9], server.Files["/a.bin"]);
+    }
 }

@@ -119,7 +119,7 @@ public sealed class TransferQueue : IAsyncDisposable
         var item = Find(id);
         if (item == null) return;
         if (_running.TryGetValue(id, out var c)) c.Stop(StopReason.Cancel);
-        else if (item.State is TransferState.Queued or TransferState.Paused or TransferState.Failed)
+        else if (item.State is TransferState.Queued or TransferState.Paused or TransferState.Failed or TransferState.NeedsDecision)
         {
             item.State = TransferState.Cancelled;
             DeletePart(item);

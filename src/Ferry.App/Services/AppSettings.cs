@@ -10,6 +10,11 @@ public sealed class AppSettings
     public ConflictAction DefaultConflict { get; set; } = ConflictAction.Ask;
     public string Theme { get; set; } = "Dark";
     public string? LastLocalPath { get; set; }
+    /// <summary>X hides Ferry to the tray while the server or transfers are running.</summary>
+    public bool CloseToTray { get; set; } = true;
+    public bool TrayNoticeShown { get; set; }
+    /// <summary>Start Ferry hidden in the tray when Windows signs in (the server starts too).</summary>
+    public bool StartWithWindows { get; set; }
     public ServerSettings Server { get; set; } = new();
 }
 

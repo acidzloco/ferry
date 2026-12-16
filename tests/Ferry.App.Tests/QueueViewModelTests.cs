@@ -181,4 +181,26 @@ public class QueueViewModelTests
         await FireUntilAsync(ticker, () => later.State == TransferState.Skipped);
         Assert.Equal(2, dialogs.Conflicts.Count);
     }
+
+    [Fact]
+    public async Task Has_work_while_queued_running_or_waiting_for_a_decision()
+    {
+        await using var server = await LocalServer.StartAsync();
+        using var dir = new TempDir();
+        var ticker = new ManualTicker();
+        var dialogs = new FakeDialogs { ConflictAnswer = null };
+        var vm = new QueueViewModel(ticker, dialogs);
+        Assert.False(vm.HasWork);
+        await using var q = NewQueue(server);
+        vm.Attach(q);
+        Assert.False(vm.HasWork);
+        File.WriteAllBytes(dir.Combine("a"), [1, 2]);
+        File.WriteAllBytes(Path.Combine(server.Root.Path, "a"), [9]);
+        var item = q.EnqueueUpload(dir.Combine("a"), "/a");
+        Assert.True(vm.HasWork);
+        await FireUntilAsync(ticker, () => item.State == TransferState.NeedsDecision);
+        Assert.True(vm.HasWork); // waiting for the user still counts
+        q.Cancel(item.Id);
+        Assert.False(vm.HasWork);
+    }
 }

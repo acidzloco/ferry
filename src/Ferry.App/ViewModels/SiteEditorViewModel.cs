@@ -22,7 +22,11 @@ public sealed partial class SiteEditorViewModel : ObservableObject
     /// <summary>The host's remote screen port (View screen).</summary>
     [ObservableProperty, NotifyPropertyChangedFor(nameof(IsValid))] public partial int ScreenPort { get; set; } = Site.DefaultScreenPort;
 
+    /// <summary>The device kind (icon on Overview; PS5 and phones have no View screen).</summary>
+    [ObservableProperty] public partial SiteKind Kind { get; set; } = SiteKind.PC;
+
     public IReadOnlyList<Protocol> Protocols { get; } = Enum.GetValues<Protocol>();
+    public IReadOnlyList<SiteKind> Kinds { get; } = Enum.GetValues<SiteKind>();
     public bool IsSftp => Protocol == Protocol.Sftp;
 
     public bool IsValid => !string.IsNullOrWhiteSpace(Name) && !string.IsNullOrWhiteSpace(Host)
@@ -33,12 +37,13 @@ public sealed partial class SiteEditorViewModel : ObservableObject
     /// <summary>PS5 running an FTP payload (nexHEN ftpsrv): plain FTP on 2121, one connection at a time.</summary>
     public static SiteEditorViewModel Ps5()
     {
-        var e = new SiteEditorViewModel { Name = "PS5", User = "anonymous", MaxConnections = 1 };
+        var e = new SiteEditorViewModel { Name = "PS5", User = "anonymous", MaxConnections = 1, Kind = SiteKind.PS5 };
         e.Port = 2121;
         return e;
     }
 
-    public static SiteEditorViewModel FromProfile(string name, ConnectionProfile p, string? folder, int screenPort = Site.DefaultScreenPort)
+    public static SiteEditorViewModel FromProfile(string name, ConnectionProfile p, string? folder, int screenPort = Site.DefaultScreenPort,
+        SiteKind kind = SiteKind.PC)
     {
         var e = new SiteEditorViewModel
         {
@@ -47,6 +52,7 @@ public sealed partial class SiteEditorViewModel : ObservableObject
         };
         e.Port = p.Port;
         e.ScreenPort = screenPort;
+        e.Kind = kind;
         return e;
     }
 

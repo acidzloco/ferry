@@ -64,6 +64,8 @@ public class SitesViewModelTests
         Assert.Equal("anonymous", editor.User);
         Assert.Equal("", editor.Password);
         Assert.Equal(1, editor.MaxConnections);
+        Assert.Equal(SiteKind.PS5, editor.Kind);
+        Assert.Equal(SiteKind.PS5, store.Sites.Single().Kind);
 
         var p = store.Sites.Single().ProfileWithoutSecret;
         Assert.Equal(("192.168.1.50", 2121, Protocol.Ftp, 1), (p.Host, p.Port, p.Protocol, p.MaxConnections));
@@ -185,6 +187,37 @@ public class SitesViewModelTests
 
         vm.ViewScreenCommand.Execute(vm.Sites.Single()); // next time the screen pin is used
         Assert.Equal("SC:RE:EN", opened[1].Target.Pin);
+    }
+
+    [Theory]
+    [InlineData(SiteKind.PC, true)]
+    [InlineData(SiteKind.Other, true)]
+    [InlineData(SiteKind.PS5, false)]
+    [InlineData(SiteKind.Phone, false)]
+    public void View_screen_shows_only_for_kinds_that_have_a_screen_host(SiteKind kind, bool shown)
+    {
+        using var dir = new TempDir();
+        var store = new SiteStore(dir.Combine("sites.json"), new InMemorySecretStore());
+        store.Save("Device", new ConnectionProfile("192.168.1.20", 2121, Protocol.Ftp, "u"), kind: kind);
+        var vm = new SitesViewModel(store, new FakeDialogs(), (_, _) => { });
+        Assert.Equal(shown, vm.Sites.Single().CanViewScreen);
+        Assert.False(new SitesViewModel(store, new FakeDialogs()).Sites.Single().CanViewScreen); // no viewer on this device
+    }
+
+    [Fact]
+    public async Task The_editor_saves_and_shows_the_chosen_kind()
+    {
+        var (vm, store, dialogs, dir) = Setup();
+        using var _d = dir;
+        dialogs.SiteEditor = e => { e.Name = "Phone"; e.Host = "192.168.1.9"; e.Kind = SiteKind.Phone; return true; };
+        await vm.AddCommand.ExecuteAsync(null);
+        Assert.Equal(SiteKind.Phone, store.Sites.Single().Kind);
+        Assert.Equal(SiteKind.PC, SiteEditorViewModel.New().Kind);
+        Assert.Equal(Enum.GetValues<SiteKind>(), dialogs.LastEditor!.Kinds);
+
+        dialogs.SiteEditor = e => { Assert.Equal(SiteKind.Phone, e.Kind); e.Kind = SiteKind.Other; return true; };
+        await vm.EditCommand.ExecuteAsync(vm.Sites.Single());
+        Assert.Equal(SiteKind.Other, store.Sites.Single().Kind);
     }
 
     [Fact]

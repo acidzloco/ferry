@@ -93,6 +93,21 @@ public class SiteStoreTests
         Assert.Equal(2122, site.ScreenPort);
         Assert.Null(site.ScreenFingerprint);
         Assert.Equal("AA:BB", site.ProfileWithoutSecret.PinnedFingerprint);
+        Assert.Equal(SiteKind.PC, site.Kind); // v0.5 files have no kind: a PC, never guessed from name or port
+    }
+
+    [Fact]
+    public void Kind_round_trips_and_is_kept_when_editing_without_one()
+    {
+        using var dir = new TempDir();
+        var json = dir.Combine("sites.json");
+        var store = new SiteStore(json, new InMemorySecretStore());
+        var ps5 = store.Save("Console", new ConnectionProfile("192.168.1.50", 2121, Protocol.Ftp, "anonymous"), kind: SiteKind.PS5);
+        Assert.Contains("\"Kind\": \"PS5\"", File.ReadAllText(json).Replace("\"Kind\":\"", "\"Kind\": \""));
+        Assert.Equal(SiteKind.PS5, Assert.Single(new SiteStore(json, new InMemorySecretStore()).Sites).Kind);
+
+        store.Save("Console 2", new ConnectionProfile("192.168.1.50", 2121, Protocol.Ftp, "anonymous"), id: ps5.Id);
+        Assert.Equal(SiteKind.PS5, Assert.Single(store.Sites).Kind);
     }
 
     [Fact]

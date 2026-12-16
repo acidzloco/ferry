@@ -7,9 +7,12 @@ using Ferry.Core.Sites;
 
 namespace Ferry.App.ViewModels;
 
-public sealed class SiteRowViewModel(Site site)
+public sealed class SiteRowViewModel(Site site, bool screenViewer = false)
 {
     public Site Site { get; } = site;
+
+    /// <summary>View screen is offered: this device can show a remote screen and the site's kind can host one.</summary>
+    public bool CanViewScreen { get; } = screenViewer && SiteKinds.HasScreen(site.Kind);
     public string Name => Site.Name;
     public string Folder => Site.Folder ?? "";
     public string Address
@@ -54,7 +57,7 @@ public sealed partial class SitesViewModel : ObservableObject
         Sites.Clear();
         foreach (var s in _store.Sites.OrderBy(s => s.Folder ?? "", StringComparer.OrdinalIgnoreCase)
                      .ThenBy(s => s.Name, StringComparer.OrdinalIgnoreCase))
-            Sites.Add(new SiteRowViewModel(s));
+            Sites.Add(new SiteRowViewModel(s, _viewScreen != null));
     }
 
     [RelayCommand]
@@ -66,7 +69,7 @@ public sealed partial class SitesViewModel : ObservableObject
     private async Task CreateAsync(SiteEditorViewModel editor)
     {
         if (!await _dialogs.EditSiteAsync(editor) || !editor.IsValid) return;
-        _store.Save(editor.Name.Trim(), editor.ToProfile(null), NullIfEmpty(editor.Folder), screenPort: editor.ScreenPort);
+        _store.Save(editor.Name.Trim(), editor.ToProfile(null), NullIfEmpty(editor.Folder), screenPort: editor.ScreenPort, kind: editor.Kind);
         Reload();
     }
 
@@ -77,9 +80,9 @@ public sealed partial class SitesViewModel : ObservableObject
     private async Task EditAsync(SiteRowViewModel? row)
     {
         if (row == null || Current(row) is not { } site) return;
-        var editor = SiteEditorViewModel.FromProfile(site.Name, _store.Resolve(site), site.Folder, site.ScreenPort);
+        var editor = SiteEditorViewModel.FromProfile(site.Name, _store.Resolve(site), site.Folder, site.ScreenPort, site.Kind);
         if (!await _dialogs.EditSiteAsync(editor) || !editor.IsValid) return;
-        _store.Save(editor.Name.Trim(), editor.ToProfile(site.ProfileWithoutSecret), NullIfEmpty(editor.Folder), site.Id, editor.ScreenPort);
+        _store.Save(editor.Name.Trim(), editor.ToProfile(site.ProfileWithoutSecret), NullIfEmpty(editor.Folder), site.Id, editor.ScreenPort, editor.Kind);
         Reload();
     }
 

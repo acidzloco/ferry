@@ -5,36 +5,39 @@
              xmlns:views="using:Ferry.App.Views"
              x:Class="Ferry.App.Views.Dialogs.SiteEditorView"
              x:DataType="vm:SiteEditorViewModel" Width="440">
-  <Grid ColumnDefinitions="130,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="8">
+  <Grid ColumnDefinitions="130,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="8">
     <TextBlock Text="Name" VerticalAlignment="Center" />
     <TextBox Grid.Column="1" Text="{Binding Name}" />
-    <TextBlock Grid.Row="1" Text="Host / IP" VerticalAlignment="Center" />
-    <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding Host}" PlaceholderText="192.168.1.50 or 100.x.y.z" />
-    <TextBlock Grid.Row="2" Text="Protocol" VerticalAlignment="Center" />
-    <ComboBox Grid.Row="2" Grid.Column="1" ItemsSource="{Binding Protocols}" SelectedItem="{Binding Protocol}" HorizontalAlignment="Stretch">
+    <TextBlock Grid.Row="1" Text="Device" VerticalAlignment="Center" />
+    <ComboBox x:Name="KindBox" Grid.Row="1" Grid.Column="1" ItemsSource="{Binding Kinds}" SelectedItem="{Binding Kind}" Width="160"
+              ToolTip.Tip="PS5 and phones have no View screen" />
+    <TextBlock Grid.Row="2" Text="Host / IP" VerticalAlignment="Center" />
+    <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding Host}" PlaceholderText="192.168.1.50 or 100.x.y.z" />
+    <TextBlock Grid.Row="3" Text="Protocol" VerticalAlignment="Center" />
+    <ComboBox Grid.Row="3" Grid.Column="1" ItemsSource="{Binding Protocols}" SelectedItem="{Binding Protocol}" HorizontalAlignment="Stretch">
           <ComboBox.ItemTemplate>
             <DataTemplate x:DataType="remote:Protocol">
               <TextBlock Text="{Binding Converter={x:Static views:ProtocolNames.Converter}}" />
             </DataTemplate>
           </ComboBox.ItemTemplate>
         </ComboBox>
-    <TextBlock Grid.Row="3" Text="Port" VerticalAlignment="Center" />
-    <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding Port}" Width="120" HorizontalAlignment="Left" />
-    <TextBlock Grid.Row="4" Text="User" VerticalAlignment="Center" />
-    <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding User}" PlaceholderText="blank = anonymous" />
-    <TextBlock Grid.Row="5" Text="Password" VerticalAlignment="Center" />
-    <TextBox Grid.Row="5" Grid.Column="1" Text="{Binding Password}" PasswordChar="•" />
-    <TextBlock Grid.Row="6" Text="Private key" VerticalAlignment="Center" IsVisible="{Binding IsSftp}" />
-    <TextBox Grid.Row="6" Grid.Column="1" Text="{Binding PrivateKeyPath}" PlaceholderText="Path to SSH key (optional)" IsVisible="{Binding IsSftp}" />
-    <TextBlock Grid.Row="7" Text="Group" VerticalAlignment="Center" />
-    <TextBox Grid.Row="7" Grid.Column="1" Text="{Binding Folder}" PlaceholderText="e.g. Home (optional)" />
-    <TextBlock Grid.Row="8" Text="Connections" VerticalAlignment="Center" />
-    <StackPanel Grid.Row="8" Grid.Column="1" Orientation="Horizontal" Spacing="8">
+    <TextBlock Grid.Row="4" Text="Port" VerticalAlignment="Center" />
+    <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding Port}" Width="120" HorizontalAlignment="Left" />
+    <TextBlock Grid.Row="5" Text="User" VerticalAlignment="Center" />
+    <TextBox Grid.Row="5" Grid.Column="1" Text="{Binding User}" PlaceholderText="blank = anonymous" />
+    <TextBlock Grid.Row="6" Text="Password" VerticalAlignment="Center" />
+    <TextBox Grid.Row="6" Grid.Column="1" Text="{Binding Password}" PasswordChar="•" />
+    <TextBlock Grid.Row="7" Text="Private key" VerticalAlignment="Center" IsVisible="{Binding IsSftp}" />
+    <TextBox Grid.Row="7" Grid.Column="1" Text="{Binding PrivateKeyPath}" PlaceholderText="Path to SSH key (optional)" IsVisible="{Binding IsSftp}" />
+    <TextBlock Grid.Row="8" Text="Group" VerticalAlignment="Center" />
+    <TextBox Grid.Row="8" Grid.Column="1" Text="{Binding Folder}" PlaceholderText="e.g. Home (optional)" />
+    <TextBlock Grid.Row="9" Text="Connections" VerticalAlignment="Center" />
+    <StackPanel Grid.Row="9" Grid.Column="1" Orientation="Horizontal" Spacing="8">
       <TextBox Text="{Binding MaxConnections}" Width="60" />
       <TextBlock Text="(PS5: 1)" Opacity="0.6" VerticalAlignment="Center" />
     </StackPanel>
-    <TextBlock Grid.Row="9" Text="Screen port" VerticalAlignment="Center" />
-    <StackPanel Grid.Row="9" Grid.Column="1" Orientation="Horizontal" Spacing="8">
+    <TextBlock Grid.Row="10" Text="Screen port" VerticalAlignment="Center" />
+    <StackPanel Grid.Row="10" Grid.Column="1" Orientation="Horizontal" Spacing="8">
       <TextBox x:Name="ScreenPortBox" Text="{Binding ScreenPort}" Width="120" />
       <TextBlock Text="for View screen (the host's Remote screen page shows it)" Opacity="0.6" VerticalAlignment="Center" />
     </StackPanel>

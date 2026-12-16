@@ -33,7 +33,7 @@
                       Command="{Binding $parent[UserControl].((vm:SitesViewModel)DataContext).ConnectCommand}" />
               <Button Grid.Column="3" Content="View screen" Margin="4,0" CommandParameter="{Binding}"
                       ToolTip.Tip="View this host's screen (Ferry's remote screen must be on there)"
-                      IsVisible="{Binding $parent[UserControl].((vm:SitesViewModel)DataContext).CanViewScreen}"
+                      IsVisible="{Binding CanViewScreen}"
                       Command="{Binding $parent[UserControl].((vm:SitesViewModel)DataContext).ViewScreenCommand}" />
               <Button Grid.Column="4" Content="Edit" Margin="4,0" CommandParameter="{Binding}"
                       Command="{Binding $parent[UserControl].((vm:SitesViewModel)DataContext).EditCommand}" />

@@ -20,6 +20,26 @@ public class VersionTests
     }
 
     [Fact]
+    public void Version_is_0_7_0()
+    {
+        Assert.Equal("0.7.0", ProductVersion());
+        Assert.Equal("Ferry 0.7.0", SettingsViewModel.AppVersionText);
+    }
+
+    [Fact]
+    public void Notices_ship_with_the_exe()
+    {
+        // Ferry.Desktop copies it to its output (and next to the exe when published); this project references it.
+        var shipped = Path.Combine(AppContext.BaseDirectory, "THIRD_PARTY_NOTICES.md");
+        Assert.True(File.Exists(shipped), shipped);
+        var text = File.ReadAllText(shipped);
+        Assert.Contains("Concentus", text);
+        Assert.Contains("Redistributions in binary form must reproduce", text); // the BSD clause, in full
+        Assert.Contains("NAudio", text);
+        Assert.Contains("MIT and BSD-3-Clause", text);
+    }
+
+    [Fact]
     public void Only_one_place_sets_the_version() =>
         Assert.DoesNotContain("<Version>", File.ReadAllText(Path.Combine(ThemeTests.RepoRoot(), "src", "Ferry.Desktop", "Ferry.Desktop.csproj")));
 }

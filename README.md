@@ -89,6 +89,20 @@ certificate fingerprint against the host's Server page; it is remembered for tha
 know this device yet you sign in (Ferry user or share code), then wait for the host to allow. The window
 shows fps, Mbit/s and lag; *Refresh* asks for a fresh full picture; closing it ends the session.
 
+**Sound (optional, off by default)**
+
+- Host: Remote screen page → **Share sound (what this PC plays)** — *Viewers hear this PC's speakers/headphones
+  output. Never the microphone.* It is saved, and turning it on or off takes effect at once, even mid-session.
+- While it is on, the approval says "… wants to view your screen **with sound**", and the corner notice / tray say
+  "… is viewing your screen · with sound" while sound is actually being sent. A viewer on an older Ferry gets the
+  picture only.
+- Viewer: the sound plays in step with the picture ("sync wins": it waits for its picture, at most 400 ms; past that
+  it runs slightly ahead and the log says so). The header has a **Mute** button (remembered per site; a new site
+  starts unmuted) and the status line reads e.g. "sound 60 ms behind". No sound device on the viewer → the picture
+  still streams and the status says "no sound device".
+- Locked screen / UAC: the sound stops with the picture. Plugging in headphones on the host mid-session moves the
+  capture to them. Sound goes over the same encrypted connection as the picture (Opus, 96 kbit/s); nothing is saved.
+
 ## Outside the house: phone → PC / 4090 → PS5 (Tailscale)
 
 1. Install Tailscale on the PC that stays home (e.g. the 4090 rig) and on the phone/laptop, same account.
@@ -201,3 +215,18 @@ Just a normal FTP site: host = PS5 IP, port **2121**, protocol FTP, max connecti
 - [ ] Share code on a second device: wrong code 3 times → code is burnt; new code works once only.
 - [ ] Stop sharing from the page and from the tray; turn mode Off mid-stream → viewer told, nothing listens on 2122.
 - [ ] Tailscale from outside (phone hotspot): laptop → 4090's `100.x.y.z` works; the same from a non-Tailscale address is refused.
+
+### Remote screen sound (real hardware)
+
+- [ ] Harness, on the host, by you: `dotnet run --project tools/ScreenHarness -c Release -- --sound 20` with nothing
+      playing for 10 s, then a video for 10 s → prints callbacks / silent buffers / packets / peak dBFS per second and
+      the mean Opus encode time (target < 2 ms per 20 ms frame). Silence must send 0 packets. Nothing is recorded.
+      `-- --speaker-check` opens the default output and plays 1 s of silence.
+- [ ] Share sound on → YouTube on the host (someone talking on camera) → lips and voice line up on the viewer; the
+      status line says "sound … ms behind" (about 60–100).
+- [ ] MT5 alert on the host → heard on the viewer.
+- [ ] Plug headphones into the host mid-session → sound follows (log: "sound device changed"), picture unaffected.
+- [ ] Win+L with sound playing → sound stops with the picture; unlock → both come back together.
+- [ ] Switch *Share sound* off mid-session → sound stops, the corner notice drops "· with sound"; on again → back.
+- [ ] Viewer Mute → silent at once; close and reopen the site → still muted; another site → unmuted.
+- [ ] Viewer PC with its speakers disabled (no output device) → picture streams, status says "no sound device".

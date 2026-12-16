@@ -6,7 +6,7 @@
 
 **Architecture:** A platform-neutral `Ferry.Screen` library (protocol, auth, server, client) sits on top of Ferry.Core (NetworkTrust, UserStore, certificate, LoginThrottle). A Windows-only `Ferry.Screen.Windows` library does capture (DXGI Desktop Duplication) and H.264 (Media Foundation) behind interfaces, so the server and client are tested with fakes and the Android viewer can reuse the client later. Ferry.App gets a host page, an approval dialog and a viewer window.
 
-**Tech Stack:** .NET 10, Avalonia 12.2, DXGI Desktop Duplication + D3D11 video processor, Media Foundation H.264 MFTs, SslStream, ECDSA P-256. **New dependency (needs owner OK):** Vortice.Direct3D11, Vortice.DXGI and Vortice.MediaFoundation (MIT, thin COM bindings). Without them the plan needs about 600 lines of hand-written COM interop for IMFTransform, IMFSample, IMFMediaType, IDXGIOutputDuplication and related interfaces.
+**Tech Stack:** .NET 10, Avalonia 12.2, DXGI Desktop Duplication + D3D11 video processor, Media Foundation H.264 MFTs, SslStream, ECDSA P-256. **New dependency (owner-approved, pinned 3.9.0):** Vortice.Direct3D11, Vortice.DXGI and Vortice.MediaFoundation (MIT, thin COM bindings). Without them the plan needs about 600 lines of hand-written COM interop for IMFTransform, IMFSample, IMFMediaType, IDXGIOutputDuplication and related interfaces.
 
 **Spec:** `docs/proposals/2026-12-16-remote-screen-brief.md` (host-authorised model; owner defaults: Windows viewer first, port 2122).
 
@@ -33,6 +33,17 @@
 - Stream: at most 1920 px on the long edge, 15–20 fps, 2–4 Mbit/s adaptive, an IDR every 2 s and on request.
 - Tests bind to loopback, and **no test captures the real desktop**. Real capture is only verified by the owner with the harness (Task 5).
 - UI: minimal pages in the current style. Style C restyles them later. No other existing view changes.
+
+## Owner approval conditions (2026-12-16, binding)
+
+1. **Vortice:** pin the stable **3.9.0** (no 4.x beta). List it in `THIRD_PARTY_NOTICES.md`, and run `dotnet list package --vulnerable --include-transitive` after adding it (Tasks 5 and 6).
+2. **DXGI:** enumerate the adapter that owns each output (hybrid-GPU laptops). Treat `DXGI_ERROR_SESSION_DISCONNECTED` like `DXGI_ERROR_ACCESS_LOST`, as capture lost (Task 5).
+3. **`Ferry.Screen` has no Vortice or Avalonia references.** It uses portable .NET `ECDsa` P-256 and `RandomNumberGenerator`, with a fresh 32-byte random nonce for every challenge (Tasks 1–4).
+4. **Share code:** burned after **3** wrong attempts, on top of the 5-minute expiry and the IP throttle (Task 2/3).
+5. **DeviceName** from `Hello` is capped at 64 characters, with control and format characters stripped and whitespace trimmed (falls back to "Unknown device"), before it reaches the popup, the allowed-devices list or the log. Duplicate names are allowed; the id is the key (Task 2/3).
+6. **`Site.ScreenPort`** defaults to 2122 when missing from an old sites.json (Task 8, backward-compatible load test).
+7. **Channel binding:** one helper produces the host fingerprint string (`CertificateProvider.Fingerprint`, the same canonical format as `PinnedFingerprint`). Both the host check and the client signature use it, and a test covers it (Task 2/4).
+8. **`ScreenHarness --capture`** needs the explicit flag and prints a warning. Tests and CI never call it (Task 5).
 
 ## Review Focus
 

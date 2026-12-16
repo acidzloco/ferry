@@ -4,25 +4,16 @@
              xmlns:auth="using:Ferry.Screen.Auth"
              x:Class="Ferry.App.Views.RemoteScreenPage"
              x:DataType="vm:RemoteScreenViewModel">
-  <UserControl.Styles>
-    <Style Selector="Border.card">
-      <Setter Property="CornerRadius" Value="8" />
-      <Setter Property="Padding" Value="14" />
-      <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
-    </Style>
-  </UserControl.Styles>
   <ScrollViewer>
-    <StackPanel Margin="16" Spacing="12">
+    <StackPanel Margin="28,24" Spacing="16">
       <!-- Status and mode -->
       <Border Classes="card">
         <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto">
           <Ellipse Width="14" Height="14" Fill="{DynamicResource Ferry.Mint}" IsVisible="{Binding IsListening}" VerticalAlignment="Center" />
           <Ellipse Width="14" Height="14" Fill="{DynamicResource Ferry.Offline}" IsVisible="{Binding !IsListening}" VerticalAlignment="Center" />
           <StackPanel Grid.Column="1" Margin="12,0">
-            <TextBlock Text="Remote screen" FontSize="20" FontWeight="SemiBold" />
-            <TextBlock Text="{Binding StatusText}" Opacity="0.7" TextWrapping="Wrap" />
+            <TextBlock Classes="title" Text="Remote screen" />
+            <TextBlock Classes="meta" Text="{Binding StatusText}" TextWrapping="Wrap" />
           </StackPanel>
           <ComboBox x:Name="ScreenModeBox" Grid.Column="2" Width="230" VerticalAlignment="Center"
                     ItemsSource="{Binding Modes}" SelectedItem="{Binding SelectedModeOption}" IsEnabled="{Binding IsSupported}">
@@ -33,8 +24,8 @@
             </ComboBox.ItemTemplate>
           </ComboBox>
           <StackPanel Grid.Row="1" Grid.ColumnSpan="3" Margin="0,8,0,0" Spacing="4">
-            <TextBlock Text="{Binding SelectedModeOption.Description}" Opacity="0.7" TextWrapping="Wrap" />
-            <TextBlock Text="{Binding Error}" Foreground="{DynamicResource Ferry.Red}" TextWrapping="Wrap"
+            <TextBlock Classes="meta" Text="{Binding SelectedModeOption.Description}" TextWrapping="Wrap" />
+            <TextBlock Classes="error" Text="{Binding Error}" TextWrapping="Wrap"
                        IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
           </StackPanel>
         </Grid>
@@ -44,15 +35,15 @@
       <Border Classes="card" IsVisible="{Binding IsSharing}" BorderBrush="{DynamicResource Ferry.Amber}">
         <Grid ColumnDefinitions="*,Auto">
           <StackPanel Spacing="2">
-            <TextBlock FontWeight="SemiBold">
+            <TextBlock Classes="cardTitle">
               <Run Text="{Binding SessionDevice}" /><Run Text=" is viewing your screen" />
             </TextBlock>
-            <TextBlock Opacity="0.7">
+            <TextBlock Classes="meta">
               <Run Text="{Binding SessionAddress}" FontFamily="Consolas,monospace" /><Run Text="  ·  since " /><Run Text="{Binding SessionSince}" />
             </TextBlock>
-            <TextBlock Text="{Binding SessionStats}" Opacity="0.6" FontSize="12" />
+            <TextBlock Classes="meta" Text="{Binding SessionStats}" FontSize="12" />
           </StackPanel>
-          <Button x:Name="StopSharingButton" Grid.Column="1" Classes="accent" Content="Stop sharing"
+          <Button x:Name="StopSharingButton" Grid.Column="1" Classes="primary" Content="Stop sharing"
                   VerticalAlignment="Center" Command="{Binding StopSharingCommand}" />
         </Grid>
       </Border>
@@ -62,8 +53,8 @@
         <StackPanel Spacing="6">
           <Grid ColumnDefinitions="*,Auto">
             <StackPanel>
-              <TextBlock Text="Share code" FontWeight="SemiBold" />
-              <TextBlock Text="For a guest without a Ferry user here: one use, 5 minutes, you still allow it." Opacity="0.7" TextWrapping="Wrap" />
+              <TextBlock Classes="cardTitle" Text="Share code" />
+              <TextBlock Classes="meta" Text="For a guest without a Ferry user here: one use, 5 minutes, you still allow it." TextWrapping="Wrap" />
             </StackPanel>
             <Button x:Name="NewCodeButton" Grid.Column="1" Content="New share code" Command="{Binding NewCodeCommand}" VerticalAlignment="Center" />
           </Grid>
@@ -71,7 +62,7 @@
                       IsVisible="{Binding ShareCode, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
             <SelectableTextBlock Text="{Binding ShareCode}" FontFamily="Consolas,monospace" FontSize="40" FontWeight="SemiBold"
                                  LetterSpacing="6" VerticalAlignment="Center" />
-            <TextBlock Text="{Binding CodeTimeLeft}" FontSize="18" Opacity="0.7" VerticalAlignment="Center" />
+            <TextBlock Classes="meta" Text="{Binding CodeTimeLeft}" FontSize="18" VerticalAlignment="Center" />
             <Button Content="Cancel code" Command="{Binding CancelCodeCommand}" VerticalAlignment="Center" />
           </StackPanel>
         </StackPanel>
@@ -86,7 +77,7 @@
           <TextBlock Grid.Row="1" Text="Port" VerticalAlignment="Center" />
           <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Spacing="10">
             <TextBox x:Name="ScreenPortBox" Text="{Binding Port}" Width="120" />
-            <TextBlock VerticalAlignment="Center" Opacity="0.7">
+            <TextBlock Classes="meta" VerticalAlignment="Center">
               <Run Text="(the FTP server uses port " /><Run Text="{Binding FtpPort}" /><Run Text=")" />
             </TextBlock>
           </StackPanel>
@@ -96,20 +87,19 @@
       <!-- Allowed devices -->
       <Border Classes="card">
         <StackPanel Spacing="6">
-          <TextBlock Text="Allowed devices" FontWeight="SemiBold" />
-          <TextBlock Text="Devices you chose to always allow. Remove one to make it ask (or need a code) again."
-                     Opacity="0.7" TextWrapping="Wrap" />
-          <TextBlock Text="None yet." Opacity="0.6" IsVisible="{Binding !Devices.Count}" />
+          <TextBlock Classes="cardTitle" Text="Allowed devices" />
+          <TextBlock Classes="meta" Text="Devices you chose to always allow. Remove one to make it ask (or need a code) again." TextWrapping="Wrap" />
+          <TextBlock Classes="meta" Text="None yet." IsVisible="{Binding !Devices.Count}" />
           <ItemsControl x:Name="ScreenDevicesList" ItemsSource="{Binding Devices}">
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="auth:AllowedDevice">
                 <Grid ColumnDefinitions="*,Auto,Auto,Auto" Margin="0,2">
-                  <TextBlock Text="{Binding Name}" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                  <TextBlock Grid.Column="1" Text="{Binding AddedUtc, StringFormat='added {0:d MMM yyyy}'}" Opacity="0.6"
+                  <TextBlock Classes="cardTitle" Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                  <TextBlock Classes="meta" Grid.Column="1" Text="{Binding AddedUtc, StringFormat='added {0:d MMM yyyy}'}"
                              VerticalAlignment="Center" Margin="8,0" />
-                  <Button Grid.Column="2" Content="Rename" Margin="4,0" CommandParameter="{Binding}"
+                  <Button Classes="ghost small" Grid.Column="2" Content="Rename" Margin="4,0" CommandParameter="{Binding}"
                           Command="{Binding $parent[UserControl].((vm:RemoteScreenViewModel)DataContext).RenameDeviceCommand}" />
-                  <Button Grid.Column="3" Content="Remove" CommandParameter="{Binding}"
+                  <Button Classes="danger small" Grid.Column="3" Content="Remove" CommandParameter="{Binding}"
                           Command="{Binding $parent[UserControl].((vm:RemoteScreenViewModel)DataContext).RevokeDeviceCommand}" />
                 </Grid>
               </DataTemplate>
@@ -123,7 +113,7 @@
         <ItemsControl ItemsSource="{Binding Activity}">
           <ItemsControl.ItemTemplate>
             <DataTemplate x:DataType="x:String">
-              <TextBlock Text="{Binding}" FontFamily="Consolas,monospace" FontSize="12" TextWrapping="Wrap" />
+              <TextBlock Classes="mono" Text="{Binding}" FontSize="12" TextWrapping="Wrap" />
             </DataTemplate>
           </ItemsControl.ItemTemplate>
         </ItemsControl>

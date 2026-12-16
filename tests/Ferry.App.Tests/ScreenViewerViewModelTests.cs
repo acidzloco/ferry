@@ -1,7 +1,11 @@
 using System.Runtime.CompilerServices;
 using System.Security.Authentication;
 using System.Threading.Channels;
+using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
+using Avalonia.Media;
+using Avalonia.VisualTree;
 using Avalonia.Threading;
 using Ferry.App.Services;
 using Ferry.App.Tests.Fakes;
@@ -292,6 +296,47 @@ public class ScreenViewerViewModelTests
         Assert.NotNull(window.Picture.Source); // frames reach the bitmap
         window.Close();
         await UntilAsync(() => world.Connections[0].Disposed);
+    }
+
+    [AvaloniaFact]
+    public async Task Viewer_status_text_is_fully_visible_at_min_width()
+    {
+        var world = new World();
+        await world.Vm.StartAsync();
+        var window = new ScreenViewerWindow { DataContext = world.Vm, Width = 480, Height = 320 };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        var status = window.StatusLine;
+        var bar = status.FindAncestorOfType<Border>()!;
+        var left = status.TranslatePoint(new Point(0, 0), bar)!.Value.X;
+        Assert.True(left >= 14 - 0.5, $"status text starts at {left}, inside the bar's padding");
+        Assert.True(status.TranslatePoint(new Point(0, 0), window)!.Value.X >= 14 - 0.5);
+        var header = (Grid)bar.Child!;
+        var firstLeft = header.Children.Min(c => c.TranslatePoint(new Point(0, 0), window)!.Value.X);
+        Assert.True(firstLeft >= 14 - 0.5, $"header content starts {firstLeft} px from the window edge (needs 14)");
+        var refreshLeft = window.RefreshButton.TranslatePoint(new Point(0, 0), bar)!.Value.X;
+        Assert.True(left + status.Bounds.Width <= refreshLeft + 0.5, "status text runs under the buttons");
+        Assert.Equal(TextTrimming.CharacterEllipsis, status.TextTrimming); // long text loses its end, never its start
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Paused_host_shows_the_locked_overlay_over_the_picture()
+    {
+        var world = new World();
+        await world.Vm.StartAsync();
+        var window = new ScreenViewerWindow { DataContext = world.Vm, Width = 800, Height = 600 };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(window.PausedOverlay.IsEffectivelyVisible);
+        world.Connections[0].Pause(true);
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(window.PausedOverlay.IsEffectivelyVisible);
+        Assert.Contains(window.PausedOverlay.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "Host screen locked — waiting…");
+        world.Connections[0].Pause(false);
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(window.PausedOverlay.IsEffectivelyVisible);
+        window.Close();
     }
 
     private sealed class TrustOnce : ICertificateTrust

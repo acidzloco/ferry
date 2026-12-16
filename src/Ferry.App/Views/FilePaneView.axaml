@@ -38,6 +38,12 @@
     <Style Selector="ListBox#List > ListBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
       <Setter Property="Background" Value="{DynamicResource Ferry.RowSelected}" />
     </Style>
+    <Style Selector="TextBlock.sizeCol"><Setter Property="Width" Value="80" /></Style>
+    <Style Selector="TextBlock.modCol">
+      <Setter Property="Width" Value="134" />
+      <Setter Property="Margin" Value="16,0,0,0" />
+    </Style>
+    <Style Selector=":is(UserControl).narrow TextBlock.modCol"><Setter Property="IsVisible" Value="False" /></Style>
     <Style Selector="Button.rowAction">
       <Setter Property="IsVisible" Value="False" />
     </Style>
@@ -94,10 +100,10 @@
 
       <!-- Column header -->
       <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource Ferry.LineInner}" BorderThickness="0,1,0,1" Padding="20,7">
-        <Grid ColumnDefinitions="30,*,Auto,90,150">
+        <Grid ColumnDefinitions="30,*,Auto,Auto,Auto">
           <TextBlock Grid.Column="1" Classes="colHead" Text="NAME" />
-          <TextBlock Grid.Column="3" Classes="colHead" Text="SIZE" HorizontalAlignment="Right" />
-          <TextBlock Grid.Column="4" Classes="colHead" Text="MODIFIED" Margin="16,0,0,0" />
+          <TextBlock Grid.Column="3" Classes="colHead sizeCol" Text="SIZE" TextAlignment="Right" />
+          <TextBlock Grid.Column="4" Classes="colHead modCol" Text="MODIFIED" />
         </Grid>
       </Border>
 
@@ -108,7 +114,7 @@
               <Panel>
                 <Border Width="3" Margin="-20,-11,0,-11" HorizontalAlignment="Left" Background="{DynamicResource Ferry.Mint}"
                         IsVisible="{Binding $parent[ListBoxItem].IsSelected}" />
-                <Grid ColumnDefinitions="30,*,Auto,90,150">
+                <Grid ColumnDefinitions="30,*,Auto,Auto,Auto">
                   <ui:FASymbolIcon Symbol="Folder" Foreground="{DynamicResource Ferry.Amber}" IsVisible="{Binding IsDirectory}" HorizontalAlignment="Left" />
                   <ui:FASymbolIcon Symbol="Document" Foreground="{DynamicResource Ferry.Violet}" IsVisible="{Binding IsPackage}" HorizontalAlignment="Left" />
                   <ui:FASymbolIcon Symbol="Document" Foreground="{DynamicResource Ferry.Ink2}" IsVisible="{Binding IsPlainFile}" HorizontalAlignment="Left" />
@@ -121,9 +127,9 @@
                             Content="{Binding $parent[UserControl].((vm:FilePaneViewModel)DataContext).TransferVerb}"
                             Command="{Binding $parent[UserControl].((vm:FilePaneViewModel)DataContext).QuickActionCommand}" />
                   </StackPanel>
-                  <TextBlock Grid.Column="3" Classes="mono" Text="{Binding SizeText}" HorizontalAlignment="Right" VerticalAlignment="Center"
+                  <TextBlock Grid.Column="3" Classes="mono sizeCol" Text="{Binding SizeText}" TextAlignment="Right" VerticalAlignment="Center"
                              FontSize="12.5" Foreground="{DynamicResource Ferry.Muted}" />
-                  <TextBlock Grid.Column="4" Classes="mono" Text="{Binding ModifiedText}" Margin="16,0,0,0" VerticalAlignment="Center"
+                  <TextBlock Grid.Column="4" Classes="mono modCol" Text="{Binding ModifiedText}" VerticalAlignment="Center"
                              FontSize="12.5" Foreground="{DynamicResource Ferry.Muted}" TextTrimming="CharacterEllipsis" />
                 </Grid>
               </Panel>

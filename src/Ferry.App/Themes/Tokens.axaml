@@ -4,6 +4,12 @@
   <ResourceDictionary.ThemeDictionaries>
     <ResourceDictionary x:Key="Dark">
       <!-- FluentAvalonia navigation mapped to Style C -->
+      <SolidColorBrush x:Key="ExpanderHeaderBackground" Color="#171d24" />
+      <SolidColorBrush x:Key="ExpanderHeaderBackgroundPointerOver" Color="#171d24" />
+      <SolidColorBrush x:Key="ExpanderHeaderBackgroundPressed" Color="#171d24" />
+      <SolidColorBrush x:Key="ExpanderContentBackground" Color="#171d24" />
+      <SolidColorBrush x:Key="ExpanderHeaderBorderBrush" Color="#252e38" />
+      <SolidColorBrush x:Key="ExpanderContentBorderBrush" Color="#252e38" />
       <SolidColorBrush x:Key="NavigationViewItemForegroundSelected" Color="#5fe3c0" />
       <SolidColorBrush x:Key="NavigationViewItemForegroundSelectedPointerOver" Color="#5fe3c0" />
       <SolidColorBrush x:Key="NavigationViewItemBackgroundSelected" Color="#1a5fe3c0" />
@@ -35,6 +41,12 @@
     </ResourceDictionary>
     <ResourceDictionary x:Key="Light">
       <!-- FluentAvalonia navigation mapped to Style C -->
+      <SolidColorBrush x:Key="ExpanderHeaderBackground" Color="#ffffff" />
+      <SolidColorBrush x:Key="ExpanderHeaderBackgroundPointerOver" Color="#ffffff" />
+      <SolidColorBrush x:Key="ExpanderHeaderBackgroundPressed" Color="#ffffff" />
+      <SolidColorBrush x:Key="ExpanderContentBackground" Color="#ffffff" />
+      <SolidColorBrush x:Key="ExpanderHeaderBorderBrush" Color="#d8dee4" />
+      <SolidColorBrush x:Key="ExpanderContentBorderBrush" Color="#d8dee4" />
       <SolidColorBrush x:Key="NavigationViewItemForegroundSelected" Color="#0f9f7f" />
       <SolidColorBrush x:Key="NavigationViewItemForegroundSelectedPointerOver" Color="#0f9f7f" />
       <SolidColorBrush x:Key="NavigationViewItemBackgroundSelected" Color="#1a0f9f7f" />

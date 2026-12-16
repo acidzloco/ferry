@@ -3,8 +3,8 @@
              xmlns:vm="using:Ferry.App.ViewModels"
              x:Class="Ferry.App.Views.SettingsPage"
              x:DataType="vm:SettingsViewModel">
-  <StackPanel Margin="16" Spacing="14" MaxWidth="640" HorizontalAlignment="Left">
-    <TextBlock Text="Settings" FontSize="20" FontWeight="SemiBold" />
+  <StackPanel Margin="28,24" Spacing="14" MaxWidth="640" HorizontalAlignment="Left">
+    <TextBlock Classes="title" Text="Settings" />
     <Grid ColumnDefinitions="260,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="10">
       <TextBlock Text="Theme" VerticalAlignment="Center" />
       <ComboBox x:Name="ThemeBox" Grid.Column="1" ItemsSource="{Binding Themes}" SelectedItem="{Binding Theme}" Width="200" />
@@ -13,7 +13,7 @@
       <TextBlock Grid.Row="2" Text="When a file already exists" VerticalAlignment="Center" />
       <ComboBox Grid.Row="2" Grid.Column="1" ItemsSource="{Binding ConflictChoices}" SelectedItem="{Binding DefaultConflict}" Width="200" />
     </Grid>
-    <TextBlock Text="Changes to 'files at the same time' apply the next time you connect." Opacity="0.6" TextWrapping="Wrap" />
-    <TextBlock Text="{Binding Version}" Opacity="0.6" Margin="0,20,0,0" />
+    <TextBlock Classes="meta" Text="Changes to 'files at the same time' apply the next time you connect." TextWrapping="Wrap" />
+    <TextBlock Classes="meta" Text="{Binding Version}" Margin="0,20,0,0" />
   </StackPanel>
 </UserControl>

@@ -35,6 +35,8 @@ public partial class FilePaneView : UserControl
         };
         PathBox.LostFocus += (_, _) => ShowPathBox(false);
         EditPathButton.Click += (_, _) => ShowPathBox(!PathBox.IsVisible);
+        // A narrow pane drops the MODIFIED column so names keep their room.
+        SizeChanged += (_, e) => Classes.Set("narrow", e.NewSize.Width < NarrowWidth);
         // Keep the deepest folder in view: scroll the crumb bar to its end whenever it grows or shrinks.
         CrumbScroller.ScrollChanged += (_, e) =>
         {
@@ -84,6 +86,9 @@ public partial class FilePaneView : UserControl
     public event Func<IReadOnlyList<string>, Task>? FilesDropped;
 
     private FilePaneViewModel? Pane => DataContext as FilePaneViewModel;
+
+    /// <summary>Below this width the pane hides the MODIFIED column.</summary>
+    public const double NarrowWidth = 470;
 
     private void ScrollCrumbsToEnd() =>
         CrumbScroller.Offset = new Vector(Math.Max(0, CrumbScroller.Extent.Width - CrumbScroller.Viewport.Width), 0);

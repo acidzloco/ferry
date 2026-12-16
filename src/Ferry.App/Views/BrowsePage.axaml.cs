@@ -11,6 +11,7 @@ public partial class BrowsePage : UserControl
         RemotePane.FilesDropped += HandleRemoteDropAsync;
         RemotePane.EntriesDropped += drag => HandleRemoteDropAsync(drag.Entries.Select(e => e.FullPath).ToList());
         LocalPane.EntriesDropped += HandleLocalDropAsync;
+        SizeChanged += (_, e) => ArrangeQuickConnect(e.NewSize.Width);
         DataContextChanged += (_, _) =>
         {
             if (Vm is not { } vm) return;
@@ -20,6 +21,18 @@ public partial class BrowsePage : UserControl
             };
             SizeQueue(vm.Queue.HasRows);
         };
+    }
+
+    /// <summary>Below this width the quick-connect fields take two rows.</summary>
+    public const double OneRowWidth = 1000;
+
+    private void ArrangeQuickConnect(double width)
+    {
+        var narrow = width < OneRowWidth;
+        QuickConnectGrid.ColumnDefinitions[1].Width = narrow ? new GridLength(0) : new GridLength(2, GridUnitType.Star);
+        QuickConnectGrid.ColumnSpacing = narrow ? 0 : 8;
+        Grid.SetColumn(WhoGrid, narrow ? 0 : 1);
+        Grid.SetRow(WhoGrid, narrow ? 1 : 0);
     }
 
     private GridLength _queueHeight = new(220);

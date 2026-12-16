@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
@@ -63,6 +64,51 @@ public class PagesTests
             Dispatcher.UIThread.RunJobs();
             await Task.Delay(20);
         }
+    }
+
+    [AvaloniaTheory]
+    [InlineData("screen")]
+    [InlineData("server")]
+    [InlineData("sites")]
+    [InlineData("settings")]
+    [InlineData("browse")]
+    public void Page_fits_900x560(string key)
+    {
+        using var world = new World();
+        var w = new MainWindow { DataContext = world.Main, Width = 900, Height = 560 };
+        w.Show();
+        world.Main.Go(key);
+        Dispatcher.UIThread.RunJobs();
+        var host = w.GetVisualDescendants().OfType<ContentControl>().Single(c => c.Name == "PageHost");
+        if (Environment.GetEnvironmentVariable("FERRY_FIT_SHOTS") is { } fitDir)
+            w.CaptureRenderedFrame()?.Save(Path.Combine(fitDir, key + "-900.png"), Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
+        var right = host.Bounds.Width;
+        static bool IsInput(Visual v) => v is Button or TextBox or ComboBox or ToggleSwitch or CheckBox;
+        var inputs = host.GetVisualDescendants().OfType<Control>()
+            .Where(c => IsInput(c) && c.IsEffectivelyVisible && !c.GetVisualAncestors().Any(a => IsInput(a) || a is Avalonia.Controls.Primitives.ScrollBar))
+            .Select(c => (Control: c, Rect: new Rect(c.TranslatePoint(new Point(0, 0), host)!.Value, c.Bounds.Size)))
+            .ToList();
+        static string Label(Control c) => c is ContentControl { Content: string s } ? s : c.Name ?? ToolTip.GetTip(c)?.ToString() ?? c.GetType().Name;
+        foreach (var (c, r) in inputs)
+        {
+            Assert.True(r.Right <= right + 0.5, $"{key}: '{Label(c)}' runs off the page ({r.Right} > {right})");
+            var slot = c.Bounds.Width + c.Margin.Left + c.Margin.Right;
+            Assert.True(slot + 0.5 >= c.DesiredSize.Width, $"{key}: '{Label(c)}' is squeezed ({slot} < {c.DesiredSize.Width})");
+        }
+        for (var i = 0; i < inputs.Count; i++)
+            for (var j = i + 1; j < inputs.Count; j++)
+            {
+                var overlap = inputs[i].Rect.Intersect(inputs[j].Rect);
+                Assert.True(overlap.Width < 1 || overlap.Height < 1,
+                    $"{key}: '{Label(inputs[i].Control)}' overlaps '{Label(inputs[j].Control)}'");
+            }
+        foreach (var t in host.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible && !string.IsNullOrEmpty(t.Text)))
+        {
+            var x = t.TranslatePoint(new Point(0, 0), host)!.Value.X;
+            Assert.True(x >= -0.5, $"{key}: '{t.Text}' starts left of the page");
+            Assert.True(t.Bounds.Width >= 1, $"{key}: '{t.Text}' has no room (squeezed to nothing)");
+        }
+        w.Close();
     }
 
     [AvaloniaFact]

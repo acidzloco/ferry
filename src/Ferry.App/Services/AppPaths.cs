@@ -12,4 +12,5 @@ public sealed class AppPaths(string root)
     public string Users => Path.Combine(Root, "users.json");
     public string Certificate => Path.Combine(Root, "server.pfx");
     public string Secrets => Path.Combine(Root, "secrets.dat");
+    public string Logs => Path.Combine(Root, "logs");
 }

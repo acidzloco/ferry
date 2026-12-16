@@ -83,8 +83,20 @@ public sealed class FtpRemote(ConnectionProfile profile, ICertificateTrust trust
 
     public async Task<IReadOnlyList<RemoteEntry>> ListAsync(string path, CancellationToken ct)
     {
-        var items = await Client.GetListing(path, ct);
-        return items.Where(i => i.Name is not ("." or "..")).Select(ToEntry).ToList();
+        FtpListItem[] items;
+        try
+        {
+            items = await Client.GetListing(path, ct);
+        }
+        catch (NullReferenceException e) // FluentFTP fails this way when the server vanished mid-listing
+        {
+            throw new IOException($"Connection to {profile.Host} was lost.", e);
+        }
+        var list = items.Where(i => i.Name is not ("." or "..")).Select(ToEntry).ToList();
+        // FluentFTP reads "550" on a listing as "no files", so a missing folder looks empty: check it exists.
+        if (list.Count == 0 && !await Client.DirectoryExists(path, ct))
+            throw new DirectoryNotFoundException($"Folder not found: {path}");
+        return list;
     }
 
     public async Task<RemoteEntry?> StatAsync(string path, CancellationToken ct)
@@ -95,7 +107,7 @@ public sealed class FtpRemote(ConnectionProfile profile, ICertificateTrust trust
         var name = normalized[(normalized.LastIndexOf('/') + 1)..];
         IReadOnlyList<RemoteEntry> siblings;
         try { siblings = await ListAsync(parent.Length == 0 ? "/" : parent, ct); }
-        catch (FtpCommandException) { return null; } // parent missing
+        catch (Exception e) when (e is FtpCommandException or DirectoryNotFoundException) { return null; } // parent missing
         return siblings.FirstOrDefault(e => e.Name == name);
     }
 

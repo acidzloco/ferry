@@ -1,0 +1,15 @@
+namespace Ferry.App.Services;
+
+/// <summary>Where Ferry keeps its files (Windows: %AppData%\Ferry).</summary>
+public sealed class AppPaths(string root)
+{
+    public static AppPaths Default { get; } = new(Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Ferry"));
+
+    public string Root { get; } = root;
+    public string Settings => Path.Combine(Root, "settings.json");
+    public string Sites => Path.Combine(Root, "sites.json");
+    public string Users => Path.Combine(Root, "users.json");
+    public string Certificate => Path.Combine(Root, "server.pfx");
+    public string Secrets => Path.Combine(Root, "secrets.dat");
+}

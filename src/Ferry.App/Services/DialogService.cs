@@ -1,0 +1,132 @@
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Platform.Storage;
+using Ferry.App.ViewModels;
+using Ferry.App.Views.Dialogs;
+using Ferry.Core.Transfer;
+using FluentAvalonia.UI.Controls;
+
+namespace Ferry.App.Services;
+
+/// <summary>Real dialogs (Fluent ContentDialog). One dialog at a time.</summary>
+public sealed class DialogService(Func<TopLevel?> topLevel) : IDialogService
+{
+    private readonly SemaphoreSlim _one = new(1, 1);
+
+    private async Task<FAContentDialogResult> ShowAsync(FAContentDialog dialog)
+    {
+        if (topLevel() is not { } top) return FAContentDialogResult.None;
+        await _one.WaitAsync();
+        try { return await dialog.ShowAsync(top); }
+        finally { _one.Release(); }
+    }
+
+    private static TextBlock Text(string text, double opacity = 1, IBrush? brush = null) =>
+        new() { Text = text, TextWrapping = TextWrapping.Wrap, Opacity = opacity, Foreground = brush, MaxWidth = 440 };
+
+    public async Task<bool> ConfirmAsync(string title, string message) =>
+        await ShowAsync(new FAContentDialog
+        {
+            Title = title, Content = Text(message), PrimaryButtonText = "Yes", CloseButtonText = "Cancel",
+            DefaultButton = FAContentDialogButton.Close,
+        }) == FAContentDialogResult.Primary;
+
+    public async Task<bool> TrustAsync(string host, string fingerprint, bool changed)
+    {
+        var panel = new StackPanel { Spacing = 10 };
+        if (changed)
+        {
+            panel.Children.Add(Text($"The identity of {host} is DIFFERENT from last time.", brush: Brushes.OrangeRed));
+            panel.Children.Add(Text("This can mean someone is intercepting the connection. Only trust it if you just reinstalled or changed that server.", 0.85));
+        }
+        else
+        {
+            panel.Children.Add(Text($"First time connecting to {host}. Check that this fingerprint matches the one shown on the server, then trust it. Ferry will remember it."));
+        }
+        panel.Children.Add(new SelectableTextBlock { Text = fingerprint, FontFamily = new FontFamily("Consolas,monospace"), FontSize = 12, TextWrapping = TextWrapping.Wrap, MaxWidth = 440 });
+        return await ShowAsync(new FAContentDialog
+        {
+            Title = changed ? "Server identity changed!" : "Trust this server?",
+            Content = panel, PrimaryButtonText = "Trust", CloseButtonText = "Cancel",
+            DefaultButton = changed ? FAContentDialogButton.Close : FAContentDialogButton.Primary,
+        }) == FAContentDialogResult.Primary;
+    }
+
+    public async Task<(ConflictAction Action, bool ForAll)?> AskConflictAsync(string name, string direction)
+    {
+        var where = direction == "upload" ? "on the server" : "on this PC";
+        var overwrite = new RadioButton { Content = "Replace it", IsChecked = true, GroupName = "c" };
+        var skip = new RadioButton { Content = "Skip this file", GroupName = "c" };
+        var rename = new RadioButton { Content = "Keep both (save with a new name)", GroupName = "c" };
+        var all = new CheckBox { Content = "Do this for all remaining files" };
+        var panel = new StackPanel { Spacing = 8, Children = { Text($"\"{name}\" already exists {where}."), overwrite, skip, rename, all } };
+        var result = await ShowAsync(new FAContentDialog
+        {
+            Title = "File already exists", Content = panel, PrimaryButtonText = "OK", CloseButtonText = "Decide later",
+            DefaultButton = FAContentDialogButton.Primary,
+        });
+        if (result != FAContentDialogResult.Primary) return null;
+        var action = skip.IsChecked == true ? ConflictAction.Skip : rename.IsChecked == true ? ConflictAction.Rename : ConflictAction.Overwrite;
+        return (action, all.IsChecked == true);
+    }
+
+    public async Task<string?> PromptAsync(string title, string initial)
+    {
+        var box = new TextBox { Text = initial, MinWidth = 320 };
+        box.AttachedToVisualTree += (_, _) => { box.Focus(); box.SelectAll(); };
+        return await ShowAsync(new FAContentDialog
+        {
+            Title = title, Content = box, PrimaryButtonText = "OK", CloseButtonText = "Cancel", DefaultButton = FAContentDialogButton.Primary,
+        }) == FAContentDialogResult.Primary ? box.Text : null;
+    }
+
+    public Task ShowErrorAsync(string title, string message) =>
+        ShowAsync(new FAContentDialog { Title = title, Content = Text(message), CloseButtonText = "OK" });
+
+    public async Task<UserEdit?> EditUserAsync(UserEdit? existing)
+    {
+        var name = new TextBox { Text = existing?.Name ?? "", PlaceholderText = "e.g. ali" };
+        var password = new TextBox { PasswordChar = '•', PlaceholderText = existing == null ? "Password" : "Enter the password again" };
+        var folder = new TextBox { Text = existing?.Folder ?? "", PlaceholderText = @"Folder to share, e.g. D:\Games" };
+        var browse = new Button { Content = "Browse…" };
+        browse.Click += async (_, _) => { if (await PickFolderAsync("Folder to share") is { } f) folder.Text = f; };
+        var readOnly = new CheckBox { Content = "Read-only (can download, cannot upload or delete)", IsChecked = existing?.ReadOnly ?? false };
+        var folderRow = new DockPanel { Children = { browse, folder } };
+        DockPanel.SetDock(browse, Dock.Right);
+        browse.Margin = new Avalonia.Thickness(6, 0, 0, 0);
+        var panel = new StackPanel
+        {
+            Spacing = 8, Width = 420,
+            Children = { Text("Name"), name, Text("Password"), password, Text("Shared folder"), folderRow, readOnly },
+        };
+        var result = await ShowAsync(new FAContentDialog
+        {
+            Title = existing == null ? "Add user" : "Edit user", Content = panel, PrimaryButtonText = "Save", CloseButtonText = "Cancel",
+            DefaultButton = FAContentDialogButton.Primary,
+        });
+        return result == FAContentDialogResult.Primary
+            ? new UserEdit(name.Text?.Trim() ?? "", password.Text ?? "", folder.Text?.Trim() ?? "", readOnly.IsChecked == true)
+            : null;
+    }
+
+    public async Task<string?> PickFolderAsync(string title)
+    {
+        if (topLevel() is not { } top) return null;
+        var picked = await top.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = title, AllowMultiple = false });
+        return picked.FirstOrDefault()?.TryGetLocalPath();
+    }
+
+    public async Task<bool> EditSiteAsync(SiteEditorViewModel editor)
+    {
+        var dialog = new FAContentDialog
+        {
+            Title = string.IsNullOrEmpty(editor.Name) ? "New site" : editor.Name,
+            Content = new SiteEditorView { DataContext = editor },
+            PrimaryButtonText = "Save", CloseButtonText = "Cancel", DefaultButton = FAContentDialogButton.Primary,
+            IsPrimaryButtonEnabled = editor.IsValid,
+        };
+        editor.PropertyChanged += (_, _) => dialog.IsPrimaryButtonEnabled = editor.IsValid;
+        return await ShowAsync(dialog) == FAContentDialogResult.Primary;
+    }
+}

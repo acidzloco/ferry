@@ -1,0 +1,165 @@
+using Ferry.App.Tests.Fakes;
+using Ferry.App.ViewModels;
+using Ferry.Core.Remote;
+using Ferry.Core.Sites;
+
+namespace Ferry.App.Tests;
+
+public class SitesViewModelTests
+{
+    private static (SitesViewModel Vm, SiteStore Store, FakeDialogs Dialogs, TempDir Dir) Setup()
+    {
+        var dir = new TempDir();
+        var store = new SiteStore(dir.Combine("sites.json"), new InMemorySecretStore());
+        var dialogs = new FakeDialogs();
+        return (new SitesViewModel(store, dialogs), store, dialogs, dir);
+    }
+
+    [Fact]
+    public async Task Edit_keeps_pin_unless_endpoint_changes()
+    {
+        var (vm, store, dialogs, dir) = Setup();
+        using var _d = dir;
+        store.Save("Rig", new ConnectionProfile("192.168.1.20", 2121, Protocol.FtpsExplicit, "ali", "pw", PinnedFingerprint: "AA:BB"));
+        vm.Reload();
+
+        dialogs.SiteEditor = e => { e.Name = "4090 Rig"; e.User = "abu"; return true; };
+        await vm.EditCommand.ExecuteAsync(vm.Sites.Single());
+        var site = store.Sites.Single();
+        Assert.Equal("4090 Rig", site.Name);
+        Assert.Equal("abu", site.ProfileWithoutSecret.User);
+        Assert.Equal("AA:BB", site.ProfileWithoutSecret.PinnedFingerprint);
+        Assert.Equal("pw", store.Resolve(site).Password);
+
+        dialogs.SiteEditor = e => { e.Host = "192.168.1.21"; return true; };
+        await vm.EditCommand.ExecuteAsync(vm.Sites.Single());
+        Assert.Null(store.Sites.Single().ProfileWithoutSecret.PinnedFingerprint);
+    }
+
+    [Fact]
+    public void Pin_dropped_when_port_or_protocol_changes()
+    {
+        var before = new ConnectionProfile("h", 21, Protocol.FtpsExplicit, "u", PinnedFingerprint: "AA");
+        var e = SiteEditorViewModel.FromProfile("x", before, null);
+        Assert.Equal("AA", e.ToProfile(before).PinnedFingerprint);
+        e.Port = 2121;
+        Assert.Null(e.ToProfile(before).PinnedFingerprint);
+        e.Port = 21;
+        e.Protocol = Protocol.FtpsImplicit;
+        Assert.Null(e.ToProfile(before).PinnedFingerprint);
+        Assert.Null(SiteEditorViewModel.New().ToProfile(null).PinnedFingerprint);
+    }
+
+    [Fact]
+    public async Task Add_ps5_prefills_preset()
+    {
+        var (vm, store, dialogs, dir) = Setup();
+        using var _d = dir;
+        dialogs.SiteEditor = e => { e.Host = "192.168.1.50"; return true; };
+        await vm.AddPs5Command.ExecuteAsync(null);
+        var editor = dialogs.LastEditor!;
+        Assert.Equal("PS5", editor.Name);
+        Assert.Equal(2121, editor.Port);
+        Assert.Equal(Protocol.Ftp, editor.Protocol);
+        Assert.Equal("anonymous", editor.User);
+        Assert.Equal("", editor.Password);
+        Assert.Equal(1, editor.MaxConnections);
+
+        var p = store.Sites.Single().ProfileWithoutSecret;
+        Assert.Equal(("192.168.1.50", 2121, Protocol.Ftp, 1), (p.Host, p.Port, p.Protocol, p.MaxConnections));
+        Assert.Single(vm.Sites);
+    }
+
+    [Theory]
+    [InlineData("", 21, 2, false)]
+    [InlineData("h", 0, 2, false)]
+    [InlineData("h", 70000, 2, false)]
+    [InlineData("h", 21, 0, false)]
+    [InlineData("h", 21, 9, false)]
+    [InlineData("h", 21, 2, true)]
+    public void Validation(string host, int port, int max, bool valid)
+    {
+        var e = SiteEditorViewModel.New();
+        e.Name = "x";
+        e.Host = host;
+        e.Port = port;
+        e.MaxConnections = max;
+        Assert.Equal(valid, e.IsValid);
+    }
+
+    [Fact]
+    public async Task Cancelled_or_invalid_editor_saves_nothing()
+    {
+        var (vm, store, dialogs, dir) = Setup();
+        using var _d = dir;
+        dialogs.SiteEditor = _ => false;
+        await vm.AddCommand.ExecuteAsync(null);
+        dialogs.SiteEditor = _ => true; // Save pressed but host empty
+        await vm.AddCommand.ExecuteAsync(null);
+        Assert.Empty(store.Sites);
+    }
+
+    [Fact]
+    public async Task Delete_asks_first()
+    {
+        var (vm, store, dialogs, dir) = Setup();
+        using var _d = dir;
+        store.Save("Rig", new ConnectionProfile("h", 21, Protocol.Ftp, "u"));
+        vm.Reload();
+        dialogs.ConfirmAnswer = false;
+        await vm.DeleteCommand.ExecuteAsync(vm.Sites.Single());
+        Assert.Single(store.Sites);
+        dialogs.ConfirmAnswer = true;
+        await vm.DeleteCommand.ExecuteAsync(vm.Sites.Single());
+        Assert.Empty(store.Sites);
+        Assert.Empty(vm.Sites);
+    }
+
+    [Fact]
+    public async Task Password_goes_to_secret_store_not_json()
+    {
+        var (vm, store, dialogs, dir) = Setup();
+        using var _d = dir;
+        dialogs.SiteEditor = e => { e.Name = "Rig"; e.Host = "h"; e.User = "ali"; e.Password = "SangatRahsia42"; return true; };
+        await vm.AddCommand.ExecuteAsync(null);
+        Assert.DoesNotContain("SangatRahsia42", File.ReadAllText(dir.Combine("sites.json")));
+        Assert.Equal("SangatRahsia42", store.Resolve(store.Sites.Single()).Password);
+    }
+
+    [Fact]
+    public void Sites_sorted_by_folder_then_name_and_connect_raises_event()
+    {
+        var (vm, store, _, dir) = Setup();
+        using var _d = dir;
+        store.Save("Zed", new ConnectionProfile("h", 21, Protocol.Ftp, "u"));
+        store.Save("Beta", new ConnectionProfile("h", 21, Protocol.Ftp, "u"), "Home");
+        store.Save("alpha", new ConnectionProfile("h", 21, Protocol.Ftp, "u"), "Home");
+        vm.Reload();
+        Assert.Equal(["Zed", "alpha", "Beta"], vm.Sites.Select(s => s.Name));
+        Assert.Equal("ftp://h:21", vm.Sites[0].Address);
+
+        Site? requested = null;
+        vm.ConnectRequested += s => requested = s;
+        vm.ConnectCommand.Execute(vm.Sites[1]);
+        Assert.Equal("alpha", requested?.Name);
+    }
+
+    [Fact]
+    public async Task Pin_saved_after_page_loaded_survives_edit_and_reaches_connect()
+    {
+        var (vm, store, dialogs, dir) = Setup();
+        using var _d = dir;
+        var site = store.Save("Rig", new ConnectionProfile("h", 21, Protocol.FtpsExplicit, "u"));
+        vm.Reload();
+        store.UpdatePin(site.Id, "AA:BB"); // trusted during a connect, page not reloaded
+
+        Site? requested = null;
+        vm.ConnectRequested += s => requested = s;
+        vm.ConnectCommand.Execute(vm.Sites.Single());
+        Assert.Equal("AA:BB", requested!.ProfileWithoutSecret.PinnedFingerprint);
+
+        dialogs.SiteEditor = e => { e.Name = "Rig 2"; return true; };
+        await vm.EditCommand.ExecuteAsync(vm.Sites.Single());
+        Assert.Equal("AA:BB", store.Sites.Single().ProfileWithoutSecret.PinnedFingerprint);
+    }
+}

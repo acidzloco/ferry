@@ -207,4 +207,27 @@ public class FtpRemoteTests
         await WriteAsync(r, "/after.bin", [4]); // connection still usable
         return await ReadAllAsync(r, "/after.bin");
     }
+
+    [Fact]
+    public async Task List_missing_folder_throws_but_empty_folder_lists_empty()
+    {
+        await using var s = await TestServer.StartAsync();
+        Directory.CreateDirectory(Path.Combine(s.Root.Path, "empty"));
+        await using var r = await ConnectAsync(s);
+        await Assert.ThrowsAsync<DirectoryNotFoundException>(() => r.ListAsync("/nope", CancellationToken.None));
+        Assert.Empty(await r.ListAsync("/empty", CancellationToken.None));
+        Assert.Null(await r.StatAsync("/nope/x.bin", CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task List_after_server_died_throws_IOException_not_NullReference()
+    {
+        var s = await TestServer.StartAsync();
+        await using var r = await ConnectAsync(s);
+        await r.ListAsync("/", CancellationToken.None);
+        await s.DisposeAsync();
+        var ex = await Record.ExceptionAsync(() => r.ListAsync("/", CancellationToken.None));
+        Assert.NotNull(ex);
+        Assert.IsNotType<NullReferenceException>(ex);
+    }
 }

@@ -4,7 +4,48 @@ Your own WinSCP-style file mover: **FTP/FTPS/SFTP client and FTP/FTPS server in 
 for Windows and Android (macOS later). Move files between your PCs, phone and a jailbroken PS5
 (nexHEN's ftpsrv on port 2121), on the LAN or from outside.
 
-This repo currently contains **Ferry.Core** — everything except the UI:
+![Browse](docs/screenshots/browse.png)
+
+## Get it / build it
+
+```
+dotnet publish src/Ferry.Desktop -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -o publish/win-x64
+```
+
+→ `publish/win-x64/Ferry.exe` (one file, ~54 MB, no .NET install needed). Or run from source:
+`dotnet run --project src/Ferry.Desktop`. Settings, sites, server users and the server certificate live in
+`%AppData%\Ferry\`; saved passwords are encrypted with Windows DPAPI (`secrets.dat`, readable only by your
+Windows account).
+
+## Using it
+
+- **Browse**: type a host (or pick a site) → Connect. Left = this PC, right = the server. Select files and
+  press ⬆ / ⬇, or drag between the panes, or drop files from Explorer onto the server pane.
+  F5 refresh · Del delete · F2 rename · Backspace up · Enter open. Existing files ask: replace / skip / keep both
+  (with "do this for all").
+- **Server**: add a user (name, password, shared folder), flip the switch on. The page shows the addresses
+  to connect to (LAN and Tailscale) and the certificate fingerprint clients should see.
+- **Sites**: save connections; **+ PS5** fills in FTP / 2121 / anonymous / 1 connection.
+- **Settings**: theme, files at the same time (1–4), default answer when a file exists.
+
+## Outside the house: phone → PC / 4090 → PS5 (Tailscale)
+
+1. Install Tailscale on the PC that stays home (e.g. the 4090 rig) and on the phone/laptop, same account.
+2. Phone → PC: start Ferry's server on the PC, connect from the phone to the PC's `100.x.y.z:2121`
+   (shown on the Server page). Tailscale addresses count as LAN and the tunnel is encrypted.
+3. Phone → PS5 from outside: on the home PC run
+   `tailscale up --advertise-routes=192.168.1.0/24` (your LAN range), approve the route in the Tailscale admin
+   page, then connect to the PS5's normal home IP on port 2121 from anywhere. No port-forwarding.
+
+## Code layout
+
+| Project | What |
+|---|---|
+| `src/Ferry.Core` | Everything except UI (below). |
+| `src/Ferry.App` | Avalonia 12 UI shared by all platforms: view models (MVVM, no Avalonia types except in `Services/`), pages, dialogs. |
+| `src/Ferry.Desktop` | Windows head: `Program.cs`, DPAPI secret store. |
+
+Ferry.Core:
 
 | Area | What |
 |---|---|
@@ -14,6 +55,10 @@ This repo currently contains **Ferry.Core** — everything except the UI:
 | `Sites/` | Saved sites; passwords go to an `ISecretStore` (DPAPI / Android Keystore in the app heads), never to JSON. |
 
 ## Run the tests
+
+`dotnet test Ferry.sln` runs Ferry.Core.Tests and Ferry.App.Tests (view models against a real local server, plus
+headless UI tests). `FERRY_SCREENSHOTS=<folder>` also renders the four pages into PNGs.
+
 
 ```
 dotnet test
@@ -45,3 +90,15 @@ Without `FERRY_SFTP_TEST` the SFTP tests return early and print "SFTP tests skip
 ## PS5
 
 Just a normal FTP site: host = PS5 IP, port **2121**, protocol FTP, max connections **1**.
+
+## Manual test checklist (real hardware)
+
+- [ ] Laptop ↔ 4090 on the LAN: server on one, client on the other; 10 GB file up and down.
+- [ ] Pause a 10 GB transfer at ~50 %, resume → completes, file identical (compare hashes).
+- [ ] Pull the Wi-Fi mid-transfer → item retries, then "Retry failed" finishes it.
+- [ ] FTPS from outside via Tailscale: first connect shows the fingerprint = the one on the Server page.
+- [ ] PS5 site (+ PS5 preset): browse, upload a .pkg, download a save; note whether resume works (SIZE/APPE).
+- [ ] PS5: open an **empty** folder (Ferry checks it exists with PWD/CWD; an error here = ftpsrv lacks them).
+- [ ] PS5: browse while a transfer runs (Ferry uses 2 connections: browse + 1 transfer). Refused = needs a fix.
+- [ ] PS5: switch the PS5 off while browsing → pane should show "Disconnected / Reconnect", not a hang.
+- [ ] Server page: kick a session; turn TLS off → warning shows.

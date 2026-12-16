@@ -26,6 +26,8 @@ public sealed class FakeConnection : IScreenConnection
     public int KeyRequests;
     public bool Disposed;
     public event Action<VideoConfig>? ConfigChanged;
+    public event Action<bool>? PausedChanged;
+    public void Pause(bool on) => PausedChanged?.Invoke(on);
 
     public Task<VideoConfig> ConnectAsync(ScreenCredentials credentials, IProgress<string>? status, CancellationToken ct)
     {
@@ -127,6 +129,22 @@ public class ScreenViewerViewModelTests
         await world.Connections[0].Frames.Writer.WriteAsync(new EncodedFrame(0, true, new byte[100]), TestContext.Current.CancellationToken);
         await UntilAsync(() => frames.Count == 1);
         Assert.Equal((4, 2), (frames[0].Width, frames[0].Height));
+        await world.Vm.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task The_viewer_says_the_host_screen_is_locked_while_paused()
+    {
+        var world = new World();
+        await world.Vm.StartAsync();
+        Assert.False(world.Vm.IsHostPaused);
+        world.Connections[0].Pause(true);
+        Assert.True(world.Vm.IsHostPaused);
+        Assert.Equal("Host screen locked — waiting…", world.Vm.StatusText);
+        world.Connections[0].Pause(false);
+        Assert.False(world.Vm.IsHostPaused);
+        Assert.DoesNotContain("locked", world.Vm.StatusText);
+        Assert.Equal(ViewerState.Streaming, world.Vm.State);
         await world.Vm.DisposeAsync();
     }
 

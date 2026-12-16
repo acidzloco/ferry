@@ -11,6 +11,9 @@ public interface IScreenConnection : IAsyncDisposable
 
     event Action<VideoConfig>? ConfigChanged;
 
+    /// <summary>The host's screen is locked or can't be shown (true), or is back (false). Raised while reading frames.</summary>
+    event Action<bool>? PausedChanged;
+
     /// <summary>TLS (pinned), sign-in and the host's approval. Throws ScreenCredentialsRequiredException,
     /// ScreenRefusedException, FingerprintMismatchException, AuthenticationException or IOException.</summary>
     Task<VideoConfig> ConnectAsync(ScreenCredentials credentials, IProgress<string>? status, CancellationToken ct);

@@ -28,7 +28,18 @@ public class ScreenCodecTests
         new RequestKeyframe(),
         new Ack(1234),
         new Bye("busy"),
+        new Paused(true),
+        new Hello(ScreenProtocol.Version, "Laptop", [1, 2, 3]) { Features = [ScreenProtocol.FeaturePaused] },
     ];
+
+    [Fact]
+    public async Task A_hello_from_ferry_0_5_without_features_still_reads()
+    {
+        var json = """{"Version":1,"DeviceName":"Old","DevicePublicKey":"AQID"}"""u8.ToArray();
+        var h = Assert.IsType<Hello>(await ScreenCodec.ReadAsync(Raw((byte)MessageType.Hello, (uint)json.Length, json), CancellationToken.None));
+        Assert.Equal("Old", h.DeviceName);
+        Assert.Null(h.Features);
+    }
 
     [Theory, MemberData(nameof(Messages))]
     public async Task Every_control_message_round_trips(ScreenMessage m)

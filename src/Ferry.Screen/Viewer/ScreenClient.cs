@@ -49,6 +49,7 @@ public sealed class ScreenClient(string host, int port, string? pinnedFingerprin
 
     /// <summary>Raised (on the reading thread) when the host changes resolution / shared monitor.</summary>
     public event Action<VideoConfig>? ConfigChanged;
+    public event Action<bool>? PausedChanged;
 
     public async Task<VideoConfig> ConnectAsync(ScreenCredentials credentials, IProgress<string>? status, CancellationToken ct)
     {
@@ -82,7 +83,7 @@ public sealed class ScreenClient(string host, int port, string? pinnedFingerprin
             AcceptedFingerprint = seen;
         }
 
-        await SendAsync(new Hello(ScreenProtocol.Version, deviceName, identity.PublicKey), ct);
+        await SendAsync(new Hello(ScreenProtocol.Version, deviceName, identity.PublicKey) { Features = [ScreenProtocol.FeaturePaused] }, ct);
         var first = await ScreenCodec.ReadAsync(_ssl, ct);
         var challenge = first switch
         {
@@ -142,6 +143,9 @@ public sealed class ScreenClient(string host, int port, string? pinnedFingerprin
                 case VideoConfig cfg:
                     Config = cfg;
                     ConfigChanged?.Invoke(cfg);
+                    break;
+                case Paused p:
+                    PausedChanged?.Invoke(p.On);
                     break;
                 case Bye b:
                     throw new ScreenEndedException(b.Reason);

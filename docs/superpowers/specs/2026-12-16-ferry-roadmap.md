@@ -8,7 +8,14 @@ merged blueprint accepted by the owner. Each phase gets its own design + plan be
    (1080 Ti PC host + laptop viewer now; 4090 capture/encode checks when that machine is free).
 2. Style C UI (`docs/mockups/chosen-style-c.md`), own branch, also covering the Remote screen page and viewer window.
 3. PS5 Ferry agent v1 (status only), below.
-The rest of this page keeps its order after these.
+4. Remote screen: sound (owner asked 2026-12-16, after the first LAN view worked), below.
+The rest of this page keeps its order after these. Also wanted after S2: reverse connect (offered, not decided).
+
+## Remote screen: sound
+- Host: WASAPI loopback capture → AAC via Media Foundation (Windows' own, no new dependency); viewer: WASAPI
+  playback synced to the video timestamps.
+- Privacy: a separate host switch, **off by default**; the approval dialog says "with sound" when on; the
+  sharing notice shows it too. Own design + plan (about 4–5 tasks: capture, encode, protocol, playback, sync).
 
 ## PS5 Ferry agent (.elf) v1 — status only (after Style C)
 Owner's scope:

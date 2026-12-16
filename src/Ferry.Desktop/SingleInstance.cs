@@ -25,6 +25,18 @@ internal sealed class SingleInstance : IDisposable
     /// <summary>Raised on a thread-pool thread when another launch asks this copy to show itself.</summary>
     public event Action? Activated;
 
+    /// <summary>Errors from the listener or an activation handler (for logging). Never raised for a normal hang-up.</summary>
+    public Action<Exception>? OnError { get; set; }
+
+    private void Raise()
+    {
+        foreach (var handler in Activated?.GetInvocationList().Cast<Action>() ?? [])
+        {
+            try { handler(); }
+            catch (Exception e) { OnError?.Invoke(e); } // one bad handler must not stop the others or crash Ferry
+        }
+    }
+
     internal static (string Mutex, string Pipe) Names(string? suffix)
     {
         var sid = WindowsIdentity.GetCurrent().User?.Value ?? Environment.UserName;
@@ -36,7 +48,16 @@ internal sealed class SingleInstance : IDisposable
     public static SingleInstance? TryAcquire(string? suffix = null)
     {
         var (mutexName, pipe) = Names(suffix);
-        var mutex = new Mutex(false, mutexName, out var createdNew);
+        Mutex mutex;
+        bool createdNew;
+        try
+        {
+            mutex = new Mutex(false, mutexName, out createdNew);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return null; // made by a copy we may not open (e.g. Ferry run as administrator): it is running
+        }
         if (createdNew) return new SingleInstance(mutex, pipe);
         mutex.Dispose();
         return null;
@@ -70,15 +91,17 @@ internal sealed class SingleInstance : IDisposable
                 await server.WaitForConnectionAsync(_stop.Token);
                 using var reader = new StreamReader(server);
                 var line = await reader.ReadLineAsync(_stop.Token);
-                if (line == Message && Activated is { } handler) ThreadPool.QueueUserWorkItem(_ => handler()); // a slow handler must not block listening
+                if (line == Message) ThreadPool.QueueUserWorkItem(_ => Raise()); // a slow handler must not block listening
             }
             catch (OperationCanceledException)
             {
                 return;
             }
-            catch (IOException)
+            catch (Exception e) when (!_stop.IsCancellationRequested)
             {
-                await Task.Delay(100); // a client hung up early; listen again
+                // A client hung up early, or something odd happened: never let the listener die silently.
+                OnError?.Invoke(e);
+                await Task.Delay(100);
             }
         }
     }

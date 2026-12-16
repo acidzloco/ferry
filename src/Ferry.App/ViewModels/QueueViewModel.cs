@@ -30,7 +30,9 @@ public sealed partial class QueueViewModel : ObservableObject
     [ObservableProperty] public partial string Summary { get; set; } = "No transfers";
 
     /// <summary>Transfers are queued, running or waiting for the user's decision (closing would drop them).</summary>
-    public bool HasWork => _queue?.Snapshot().Any(i => i.State is TransferState.Queued or TransferState.Running or TransferState.NeedsDecision) ?? false;
+    public int ActiveCount => _queue?.Snapshot().Count(i => i.State is TransferState.Queued or TransferState.Running or TransferState.NeedsDecision) ?? 0;
+
+    public bool HasWork => ActiveCount > 0;
 
     /// <summary>Shows <paramref name="queue"/> (null = not connected).</summary>
     public void Attach(TransferQueue? queue)

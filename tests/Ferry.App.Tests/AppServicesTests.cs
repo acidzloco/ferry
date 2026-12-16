@@ -161,4 +161,37 @@ public class AppServicesTests
         public bool IsRegistered => false;
         public void Apply(bool enabled) => applied.Add(enabled);
     }
+
+    [AvaloniaFact]
+    public async Task Tray_launch_without_users_opens_server_page_with_the_reason()
+    {
+        using var dir = new TempDir();
+        var services = Create(dir);
+        Assert.True(await services.StartAsync(trayLaunch: true));
+        Assert.Same(services.Main.Pages[1], services.Main.SelectedPage);
+        Assert.Contains("Add a user", services.Main.Server!.Error);
+        await services.ShutdownAsync();
+    }
+
+    [AvaloniaFact]
+    public void Startup_runs_once_even_when_the_window_is_shown_again()
+    {
+        var w = new Avalonia.Controls.Window();
+        var runs = 0;
+        WindowHooks.OnFirstOpen(w, () => { runs++; return Task.CompletedTask; });
+        w.Show();
+        w.Hide();
+        w.Show();
+        w.Hide();
+        w.Show();
+        Assert.Equal(1, runs);
+        w.Close();
+    }
+
+    [Fact]
+    public void Activation_before_the_app_is_ready_is_remembered_not_dispatched()
+    {
+        Assert.False(App.RequestShow()); // tests never run App.Run, so no window is registered
+        Assert.True(App.ShowPending);
+    }
 }

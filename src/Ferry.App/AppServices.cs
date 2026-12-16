@@ -84,6 +84,11 @@ public sealed class AppServices
         if (trayLaunch && server.Users.Count > 0) await server.StartCommand.ExecuteAsync(null);
         else await server.AutoStartAsync();
         Log.Info(trayLaunch ? $"Ferry started in the tray (server {(server.IsRunning ? "on" : "off")})" : "Ferry started");
+        if (trayLaunch && !server.IsRunning)
+        {
+            Main.SelectedPage = Main.Pages[1];
+            server.Error ??= "Add a user so the server can start (Ferry was started with Windows).";
+        }
         return !(trayLaunch && server.IsRunning);
     }
 

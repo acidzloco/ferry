@@ -2,10 +2,10 @@ namespace Ferry.App.Services;
 
 public enum CloseKind { UserClose, AppExit, SessionEnd }
 
-public enum CloseAction { Hide, Exit }
+public enum CloseAction { Hide, Exit, Stay }
 
 /// <summary>Tray-mode decisions: whether X hides or exits, the one-time notice, the tray tooltip and launch flag.</summary>
-public sealed class LifecycleController(Func<AppSettings> settings, Action<AppSettings> save, Func<bool> keepAlive)
+public sealed class LifecycleController(Func<AppSettings> settings, Action<AppSettings> save, Func<bool> keepAlive, Func<bool>? dialogOpen = null)
 {
     public const string TrayFlag = "--tray";
 
@@ -18,6 +18,8 @@ public sealed class LifecycleController(Func<AppSettings> settings, Action<AppSe
     public CloseAction OnClose(CloseKind kind, out string? notice)
     {
         notice = null;
+        // A question is on screen (e.g. a file conflict): hiding would bury it and stall the transfers.
+        if (kind == CloseKind.UserClose && dialogOpen?.Invoke() == true) return CloseAction.Stay;
         var s = settings();
         if (kind != CloseKind.UserClose || !s.CloseToTray || !keepAlive()) return CloseAction.Exit;
         if (!s.TrayNoticeShown)
@@ -34,4 +36,9 @@ public sealed class LifecycleController(Func<AppSettings> settings, Action<AppSe
 
     public static string TrayTooltip(bool serverRunning, int port) =>
         serverRunning ? $"Ferry — server on (port {port})" : "Ferry — server off";
+
+    /// <summary>Text for "exit anyway?" when transfers would be dropped; null when nothing is active.</summary>
+    public static string? ExitWarning(int activeTransfers) => activeTransfers <= 0 ? null :
+        $"{activeTransfers} {(activeTransfers == 1 ? "transfer is" : "transfers are")} still queued, running or waiting for you. " +
+        "Exit anyway? Unfinished files are kept and can be resumed next time.";
 }

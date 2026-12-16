@@ -14,6 +14,9 @@ public sealed class DialogService(Func<TopLevel?> topLevel) : IDialogService
 {
     private readonly SemaphoreSlim _one = new(1, 1);
 
+    /// <summary>A dialog is on screen or waiting to be shown.</summary>
+    public bool IsOpen => _one.CurrentCount == 0;
+
     private async Task<FAContentDialogResult> ShowAsync(FAContentDialog dialog)
     {
         if (topLevel() is not { } top) return FAContentDialogResult.None;

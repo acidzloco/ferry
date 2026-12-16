@@ -64,4 +64,53 @@ public class FileLogTests
         Assert.Contains("bad thing", text);
         Assert.Contains(nameof(Error_includes_exception_type_and_stack), text);
     }
+
+    [Theory]
+    [InlineData("connect ftp://ali:hunter2@192.168.1.5:2121/games failed", "hunter2")]
+    [InlineData("sftp://root:p%40ss@host/", "p%40ss")]
+    [InlineData("FTPS://u:x@h", "x@h")]
+    public void Redacts_credentials_in_urls(string line, string secret)
+    {
+        var red = FileLog.Redact(line);
+        Assert.DoesNotContain(secret, red);
+        Assert.Contains("://", red);
+        Assert.Contains("***@", red);
+    }
+
+    [Theory]
+    [InlineData("password=\"s3cret\" rejected", "s3cret")]
+    [InlineData("password: 's3cret'", "s3cret")]
+    [InlineData("access_token=abc123", "abc123")]
+    [InlineData("client_secret=abc123", "abc123")]
+    [InlineData("{\"pass\":\"x9y8\"}", "x9y8")]
+    [InlineData("passphrase=longphrase", "longphrase")]
+    [InlineData("Authorization: Basic dXNlcjpwYXNz", "dXNlcjpwYXNz")]
+    public void Redacts_more_secret_shapes(string line, string secret)
+    {
+        var red = FileLog.Redact(line);
+        Assert.DoesNotContain(secret, red);
+    }
+
+    [Fact]
+    public void Plain_words_are_not_redacted()
+    {
+        Assert.Equal("bypass mode on; passive ports 40000", FileLog.Redact("bypass mode on; passive ports 40000"));
+    }
+
+    [Fact]
+    public void Rotation_blocked_by_an_open_log_keeps_history_and_keeps_writing()
+    {
+        using var dir = new TempDir();
+        var log = new FileLog(dir.Path, maxBytes: 200, keep: 5);
+        for (var i = 0; i < 30; i++) log.Info($"before {i} with some padding text here");
+        var before = Directory.GetFiles(dir.Path).Length;
+        Assert.Equal(5, before);
+        using (new FileStream(dir.Combine("ferry.log"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite)) // e.g. a log viewer
+        {
+            for (var i = 0; i < 10; i++) log.Info($"while open {i} padding padding padding");
+            Assert.Equal(5, Directory.GetFiles(dir.Path).Length);
+        }
+        Assert.Contains("while open 9", File.ReadAllText(dir.Combine("ferry.log")));
+        Assert.Contains("before", File.ReadAllText(dir.Combine("ferry.4.log")));
+    }
 }

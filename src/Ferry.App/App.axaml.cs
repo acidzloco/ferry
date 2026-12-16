@@ -14,7 +14,12 @@ namespace Ferry.App;
 
 public partial class App : Application
 {
-    private static Action? _showWindow;
+    private static volatile Action? _showWindow;
+    private static volatile bool _showPending;
+    private static volatile ILog? _log;
+
+    /// <summary>Errors from platform helpers (e.g. the single-instance listener) go to Ferry's log once it exists.</summary>
+    public static void ReportError(string what, Exception error) => _log?.Error(what, error);
 
     /// <summary>Set by the platform head: the secret store for this platform (Windows: DPAPI).</summary>
     public static Func<AppPaths, ISecretStore>? CreateSecretStore { get; set; }
@@ -26,7 +31,22 @@ public partial class App : Application
     public static string[] LaunchArgs { get; set; } = [];
 
     /// <summary>Another launch asked this copy to show itself. Safe from any thread.</summary>
-    public static void RequestShow() => Dispatcher.UIThread.Post(() => _showWindow?.Invoke());
+    /// <remarks>
+    /// Before the app is set up this only remembers the request: touching the dispatcher from a pool thread that
+    /// early would make that thread the UI thread and crash start-up.
+    /// </remarks>
+    public static bool RequestShow()
+    {
+        if (_showWindow is not { } show)
+        {
+            _showPending = true;
+            return false;
+        }
+        Dispatcher.UIThread.Post(show);
+        return true;
+    }
+
+    internal static bool ShowPending => _showPending;
 
     public override void Initialize() => AvaloniaXamlLoader.Load(this);
 
@@ -66,16 +86,34 @@ public partial class App : Application
         var services = AppServices.Create(paths, CreateSecretStore!(paths), new AvaloniaUiDispatcher(), new AvaloniaTicker(),
             dialogs, ApplyTheme, startup: CreateStartup?.Invoke());
         var log = services.Log;
+        _log = log;
         InstallSafetyNet(log, dialogs);
         window.DataContext = services.Main;
         var server = services.Main.Server!;
+        var queue = services.Main.Browse!.Queue;
         var lifecycle = new LifecycleController(() => services.Settings, _ => services.SaveSettings(),
-            () => server.IsRunning || services.Main.Browse!.Queue.HasWork);
+            () => server.IsRunning || queue.HasWork, () => dialogs.IsOpen);
 
         var exiting = false;
         TrayIcon tray = null!;
-        tray = CreateTray(icon, server, ShowWindow, () => _ = ExitAsync());
-        _showWindow = ShowWindow;
+        tray = CreateTray(icon, server, ShowWindow, () => _ = ConfirmThenExitAsync());
+
+        // Exiting drops queued/running transfers: ask first (the window comes back to show the question).
+        async Task ConfirmThenExitAsync()
+        {
+            if (exiting) return;
+            var active = queue.ActiveCount;
+            if (LifecycleController.ExitWarning(active) is { } warning)
+            {
+                if (!await dialogs.ConfirmAsync("Exit Ferry?", warning))
+                {
+                    log.Info($"Exit cancelled: {active} transfer(s) active");
+                    return;
+                }
+                log.Info($"Exit confirmed with {active} transfer(s) active");
+            }
+            await ExitAsync();
+        }
 
         async Task ExitAsync()
         {
@@ -112,15 +150,19 @@ public partial class App : Application
                 return;
             }
             e.Cancel = true;
-            if (lifecycle.OnClose(kind, out var notice) == CloseAction.Hide)
+            switch (lifecycle.OnClose(kind, out var notice))
             {
-                if (notice != null) await dialogs.ShowErrorAsync("Ferry keeps running", notice);
-                window.Hide();
-                log.Info("Window hidden to the tray");
-            }
-            else
-            {
-                await ExitAsync();
+                case CloseAction.Stay:
+                    return; // answer the question on screen first
+                case CloseAction.Hide:
+                    if (notice != null) await dialogs.ShowErrorAsync("Ferry keeps running", notice);
+                    window.Hide();
+                    log.Info("Window hidden to the tray");
+                    break;
+                default:
+                    if (kind == CloseKind.UserClose) await ConfirmThenExitAsync();
+                    else await ExitAsync();
+                    break;
             }
         };
 
@@ -133,9 +175,11 @@ public partial class App : Application
         }
         else
         {
-            window.Opened += async (_, _) => await services.StartAsync();
+            WindowHooks.OnFirstOpen(window, () => services.StartAsync()); // Opened fires again after every restore from the tray
             desktop.MainWindow = window;
         }
+        _showWindow = ShowWindow;
+        if (_showPending) Dispatcher.UIThread.Post(ShowWindow); // someone opened Ferry again while it was starting
     }
 
     private TrayIcon CreateTray(WindowIcon icon, ViewModels.ServerViewModel server, Action show, Action exit)

@@ -203,4 +203,21 @@ public class QueueViewModelTests
         q.Cancel(item.Id);
         Assert.False(vm.HasWork);
     }
+
+    [Fact]
+    public async Task Active_count_counts_queued_running_and_waiting()
+    {
+        await using var server = await LocalServer.StartAsync();
+        using var dir = new TempDir();
+        var ticker = new ManualTicker();
+        var vm = new QueueViewModel(ticker, new FakeDialogs { ConflictAnswer = null });
+        Assert.Equal(0, vm.ActiveCount);
+        await using var q = NewQueue(server);
+        vm.Attach(q);
+        File.WriteAllBytes(dir.Combine("a"), [1]);
+        File.WriteAllBytes(Path.Combine(server.Root.Path, "a"), [9]);
+        var item = q.EnqueueUpload(dir.Combine("a"), "/a");
+        await FireUntilAsync(ticker, () => item.State == TransferState.NeedsDecision);
+        Assert.Equal(1, vm.ActiveCount);
+    }
 }

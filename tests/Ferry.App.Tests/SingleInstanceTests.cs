@@ -56,4 +56,52 @@ public class SingleInstanceTests
         Assert.Contains(sid, pipe);
         Assert.Contains($"-{System.Diagnostics.Process.GetCurrentProcess().SessionId}-", pipe);
     }
+
+    [Fact]
+    public async Task Listener_survives_a_throwing_handler()
+    {
+        var sfx = Suffix();
+        using var first = SingleInstance.TryAcquire(sfx)!;
+        first.Activated += () => throw new InvalidOperationException("handler bug");
+        var got = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        first.Activated += () => got.TrySetResult();
+        Assert.True(SingleInstance.SignalExisting(sfx));
+        Assert.True(SingleInstance.SignalExisting(sfx));
+        await got.Task.WaitAsync(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public void Mutex_we_may_not_open_counts_as_already_running()
+    {
+        var sfx = Suffix();
+        using var locked = LockedMutex.Create(SingleInstance.Names(sfx).Mutex); // like an elevated Ferry's mutex
+        Assert.Null(SingleInstance.TryAcquire(sfx));
+    }
+
+    private sealed class LockedMutex : IDisposable
+    {
+        [System.Runtime.InteropServices.DllImport("advapi32.dll", SetLastError = true, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+        private static extern bool ConvertStringSecurityDescriptorToSecurityDescriptorW(string sddl, int revision, out IntPtr sd, IntPtr size);
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+        private static extern IntPtr CreateMutexW(ref SecurityAttributes sa, bool owner, string name);
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr h);
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")] private static extern IntPtr LocalFree(IntPtr p);
+
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        private struct SecurityAttributes { public int Length; public IntPtr Descriptor; public bool Inherit; }
+
+        private IntPtr _handle;
+
+        public static LockedMutex Create(string name)
+        {
+            Assert.True(ConvertStringSecurityDescriptorToSecurityDescriptorW("D:", 1, out var sd, IntPtr.Zero)); // empty DACL: nobody may open it
+            var sa = new SecurityAttributes { Length = System.Runtime.InteropServices.Marshal.SizeOf<SecurityAttributes>(), Descriptor = sd };
+            var h = CreateMutexW(ref sa, false, name);
+            LocalFree(sd);
+            Assert.NotEqual(IntPtr.Zero, h);
+            return new LockedMutex { _handle = h };
+        }
+
+        public void Dispose() => CloseHandle(_handle);
+    }
 }

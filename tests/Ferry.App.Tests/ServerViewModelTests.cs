@@ -269,4 +269,18 @@ public class ServerViewModelTests
         public bool IsRegistered => false;
         public void Apply(bool enabled) => throw new UnauthorizedAccessException("blocked by policy");
     }
+
+    [Fact]
+    public void Failed_untick_keeps_box_and_setting_in_step()
+    {
+        var settings = new AppSettings { StartWithWindows = true };
+        using var dir = new TempDir();
+        var paths = new AppPaths(dir.Path);
+        var vm = new ServerViewModel(paths, () => settings, _ => { }, new UserStore(paths.Users), new RecordingDispatcher(), new FakeDialogs(), new ThrowingStartup());
+        Assert.True(vm.StartWithWindows);
+        vm.StartWithWindows = false;
+        Assert.True(vm.StartWithWindows);
+        Assert.True(settings.StartWithWindows);
+        Assert.Contains("Start with Windows", vm.Error);
+    }
 }

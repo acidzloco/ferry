@@ -81,4 +81,24 @@ public class LifecycleControllerTests
         Assert.False(s.TrayNoticeShown);
         Assert.False(s.StartWithWindows);
     }
+
+    [Fact]
+    public void Exit_warning_only_when_transfers_are_active()
+    {
+        Assert.Null(LifecycleController.ExitWarning(0));
+        var one = LifecycleController.ExitWarning(1);
+        Assert.Contains("1 transfer", one);
+        Assert.Contains("3 transfers", LifecycleController.ExitWarning(3));
+    }
+
+    [Fact]
+    public void Close_stays_while_a_dialog_is_open()
+    {
+        var s = new AppSettings();
+        var c = new LifecycleController(() => s, _ => { }, () => true, dialogOpen: () => true);
+        Assert.Equal(CloseAction.Stay, c.OnClose(CloseKind.UserClose, out var notice));
+        Assert.Null(notice);
+        Assert.False(s.TrayNoticeShown);
+        Assert.Equal(CloseAction.Exit, c.OnClose(CloseKind.SessionEnd, out _));
+    }
 }

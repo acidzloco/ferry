@@ -16,7 +16,8 @@ internal static class Program
             if (!trayLaunch) SingleInstance.SignalExisting();
             return;
         }
-        instance.Activated += Ferry.App.App.RequestShow;
+        instance.Activated += () => Ferry.App.App.RequestShow();
+        instance.OnError = e => Ferry.App.App.ReportError("single-instance listener", e);
         Ferry.App.App.LaunchArgs = args;
         Ferry.App.App.CreateSecretStore = paths => new DpapiSecretStore(paths.Secrets);
         Ferry.App.App.CreateStartup = () => new RunKeyStartup(Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "Ferry.exe"));

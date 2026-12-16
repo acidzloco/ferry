@@ -49,33 +49,53 @@ public sealed partial class FileLog(string folder, long maxBytes = 1_048_576, in
         }
     }
 
+    /// <summary>
+    /// Moves ferry.log aside first; only if that worked are older files shifted. A log held open by a viewer
+    /// therefore keeps all history and just grows past the limit until it can be rotated.
+    /// </summary>
     private void Rotate()
     {
         string Name(int i) => Path.Combine(folder, i == 0 ? "ferry.log" : $"ferry.{i}.log");
+        var aside = Path.Combine(folder, "ferry.rotating");
+        try
+        {
+            File.Move(Name(0), aside, overwrite: true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return; // keep appending to the current file
+        }
         File.Delete(Name(keep - 1));
-        for (var i = keep - 2; i >= 0; i--)
+        for (var i = keep - 2; i >= 1; i--)
             if (File.Exists(Name(i))) File.Move(Name(i), Name(i + 1), overwrite: true);
+        File.Move(aside, Name(1), overwrite: true);
     }
 
-    /// <summary>Masks secrets that may appear in server replies or exception text.</summary>
+    /// <summary>Masks secrets that may appear in server replies, URLs or exception text.</summary>
     public static string Redact(string line)
     {
+        line = UrlCredentials().Replace(line, "$1***@");
         line = PassCommand().Replace(line, "$1***");
-        line = KeyValue().Replace(line, "$1***");
         line = JsonSecret().Replace(line, "$1***$3");
-        line = BearerToken().Replace(line, "$1***");
+        line = KeyValue().Replace(line, "$1***");
+        line = AuthHeader().Replace(line, "$1***");
         return line;
     }
+
+    private const string Keys = @"(?:[a-z]+_)?(?:password|passwd|pwd|pass|passphrase|token|secret|apikey|api_key)";
+
+    [GeneratedRegex(@"(\b[a-z][a-z0-9+.-]*://[^/\s:@]+:)[^\s]*@", RegexOptions.IgnoreCase)]
+    private static partial Regex UrlCredentials();
 
     [GeneratedRegex(@"(\bPASS\s+)\S+", RegexOptions.IgnoreCase)]
     private static partial Regex PassCommand();
 
-    [GeneratedRegex(@"(\b(?:password|passwd|pwd|token|secret|apikey|api_key)\s*[=:]\s*)[^\s&;,""']+", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"((?<![A-Za-z0-9])" + Keys + @"\s*[=:]\s*[""']?)[^\s""'&;,]+", RegexOptions.IgnoreCase)]
     private static partial Regex KeyValue();
 
-    [GeneratedRegex(@"(""(?:password|token|secret)""\s*:\s*"")([^""]*)("")", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"(""" + Keys + @"""\s*:\s*"")([^""]*)("")", RegexOptions.IgnoreCase)]
     private static partial Regex JsonSecret();
 
-    [GeneratedRegex(@"(\bBearer\s+)\S+", RegexOptions.IgnoreCase)]
-    private static partial Regex BearerToken();
+    [GeneratedRegex(@"(\b(?:Bearer|Basic)\s+)\S+", RegexOptions.IgnoreCase)]
+    private static partial Regex AuthHeader();
 }

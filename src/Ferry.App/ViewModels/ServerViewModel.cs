@@ -91,9 +91,11 @@ public sealed partial class ServerViewModel : ObservableObject, IAsyncDisposable
         _save(all);
     }
 
+    private bool _revertingStartup;
+
     partial void OnStartWithWindowsChanged(bool value)
     {
-        if (_loading) return;
+        if (_loading || _revertingStartup) return;
         try
         {
             _startup.Apply(value);
@@ -101,7 +103,9 @@ public sealed partial class ServerViewModel : ObservableObject, IAsyncDisposable
         catch (Exception e) when (e is UnauthorizedAccessException or System.Security.SecurityException or IOException)
         {
             Error = $"Could not change Start with Windows: {e.Message}";
-            if (value) StartWithWindows = false; // the change handler runs again with false and removes nothing harmful
+            _revertingStartup = true;
+            StartWithWindows = !value; // box and saved setting stay as they were
+            _revertingStartup = false;
             return;
         }
         var all = _settings();

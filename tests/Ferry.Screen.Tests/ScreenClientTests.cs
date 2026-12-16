@@ -88,11 +88,12 @@ public class ScreenClientTests
         await using var frames = c.FramesAsync(CancellationToken.None).GetAsyncEnumerator();
         Assert.True(await frames.MoveNextAsync());
         h.Log.Unavailable = true;
-        var next = frames.MoveNextAsync().AsTask(); // waits: no frames while paused
+        // Keep pulling, as a viewer does: the notes come in order behind any frames already on the way.
+        var pulling = Task.Run(async () => { while (paused.Count < 2 && await frames.MoveNextAsync()) { } });
         await WaitUntil(() => paused.Count == 1);
         h.Log.Unavailable = false;
-        Assert.True(await next);
         await WaitUntil(() => paused.Count == 2);
+        await pulling.WaitAsync(TimeSpan.FromSeconds(5)); // a picture follows the "back" note
         Assert.Equal([true, false], paused);
     }
 

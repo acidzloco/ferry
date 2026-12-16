@@ -28,11 +28,14 @@ public class PagesTests
             var paths = new AppPaths(Dir.Path);
             var sites = new SiteStore(paths.Sites, new InMemorySecretStore());
             var dialogs = new FakeDialogs();
+            var users = new UserStore(paths.Users);
             Main = new MainViewModel(
                 new BrowseViewModel(sites, dialogs, new ManualTicker(), () => Settings),
-                new ServerViewModel(paths, () => Settings, _ => { }, new UserStore(paths.Users), new RecordingDispatcher(), dialogs),
+                new ServerViewModel(paths, () => Settings, _ => { }, users, new RecordingDispatcher(), dialogs),
                 new SitesViewModel(sites, dialogs),
-                new SettingsViewModel(() => Settings, _ => { }, t => AppliedTheme = t));
+                new SettingsViewModel(() => Settings, _ => { }, t => AppliedTheme = t),
+                new RemoteScreenViewModel(paths, () => Settings, _ => { }, users, new RecordingDispatcher(), dialogs, NullLog.Instance,
+                    () => new FakeScreenSource(), () => ["Monitor 1 — 1920×1080"]));
         }
 
         public void Dispose() => Dir.Dispose();
@@ -77,10 +80,20 @@ public class PagesTests
         Assert.False(startWithWindows.IsChecked);
 
         world.Main.SelectedPage = world.Main.Pages[2];
+        Assert.Equal("screen", world.Main.SelectedPage.Key);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("Off", Find<ComboBox>(w, "ScreenModeBox").SelectedItem is ModeOption m ? m.Title : null);
+        Find<TextBox>(w, "ScreenPortBox");
+        Assert.Equal("All monitors", Find<ComboBox>(w, "ScreenMonitorBox").SelectedItem);
+        Find<Button>(w, "NewCodeButton");
+        Find<ItemsControl>(w, "ScreenDevicesList");
+        Find<Button>(w, "StopSharingButton");
+
+        world.Main.SelectedPage = world.Main.Pages[3];
         Dispatcher.UIThread.RunJobs();
         Find<ListBox>(w, "SitesList");
 
-        world.Main.SelectedPage = world.Main.Pages[3];
+        world.Main.SelectedPage = world.Main.Pages[4];
         Dispatcher.UIThread.RunJobs();
         Find<ComboBox>(w, "ThemeBox").SelectedItem = "Light";
         Assert.Equal("Light", world.AppliedTheme);

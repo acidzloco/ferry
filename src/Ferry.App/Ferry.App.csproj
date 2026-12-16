@@ -7,6 +7,8 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Ferry.Core\Ferry.Core.csproj" />
+    <!-- Portable remote-screen protocol/host; platform capture comes from the head (App.CreateScreenSource). -->
+    <ProjectReference Include="..\Ferry.Screen\Ferry.Screen.csproj" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Ferry.App.Tests" />

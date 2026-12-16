@@ -27,5 +27,12 @@ public sealed class FakeDialogs : IDialogService
     public Func<Ferry.App.ViewModels.SiteEditorViewModel, bool> SiteEditor { get; set; } = _ => false;
     public Ferry.App.ViewModels.SiteEditorViewModel? LastEditor { get; private set; }
     public Task<bool> EditSiteAsync(Ferry.App.ViewModels.SiteEditorViewModel editor) { LastEditor = editor; return Task.FromResult(SiteEditor(editor)); }
+    public Ferry.Screen.Host.Approval ApprovalAnswer { get; set; } = Ferry.Screen.Host.Approval.AllowOnce;
+    public List<(string Device, string Ip)> Approvals { get; } = [];
+    public Task<Ferry.Screen.Host.Approval> ApproveScreenAsync(string device, string ip, CancellationToken ct)
+    {
+        lock (this) Approvals.Add((device, ip));
+        return Task.FromResult(ApprovalAnswer);
+    }
     public Task ShowErrorAsync(string title, string message) { lock (this) Errors.Add(message); return Task.CompletedTask; }
 }

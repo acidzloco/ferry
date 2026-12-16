@@ -1,0 +1,356 @@
+using System.Collections.ObjectModel;
+using System.Net;
+using System.Net.Sockets;
+using System.Security.Cryptography.X509Certificates;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Ferry.App.Services;
+using Ferry.Core.Server;
+using Ferry.Screen.Auth;
+using Ferry.Screen.Host;
+
+namespace Ferry.App.ViewModels;
+
+public sealed record ModeOption(ScreenMode Mode, string Title, string Description);
+
+/// <summary>
+/// The Remote screen page (host side): who may ask to view this PC's screen, the share code, allowed devices and
+/// the live session. Nothing listens while the mode is Off; nothing is captured until the host allows a viewer.
+/// </summary>
+public sealed partial class RemoteScreenViewModel : ObservableObject, IAsyncDisposable
+{
+    private const int MaxActivity = 200;
+
+    private readonly AppPaths _paths;
+    private readonly Func<AppSettings> _settings;
+    private readonly Action<AppSettings> _save;
+    private readonly UserStore _users;
+    private readonly IUiDispatcher _ui;
+    private readonly IDialogService _dialogs;
+    private readonly ILog _log;
+    private readonly Func<IScreenSource>? _sourceFactory;
+    private readonly NetworkTrust? _trust;
+    private readonly TimeProvider _time;
+    private readonly ITicker? _ticker;
+    private readonly ShareCodes _codes;
+    private readonly AllowedDevices _allowed;
+    private readonly SemaphoreSlim _apply = new(1, 1);
+    private readonly bool _loading;
+    private ScreenServer? _server;
+    private ScreenServerOptions? _options;
+    private X509Certificate2? _certificate;
+
+    public RemoteScreenViewModel(AppPaths paths, Func<AppSettings> settings, Action<AppSettings> save, UserStore users,
+        IUiDispatcher ui, IDialogService dialogs, ILog log, Func<IScreenSource>? sourceFactory,
+        Func<IReadOnlyList<string>>? monitors = null, NetworkTrust? trust = null, ITicker? ticker = null, TimeProvider? time = null)
+    {
+        _paths = paths;
+        _settings = settings;
+        _save = save;
+        _users = users;
+        _ui = ui;
+        _dialogs = dialogs;
+        _log = log;
+        _sourceFactory = sourceFactory;
+        _trust = trust;
+        _time = time ?? TimeProvider.System;
+        _codes = new ShareCodes(_time);
+        _allowed = new AllowedDevices(paths.ScreenDevices);
+        _allowed.Changed += () => _ui.Post(ReloadDevices);
+
+        IReadOnlyList<string> found = [];
+        try { found = monitors?.Invoke() ?? []; }
+        catch (Exception e) { log.Error("remote screen: could not list monitors", e); }
+        MonitorChoices = ["All monitors", .. found];
+
+        _loading = true;
+        var s = settings().Screen;
+        Mode = sourceFactory == null ? ScreenMode.Off : s.Mode;
+        Port = s.Port;
+        SelectedMonitor = s.MonitorIndex is { } i && i >= 0 && i + 1 < MonitorChoices.Count ? i + 1 : 0;
+        _loading = false;
+        ReloadDevices();
+        RefreshStatus();
+
+        _ticker = ticker;
+        if (ticker != null) ticker.Tick += OnTick;
+    }
+
+    /// <summary>Test aid: adjust the options before the listener starts (e.g. loopback, port 0).</summary>
+    internal Action<ScreenServerOptions>? ConfigureOptions { get; set; }
+
+    public IReadOnlyList<ModeOption> Modes { get; } =
+    [
+        new(ScreenMode.Off, "Off", "Nobody can ask to view this PC's screen."),
+        new(ScreenMode.AskEveryTime, "Ask every time", "Each viewer signs in (Ferry user or share code) and you allow or deny it here."),
+        new(ScreenMode.OnlyAllowedDevices, "Only my allowed devices", "Devices you chose to always allow connect without asking; anyone else must still be allowed here."),
+    ];
+
+    /// <summary>Whether this platform can capture its screen (Windows today).</summary>
+    public bool IsSupported => _sourceFactory != null;
+
+    public IReadOnlyList<string> MonitorChoices { get; }
+
+    [ObservableProperty] public partial ScreenMode Mode { get; set; }
+    [ObservableProperty] public partial int Port { get; set; }
+    [ObservableProperty] public partial int SelectedMonitor { get; set; }
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(NewCodeCommand))]
+    public partial bool IsListening { get; private set; }
+    [ObservableProperty] public partial int ActualPort { get; private set; }
+    [ObservableProperty] public partial string StatusText { get; private set; } = "";
+    [ObservableProperty] public partial string? Error { get; set; }
+
+    /// <summary>The current share code (memory only: never saved or logged).</summary>
+    [ObservableProperty] public partial string? ShareCode { get; private set; }
+    [ObservableProperty] public partial string CodeTimeLeft { get; private set; } = "";
+
+    [ObservableProperty] public partial bool IsSharing { get; internal set; }
+    [ObservableProperty] public partial string SessionDevice { get; private set; } = "";
+    [ObservableProperty] public partial string SessionAddress { get; private set; } = "";
+    [ObservableProperty] public partial string SessionSince { get; private set; } = "";
+    [ObservableProperty] public partial string SessionStats { get; private set; } = "";
+
+    public ObservableCollection<AllowedDevice> Devices { get; } = [];
+    public ObservableCollection<string> Activity { get; } = [];
+
+    /// <summary>The FTP server's port, shown next to this one so they are not mixed up.</summary>
+    public int FtpPort => _settings().Server.Port;
+
+    public ModeOption SelectedModeOption
+    {
+        get => Modes.First(m => m.Mode == Mode);
+        set { if (value != null) Mode = value.Mode; }
+    }
+
+    partial void OnModeChanged(ScreenMode value)
+    {
+        OnPropertyChanged(nameof(SelectedModeOption));
+        if (_loading) return;
+        if (value != ScreenMode.Off && !IsSupported)
+        {
+            Mode = ScreenMode.Off; // re-enters this method (and clears Error) first
+            Error = "Screen sharing isn't available on this device yet.";
+            return;
+        }
+        Error = null;
+        if (value == ScreenMode.Off) CancelCode(); // a code is useless (and shouldn't linger) while nobody can connect
+        Save(s => s.Mode = value);
+        _ = ApplyAsync();
+    }
+
+    partial void OnPortChanged(int value)
+    {
+        if (_loading) return;
+        if (value is < 1 or > 65535)
+        {
+            Error = "Port must be between 1 and 65535";
+            return;
+        }
+        Error = null;
+        Save(s => s.Port = value);
+        _ = ApplyAsync(portChanged: true);
+    }
+
+    partial void OnSelectedMonitorChanged(int value)
+    {
+        if (_loading) return;
+        Save(s => s.MonitorIndex = value <= 0 ? null : value - 1);
+        _server?.SetScope(Scope());
+    }
+
+    private ScreenScope Scope() => SelectedMonitor <= 0 ? ScreenScope.AllMonitors : new ScreenScope(SelectedMonitor - 1);
+
+    private void Save(Action<ScreenSettings> change)
+    {
+        var all = _settings();
+        change(all.Screen);
+        _save(all);
+    }
+
+    /// <summary>At app start: listen again if the saved mode says so.</summary>
+    public Task StartAsync() => Mode != ScreenMode.Off ? ApplyAsync() : Task.CompletedTask;
+
+    /// <summary>Brings the listener in line with Mode and Port (one change at a time).</summary>
+    private async Task ApplyAsync(bool portChanged = false)
+    {
+        await _apply.WaitAsync();
+        try
+        {
+            if (portChanged && _server is { IsListening: true } running)
+            {
+                await running.StopAsync();
+                _options!.Port = Port;
+                ConfigureOptions?.Invoke(_options);
+            }
+            else if (portChanged && _options != null)
+            {
+                _options.Port = Port;
+                ConfigureOptions?.Invoke(_options);
+            }
+
+            if (Mode == ScreenMode.Off)
+            {
+                if (_server != null) await _server.ApplyModeAsync(ScreenMode.Off);
+                return;
+            }
+            if (EnsureServer() is not { } server) return;
+            await server.ApplyModeAsync(Mode);
+        }
+        catch (SocketException e)
+        {
+            Error = e.SocketErrorCode == SocketError.AddressAlreadyInUse
+                ? $"Port {Port} is in use by another program. Pick another port."
+                : $"Remote screen could not start: {e.Message}";
+            _log.Error("remote screen: could not listen", e);
+        }
+        finally
+        {
+            _apply.Release();
+            _ui.Post(RefreshStatus);
+        }
+    }
+
+    private ScreenServer? EnsureServer()
+    {
+        if (_server != null) return _server;
+        try
+        {
+            _certificate ??= CertificateProvider.LoadOrCreate(_paths.Certificate);
+        }
+        catch (Exception e) when (e is System.Security.Cryptography.CryptographicException or IOException or UnauthorizedAccessException)
+        {
+            Error = $"Could not load the certificate ({_paths.Certificate}): {e.Message}. Delete that file to make a new one.";
+            return null;
+        }
+        var s = _settings().Screen;
+        _options = new ScreenServerOptions { Port = Port, Mode = Mode, Scope = Scope() };
+        if (_trust != null) _options.Trust = _trust;
+        ConfigureOptions?.Invoke(_options);
+        var server = new ScreenServer(_options, _users, _certificate, _allowed, _codes, _sourceFactory!, new DialogApprover(_ui, _dialogs));
+        server.ActiveChanged += () => _ui.Post(RefreshSession);
+        server.Activity += message =>
+        {
+            _log.Info(message);
+            _ui.Post(() => AddActivity(message));
+        };
+        _server = server;
+        return server;
+    }
+
+    private void RefreshStatus()
+    {
+        IsListening = _server?.IsListening == true;
+        ActualPort = _server?.Port ?? 0;
+        StatusText = !IsSupported ? "Not available on this device yet."
+            : IsListening ? $"On — port {ActualPort}. Only this PC, your home network and Tailscale can ask."
+            : "Off";
+        RefreshSession();
+    }
+
+    private void RefreshSession()
+    {
+        var active = _server?.Active;
+        IsSharing = active != null;
+        SessionDevice = active?.Device ?? "";
+        SessionAddress = active?.Ip.ToString() ?? "";
+        SessionSince = active?.SinceUtc.ToLocalTime().ToString("HH:mm:ss") ?? "";
+        SessionStats = _server?.Stats is { } st ? $"{st.Bitrate / 1e6:F1} Mbit/s · {st.Sent} frames · {st.Dropped} skipped" : "";
+    }
+
+    private void OnTick()
+    {
+        RefreshCode();
+        if (IsSharing || _server?.Active != null) RefreshSession();
+    }
+
+    [RelayCommand(CanExecute = nameof(IsListening))]
+    private void NewCode()
+    {
+        if (!IsListening) return;
+        ShareCode = _codes.Issue();
+        RefreshCode();
+    }
+
+    [RelayCommand]
+    private void CancelCode()
+    {
+        _codes.Revoke();
+        RefreshCode();
+    }
+
+    private void RefreshCode()
+    {
+        if (_codes.ExpiresAt is not { } expires)
+        {
+            ShareCode = null;
+            CodeTimeLeft = "";
+            return;
+        }
+        var seconds = Math.Max(0, (int)Math.Ceiling((expires - _time.GetUtcNow()).TotalSeconds));
+        CodeTimeLeft = $"{seconds / 60}:{seconds % 60:D2}";
+    }
+
+    [RelayCommand]
+    private void StopSharing() => _server?.StopSharing();
+
+    [RelayCommand]
+    private async Task RenameDeviceAsync(AllowedDevice? device)
+    {
+        if (device == null) return;
+        var name = await _dialogs.PromptAsync("Rename device", device.Name);
+        if (!string.IsNullOrWhiteSpace(name)) _allowed.Rename(device.Id, name);
+    }
+
+    [RelayCommand]
+    private async Task RevokeDeviceAsync(AllowedDevice? device)
+    {
+        if (device == null) return;
+        if (!await _dialogs.ConfirmAsync("Remove device",
+                $"Remove \"{device.Name}\"? It will have to be allowed again (or use a share code) next time, and it is disconnected now if it is viewing."))
+            return;
+        _allowed.Revoke(device.Id);
+    }
+
+    private void ReloadDevices()
+    {
+        Devices.Clear();
+        foreach (var d in _allowed.Devices.OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase)) Devices.Add(d);
+    }
+
+    private void AddActivity(string message)
+    {
+        Activity.Insert(0, $"{DateTime.Now:HH:mm:ss}  {message}");
+        while (Activity.Count > MaxActivity) Activity.RemoveAt(Activity.Count - 1);
+    }
+
+    /// <summary>Windows is signing out: stop listening without awaiting on this thread.</summary>
+    public void StopNow(TimeSpan wait)
+    {
+        if (_server is not { } server) return;
+        Task.Run(server.StopAsync).Wait(wait);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_ticker != null) _ticker.Tick -= OnTick;
+        if (_server != null) await _server.StopAsync();
+    }
+
+    /// <summary>Asks on the UI thread; a host that doesn't answer (or switches off) denies.</summary>
+    private sealed class DialogApprover(IUiDispatcher ui, IDialogService dialogs) : IScreenApprover
+    {
+        public Task<Approval> AskAsync(string deviceName, IPAddress ip, CancellationToken ct)
+        {
+            var answer = new TaskCompletionSource<Approval>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var registration = ct.Register(() => answer.TrySetResult(Approval.Deny));
+            ui.Post(async () =>
+            {
+                try { answer.TrySetResult(await dialogs.ApproveScreenAsync(deviceName, ip.ToString(), ct)); }
+                catch (Exception) { answer.TrySetResult(Approval.Deny); }
+                finally { registration.Dispose(); }
+            });
+            return answer.Task;
+        }
+    }
+}

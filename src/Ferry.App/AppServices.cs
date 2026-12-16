@@ -32,7 +32,8 @@ public sealed class AppServices
     public static TimeSpan ShutdownBudget { get; } = TimeSpan.FromSeconds(5);
 
     public static AppServices Create(AppPaths paths, ISecretStore secrets, IUiDispatcher ui, ITicker ticker, IDialogService dialogs, Action<string> applyTheme, ILog? log = null,
-        IStartupRegistration? startup = null, NetworkTrust? trust = null)
+        IStartupRegistration? startup = null, NetworkTrust? trust = null, Func<Ferry.Screen.Host.IScreenSource>? screenSource = null,
+        Func<IReadOnlyList<string>>? monitors = null)
     {
         log ??= new FileLog(paths.Logs);
         startup ??= NoStartup.Instance;
@@ -48,7 +49,8 @@ public sealed class AppServices
             new BrowseViewModel(sites, dialogs, ticker, () => settings),
             new ServerViewModel(paths, () => settings, Save, users, ui, dialogs, startup, trust),
             new SitesViewModel(sites, dialogs),
-            new SettingsViewModel(() => settings, Save, applyTheme));
+            new SettingsViewModel(() => settings, Save, applyTheme),
+            new RemoteScreenViewModel(paths, () => settings, Save, users, ui, dialogs, log, screenSource, monitors, trust, ticker));
         self = new AppServices(paths, settings, store, main, log) { _startup = startup };
         return self;
     }
@@ -83,6 +85,7 @@ public sealed class AppServices
         var server = Main.Server!;
         if (trayLaunch && server.Users.Count > 0) await server.StartCommand.ExecuteAsync(null);
         else await server.AutoStartAsync();
+        await Main.Screen!.StartAsync(); // listens again only if the saved mode is not Off
         Log.Info(trayLaunch ? $"Ferry started in the tray (server {(server.IsRunning ? "on" : "off")})" : "Ferry started");
         if (trayLaunch && !server.IsRunning)
         {
@@ -103,6 +106,7 @@ public sealed class AppServices
             await Bounded.RunAsync("disconnect", () => browse.DisconnectCommand.ExecuteAsync(null), Left(), Log);
         if (ExtraShutdownStep is { } extra) await Bounded.RunAsync("extra step", extra, Left(), Log);
         await Bounded.RunAsync("stop server", () => Main.Server!.DisposeAsync().AsTask(), Left(), Log);
+        await Bounded.RunAsync("stop remote screen", () => Main.Screen!.DisposeAsync().AsTask(), Left(), Log);
         Log.Info("Ferry closed");
     }
 
@@ -113,6 +117,8 @@ public sealed class AppServices
         catch (Exception e) { Log.Error("save settings (session end) failed", e); }
         try { Main.Server!.StopNow(TimeSpan.FromSeconds(2)); }
         catch (Exception e) { Log.Error("stop server (session end) failed", e); }
+        try { Main.Screen!.StopNow(TimeSpan.FromSeconds(1)); }
+        catch (Exception e) { Log.Error("stop remote screen (session end) failed", e); }
         Log.Info("Ferry closed for Windows sign-out/shutdown");
     }
 

@@ -13,6 +13,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Ferry.App\Ferry.App.csproj" />
+    <ProjectReference Include="..\Ferry.Screen.Windows\Ferry.Screen.Windows.csproj" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Ferry.App.Tests" />

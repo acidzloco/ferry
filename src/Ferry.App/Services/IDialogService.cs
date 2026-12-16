@@ -17,6 +17,9 @@ public interface IDialogService
     Task<string?> PickFolderAsync(string title);
     /// <summary>Shows the site editor. True = user pressed Save (the editor holds the values).</summary>
     Task<bool> EditSiteAsync(ViewModels.SiteEditorViewModel editor);
+    /// <summary>Someone asks to view this PC's screen. Shows the window first; Deny on timeout (30 s) or when
+    /// <paramref name="ct"/> is cancelled (the host stopped waiting).</summary>
+    Task<Ferry.Screen.Host.Approval> ApproveScreenAsync(string device, string ip, CancellationToken ct);
 }
 
 public sealed record UserEdit(string Name, string Password, string Folder, bool ReadOnly);

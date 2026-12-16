@@ -1,0 +1,15 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Ferry.App.ViewModels"
+             x:Class="Ferry.App.Views.Dialogs.ApproveScreenDialog"
+             x:DataType="vm:ApprovalPromptViewModel" Width="440">
+  <StackPanel Spacing="10">
+    <TextBlock TextWrapping="Wrap">
+      <Run Text="{Binding Device}" FontWeight="SemiBold" />
+      <Run Text=" (" /><Run Text="{Binding Ip}" FontFamily="Consolas,monospace" /><Run Text=") wants to view your screen." />
+    </TextBlock>
+    <TextBlock Text="They will see everything on the shared screen until you press Stop sharing. Only allow devices you know."
+               TextWrapping="Wrap" Opacity="0.85" />
+    <TextBlock x:Name="Countdown" Text="{Binding CountdownText}" Opacity="0.7" />
+  </StackPanel>
+</UserControl>

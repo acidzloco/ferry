@@ -7,8 +7,10 @@ public sealed record NavItem(string Key, string Title, string Icon);
 
 public sealed partial class MainViewModel : ObservableObject
 {
-    public MainViewModel(BrowseViewModel? browse = null, ServerViewModel? server = null, SitesViewModel? sites = null, SettingsViewModel? settings = null)
+    public MainViewModel(BrowseViewModel? browse = null, ServerViewModel? server = null, SitesViewModel? sites = null, SettingsViewModel? settings = null,
+        RemoteScreenViewModel? screen = null)
     {
+        Screen = screen;
         Browse = browse;
         Server = server;
         Sites = sites;
@@ -26,11 +28,13 @@ public sealed partial class MainViewModel : ObservableObject
     public ServerViewModel? Server { get; }
     public SitesViewModel? Sites { get; }
     public SettingsViewModel? Settings { get; }
+    public RemoteScreenViewModel? Screen { get; }
 
     public ObservableCollection<NavItem> Pages { get; } =
     [
         new("browse", "Browse", "Folder"),
         new("server", "Server", "Globe"),
+        new("screen", "Remote screen", "ShareScreen"),
         new("sites", "Sites", "Library"),
         new("settings", "Settings", "Settings"),
     ];
@@ -45,6 +49,7 @@ public sealed partial class MainViewModel : ObservableObject
         "server" => Server,
         "sites" => Sites,
         "settings" => Settings,
+        "screen" => Screen,
         _ => null,
     };
 }

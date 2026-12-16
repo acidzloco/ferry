@@ -1,3 +1,4 @@
+using Ferry.Core.Storage;
 using System.Globalization;
 using System.Net;
 using System.Net.Security;
@@ -197,7 +198,7 @@ internal sealed class FtpSession
     {
         if (_pendingUser == null) { await ReplyAsync(503, "Send USER first.", ct); return true; }
         var user = _server.Users.Authenticate(_pendingUser, password);
-        if (user == null || !Directory.Exists(user.RootPath))
+        if (user == null || Fs.Stat(user.RootPath) is not { IsFolder: true })
         {
             _server.Throttle.RecordFailure(_remote.Address);
             _server.Log($"Failed login for '{_pendingUser}' from {_remote.Address}");
@@ -212,7 +213,7 @@ internal sealed class FtpSession
         }
         _server.Throttle.RecordSuccess(_remote.Address);
         _user = user;
-        _vfs = new VirtualFileSystem(user.RootPath);
+        _vfs = new VirtualFileSystem(user.RootPath, Fs);
         _server.Log($"{user.Name} logged in from {_remote.Address}{(_tls ? " (TLS)" : "")}");
         _server.Changed(this);
         await ReplyAsync(230, "Login successful.", ct);
@@ -274,21 +275,21 @@ internal sealed class FtpSession
 
     private async Task SizeAsync(string arg, CancellationToken ct)
     {
-        if (Resolve(arg) is { } p && File.Exists(p)) await ReplyAsync(213, new FileInfo(p).Length.ToString(CultureInfo.InvariantCulture), ct);
+        if (StatFile(arg) is { } f) await ReplyAsync(213, f.Size.ToString(CultureInfo.InvariantCulture), ct);
         else await ReplyAsync(550, "No such file.", ct);
     }
 
     private async Task MdtmAsync(string arg, CancellationToken ct)
     {
-        if (Resolve(arg) is { } p && File.Exists(p))
-            await ReplyAsync(213, File.GetLastWriteTimeUtc(p).ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture), ct);
+        if (StatFile(arg) is { } f)
+            await ReplyAsync(213, (f.ModifiedUtc ?? DateTime.UnixEpoch).ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture), ct);
         else await ReplyAsync(550, "No such file.", ct);
     }
 
     private async Task MlstAsync(string arg, CancellationToken ct)
     {
         var p = Resolve(string.IsNullOrWhiteSpace(arg) ? "." : arg);
-        FileSystemInfo? info = p == null ? null : Directory.Exists(p) ? new DirectoryInfo(p) : File.Exists(p) ? new FileInfo(p) : null;
+        var info = p == null ? null : Fs.Stat(p);
         if (info == null) { await ReplyAsync(550, "No such file or directory.", ct); return; }
         _vfs!.TryResolve(string.IsNullOrWhiteSpace(arg) ? "." : arg, out _, out var virt);
         await WriteRawAsync($"250-Listing\r\n {ListFormatter.MlsdFacts(info)} {virt}\r\n250 End", ct);
@@ -308,6 +309,11 @@ internal sealed class FtpSession
 
     private bool ReadOnly => _user!.ReadOnly;
 
+    private IFileSystem Fs => _server.Options.FileSystem;
+
+    /// <summary>The file (not folder) at an FTP path inside the user's root, or null.</summary>
+    private FsEntry? StatFile(string arg) => Resolve(arg) is { } p && Fs.Stat(p) is { IsFolder: false } f ? f : null;
+
     private async Task<bool> DenyIfReadOnlyAsync(CancellationToken ct)
     {
         if (!ReadOnly) return false;
@@ -318,9 +324,9 @@ internal sealed class FtpSession
     private async Task DeleAsync(string arg, CancellationToken ct)
     {
         if (await DenyIfReadOnlyAsync(ct)) return;
-        if (Resolve(arg) is { } p && File.Exists(p))
+        if (StatFile(arg) is { } f)
         {
-            File.Delete(p);
+            Fs.DeleteFile(f.Path);
             _server.Log($"{_user!.Name} deleted {arg}");
             await ReplyAsync(250, "Deleted.", ct);
         }
@@ -330,9 +336,9 @@ internal sealed class FtpSession
     private async Task MkdAsync(string arg, CancellationToken ct)
     {
         if (await DenyIfReadOnlyAsync(ct)) return;
-        if (_vfs!.TryResolve(arg, out var p, out var virt) && !File.Exists(p))
+        if (_vfs!.TryResolve(arg, out var p, out var virt) && Fs.Stat(p) is not { IsFolder: false })
         {
-            Directory.CreateDirectory(p);
+            Fs.CreateFolder(p);
             await ReplyAsync(257, $"\"{virt.Replace("\"", "\"\"")}\" created.", ct);
         }
         else await ReplyAsync(550, "Cannot create directory.", ct);
@@ -341,9 +347,9 @@ internal sealed class FtpSession
     private async Task RmdAsync(string arg, CancellationToken ct)
     {
         if (await DenyIfReadOnlyAsync(ct)) return;
-        if (Resolve(arg) is { } p && Directory.Exists(p) && !string.Equals(Path.GetFullPath(p), _vfs!.RootPath, StringComparison.OrdinalIgnoreCase))
+        if (Resolve(arg) is { } p && Fs.Stat(p) is { IsFolder: true } && !string.Equals(Path.GetFullPath(p), _vfs!.RootPath, StringComparison.OrdinalIgnoreCase))
         {
-            try { Directory.Delete(p, recursive: false); await ReplyAsync(250, "Directory removed.", ct); }
+            try { Fs.DeleteFolder(p, recursive: false); await ReplyAsync(250, "Directory removed.", ct); }
             catch (IOException) { await ReplyAsync(550, "Directory not empty.", ct); }
         }
         else await ReplyAsync(550, "No such directory.", ct);
@@ -352,7 +358,7 @@ internal sealed class FtpSession
     private async Task RnfrAsync(string arg, CancellationToken ct)
     {
         if (await DenyIfReadOnlyAsync(ct)) return;
-        if (Resolve(arg) is { } p && (File.Exists(p) || Directory.Exists(p)))
+        if (Resolve(arg) is { } p && Fs.Stat(p) != null)
         {
             _renameFrom = p;
             await ReplyAsync(350, "Ready for RNTO.", ct);
@@ -366,8 +372,8 @@ internal sealed class FtpSession
         var from = _renameFrom;
         _renameFrom = null;
         if (from == null) { await ReplyAsync(503, "Send RNFR first.", ct); return; }
-        if (Resolve(arg) is not { } to || File.Exists(to) || Directory.Exists(to)) { await ReplyAsync(553, "Target name not allowed or exists.", ct); return; }
-        if (Directory.Exists(from)) Directory.Move(from, to); else File.Move(from, to);
+        if (Resolve(arg) is not { } to || Fs.Stat(to) != null) { await ReplyAsync(553, "Target name not allowed or exists.", ct); return; }
+        Fs.Move(from, to, overwrite: false);
         await ReplyAsync(250, "Renamed.", ct);
     }
 
@@ -510,9 +516,10 @@ internal sealed class FtpSession
         var path = string.Join(' ', arg.Split(' ', StringSplitOptions.RemoveEmptyEntries).SkipWhile(a => a.StartsWith('-')));
         if (path.Length == 0) path = ".";
         var p = Resolve(path);
-        IEnumerable<FileSystemInfo> entries;
-        if (p != null && Directory.Exists(p)) entries = new DirectoryInfo(p).EnumerateFileSystemInfos();
-        else if (p != null && File.Exists(p) && kind != ListKind.Mlsd) entries = [new FileInfo(p)];
+        IEnumerable<FsEntry> entries;
+        var target = p == null ? null : Fs.Stat(p);
+        if (target is { IsFolder: true }) entries = Fs.List(target.Path);
+        else if (target != null && kind != ListKind.Mlsd) entries = [target];
         else { await ReplyAsync(550, "No such directory.", ct); return; }
 
         var data = await OpenDataAsync("directory listing", ct);
@@ -522,10 +529,10 @@ internal sealed class FtpSession
             var sb = new StringBuilder();
             foreach (var e in entries)
             {
-                if (e.Attributes.HasFlag(FileAttributes.Hidden) && e.Attributes.HasFlag(FileAttributes.System)) continue;
+                if (e.IsProtected) continue;
                 sb.Append(kind switch
                 {
-                    ListKind.Unix => ListFormatter.UnixLine(e),
+                    ListKind.Unix => ListFormatter.UnixLine(e, DateTimeOffset.UtcNow),
                     ListKind.Mlsd => ListFormatter.MlsdLine(e),
                     _ => e.Name,
                 }).Append("\r\n");
@@ -545,16 +552,15 @@ internal sealed class FtpSession
     private async Task RetrAsync(string arg, CancellationToken ct)
     {
         var offset = TakeRestOffset();
-        if (Resolve(arg) is not { } p || !File.Exists(p)) { await ReplyAsync(550, "No such file.", ct); return; }
-        FileStream file;
-        try { file = new FileStream(p, FileMode.Open, FileAccess.Read, FileShare.Read, BufferSize, useAsync: true); }
+        if (StatFile(arg) is not { } f) { await ReplyAsync(550, "No such file.", ct); return; }
+        if (offset > f.Size) { await ReplyAsync(554, "Restart offset beyond end of file.", ct); return; }
+        Stream file;
+        try { file = Fs.OpenRead(f.Path, offset); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { await ReplyAsync(550, "Cannot open file.", ct); return; }
 
         bool? ok = null;
         await using (file)
         {
-            if (offset > file.Length) { await ReplyAsync(554, "Restart offset beyond end of file.", ct); return; }
-            file.Seek(offset, SeekOrigin.Begin);
             var data = await OpenDataAsync(arg, ct);
             if (data == null) return;
             ok = await TransferAsync($"⬇ {arg}", file, data, ct);
@@ -566,23 +572,20 @@ internal sealed class FtpSession
     {
         var offset = TakeRestOffset();
         if (await DenyIfReadOnlyAsync(ct)) return;
-        if (!_vfs!.TryResolve(arg, out var p, out _) || Directory.Exists(p) || !Directory.Exists(Path.GetDirectoryName(p)))
+        if (!_vfs!.TryResolve(arg, out var p, out _) || Fs.Stat(p) is { IsFolder: true } || Fs.Parent(p) is not { } parent
+            || Fs.Stat(parent) is not { IsFolder: true })
         { await ReplyAsync(553, "File name not allowed.", ct); return; }
+        var existing = Fs.Stat(p)?.Size ?? 0;
+        if (!append && offset > existing) { await ReplyAsync(554, "Restart offset beyond end of file.", ct); return; }
 
-        FileStream file;
-        try { file = new FileStream(p, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None, BufferSize, useAsync: true); }
+        Stream file;
+        // Append adds to the end; otherwise keep the first `offset` bytes (resume) or truncate (offset 0).
+        try { file = append ? Fs.OpenWrite(p, FsWriteMode.Append) : Fs.OpenWriteAt(p, offset); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { await ReplyAsync(550, "Cannot open file for writing.", ct); return; }
 
         bool? ok = null;
         await using (file)
         {
-            if (append) file.Seek(0, SeekOrigin.End);
-            else
-            {
-                if (offset > file.Length) { await ReplyAsync(554, "Restart offset beyond end of file.", ct); return; }
-                file.SetLength(offset); // keep the first `offset` bytes (resume) or truncate (offset 0)
-                file.Seek(offset, SeekOrigin.Begin);
-            }
             var data = await OpenDataAsync(arg, ct);
             if (data == null) return;
             ok = await TransferAsync($"⬆ {arg}", data, file, ct);

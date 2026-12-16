@@ -1,7 +1,8 @@
 namespace Ferry.Core.Storage;
 
 /// <summary>One file or folder as seen through an <see cref="IFileSystem"/>.</summary>
-public sealed record FsEntry(string Name, string Path, bool IsFolder, long Size, DateTime? ModifiedUtc, bool IsLink);
+/// <param name="IsProtected">A protected operating-system item (Windows: Hidden + System), not shown in listings.</param>
+public sealed record FsEntry(string Name, string Path, bool IsFolder, long Size, DateTime? ModifiedUtc, bool IsLink, bool IsProtected = false);
 
 public enum FsWriteMode
 {

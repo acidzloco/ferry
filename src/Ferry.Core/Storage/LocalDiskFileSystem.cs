@@ -83,6 +83,8 @@ public sealed class LocalDiskFileSystem : IFileSystem
     public string? Parent(string path) => Path.GetDirectoryName(path);
     public string FileName(string path) => Path.GetFileName(path);
 
-    private static FsEntry ToEntry(FileSystemInfo i) => new(
-        i.Name, i.FullName, i is DirectoryInfo, i is FileInfo f ? f.Length : 0, i.LastWriteTimeUtc, i.LinkTarget != null);
+    /// <summary>The entry for a System.IO item (also used by tests and formatters).</summary>
+    public static FsEntry ToEntry(FileSystemInfo i) => new(
+        i.Name, i.FullName, i is DirectoryInfo, i is FileInfo f ? f.Length : 0, i.LastWriteTimeUtc, i.LinkTarget != null,
+        i.Attributes.HasFlag(FileAttributes.Hidden) && i.Attributes.HasFlag(FileAttributes.System));
 }

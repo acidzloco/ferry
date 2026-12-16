@@ -23,5 +23,9 @@ public sealed class FakeDialogs : IDialogService
     public string? FolderAnswer { get; set; }
     public Task<UserEdit?> EditUserAsync(UserEdit? existing) => Task.FromResult(UserAnswer);
     public Task<string?> PickFolderAsync(string title) => Task.FromResult(FolderAnswer);
+    /// <summary>Plays the user in the site editor: change fields, return true to Save.</summary>
+    public Func<Ferry.App.ViewModels.SiteEditorViewModel, bool> SiteEditor { get; set; } = _ => false;
+    public Ferry.App.ViewModels.SiteEditorViewModel? LastEditor { get; private set; }
+    public Task<bool> EditSiteAsync(Ferry.App.ViewModels.SiteEditorViewModel editor) { LastEditor = editor; return Task.FromResult(SiteEditor(editor)); }
     public Task ShowErrorAsync(string title, string message) { lock (this) Errors.Add(message); return Task.CompletedTask; }
 }

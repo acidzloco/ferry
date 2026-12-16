@@ -15,6 +15,8 @@ public interface IDialogService
     /// <summary>Add or edit a server user. Null = cancelled. Password empty when editing = keep the old one.</summary>
     Task<UserEdit?> EditUserAsync(UserEdit? existing);
     Task<string?> PickFolderAsync(string title);
+    /// <summary>Shows the site editor. True = user pressed Save (the editor holds the values).</summary>
+    Task<bool> EditSiteAsync(ViewModels.SiteEditorViewModel editor);
 }
 
 public sealed record UserEdit(string Name, string Password, string Folder, bool ReadOnly);

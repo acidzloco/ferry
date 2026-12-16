@@ -60,6 +60,15 @@ public partial class FilePaneView : UserControl
         set => SetValue(TitleProperty, value);
     }
 
+    public static readonly StyledProperty<string> EmptyPathTextProperty = AvaloniaProperty.Register<FilePaneView, string>(nameof(EmptyPathText), "");
+
+    /// <summary>Shown in the path box when the path is empty ("This PC" for the local pane).</summary>
+    public string EmptyPathText
+    {
+        get => GetValue(EmptyPathTextProperty);
+        set => SetValue(EmptyPathTextProperty, value);
+    }
+
     /// <summary>Raised when entries from the other pane are dropped here.</summary>
     public event Func<FileDrag, Task>? EntriesDropped;
 
@@ -72,6 +81,7 @@ public partial class FilePaneView : UserControl
     {
         base.OnPropertyChanged(change);
         if (change.Property == TitleProperty) TitleText.Text = Title;
+        if (change.Property == EmptyPathTextProperty) PathBox.PlaceholderText = EmptyPathText;
     }
 
     private void SyncSelection()

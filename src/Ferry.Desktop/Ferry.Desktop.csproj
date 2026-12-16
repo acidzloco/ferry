@@ -4,6 +4,11 @@
     <TargetFramework>net10.0-windows</TargetFramework>
     <AssemblyName>Ferry</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Product>Ferry</Product>
+    <Version>0.2.0</Version>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <DebugType Condition="'$(Configuration)' == 'Release'">embedded</DebugType>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Ferry.App\Ferry.App.csproj" />

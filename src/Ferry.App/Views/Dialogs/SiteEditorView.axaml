@@ -1,6 +1,8 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Ferry.App.ViewModels"
+             xmlns:remote="using:Ferry.Core.Remote"
+             xmlns:views="using:Ferry.App.Views"
              x:Class="Ferry.App.Views.Dialogs.SiteEditorView"
              x:DataType="vm:SiteEditorViewModel" Width="440">
   <Grid ColumnDefinitions="130,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="8">
@@ -9,7 +11,13 @@
     <TextBlock Grid.Row="1" Text="Host / IP" VerticalAlignment="Center" />
     <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding Host}" PlaceholderText="192.168.1.50 or 100.x.y.z" />
     <TextBlock Grid.Row="2" Text="Protocol" VerticalAlignment="Center" />
-    <ComboBox Grid.Row="2" Grid.Column="1" ItemsSource="{Binding Protocols}" SelectedItem="{Binding Protocol}" HorizontalAlignment="Stretch" />
+    <ComboBox Grid.Row="2" Grid.Column="1" ItemsSource="{Binding Protocols}" SelectedItem="{Binding Protocol}" HorizontalAlignment="Stretch">
+          <ComboBox.ItemTemplate>
+            <DataTemplate x:DataType="remote:Protocol">
+              <TextBlock Text="{Binding Converter={x:Static views:ProtocolNames.Converter}}" />
+            </DataTemplate>
+          </ComboBox.ItemTemplate>
+        </ComboBox>
     <TextBlock Grid.Row="3" Text="Port" VerticalAlignment="Center" />
     <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding Port}" Width="120" HorizontalAlignment="Left" />
     <TextBlock Grid.Row="4" Text="User" VerticalAlignment="Center" />

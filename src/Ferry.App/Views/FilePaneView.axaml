@@ -15,7 +15,7 @@
         <Button Grid.Column="1" Command="{Binding UpCommand}" ToolTip.Tip="Up (Backspace)" Padding="6">
           <ui:FASymbolIcon Symbol="Up" />
         </Button>
-        <TextBox x:Name="PathBox" Grid.Column="2" Margin="6,0" Text="{Binding Path, Mode=OneWay}" PlaceholderText="This PC" />
+        <TextBox x:Name="PathBox" Grid.Column="2" Margin="6,0" Text="{Binding Path, Mode=OneWay}" />
         <Button Grid.Column="3" Command="{Binding RefreshCommand}" ToolTip.Tip="Refresh (F5)" Padding="6">
           <ui:FASymbolIcon Symbol="Refresh" />
         </Button>

@@ -2,6 +2,8 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ui="using:FluentAvalonia.UI.Controls"
              xmlns:vm="using:Ferry.App.ViewModels"
+             xmlns:remote="using:Ferry.Core.Remote"
+             xmlns:views="using:Ferry.App.Views"
              xmlns:v="using:Ferry.App.Views"
              x:Class="Ferry.App.Views.BrowsePage"
              x:DataType="vm:BrowseViewModel">
@@ -13,7 +15,13 @@
       <Grid ColumnDefinitions="2*,80,150,*,*,Auto,Auto" ColumnSpacing="8">
         <TextBox x:Name="QuickConnectHost" Text="{Binding Host}" PlaceholderText="Host or IP (e.g. 192.168.1.50)" />
         <TextBox Grid.Column="1" Text="{Binding Port}" PlaceholderText="Port" />
-        <ComboBox Grid.Column="2" ItemsSource="{Binding Protocols}" SelectedItem="{Binding Protocol}" HorizontalAlignment="Stretch" />
+        <ComboBox Grid.Column="2" ItemsSource="{Binding Protocols}" SelectedItem="{Binding Protocol}" HorizontalAlignment="Stretch">
+          <ComboBox.ItemTemplate>
+            <DataTemplate x:DataType="remote:Protocol">
+              <TextBlock Text="{Binding Converter={x:Static views:ProtocolNames.Converter}}" />
+            </DataTemplate>
+          </ComboBox.ItemTemplate>
+        </ComboBox>
         <TextBox Grid.Column="3" Text="{Binding User}" PlaceholderText="User (blank = anonymous)" />
         <TextBox Grid.Column="4" Text="{Binding Password}" PasswordChar="•" PlaceholderText="Password" />
         <Button Grid.Column="5" Classes="accent" Content="Connect" Command="{Binding QuickConnectCommand}"
@@ -32,7 +40,7 @@
 
     <!-- Panes -->
     <Grid Grid.Row="2" ColumnDefinitions="*,Auto,*" Margin="0,10,0,0">
-      <v:FilePaneView x:Name="LocalPane" Title="This PC" DataContext="{Binding Local}" />
+      <v:FilePaneView x:Name="LocalPane" Title="This PC" EmptyPathText="This PC" DataContext="{Binding Local}" />
       <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="10" Margin="10,0">
         <Button Classes="accent" Command="{Binding UploadCommand}" ToolTip.Tip="Upload selected to the server" Padding="10">
           <ui:FASymbolIcon Symbol="Upload" />

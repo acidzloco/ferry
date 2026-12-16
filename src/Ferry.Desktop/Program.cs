@@ -1,5 +1,4 @@
 using Avalonia;
-using Ferry.App.ViewModels;
 
 namespace Ferry.Desktop;
 
@@ -8,7 +7,7 @@ internal static class Program
     [STAThread]
     public static void Main(string[] args)
     {
-        Ferry.App.App.CreateMainViewModel = () => new MainViewModel();
+        Ferry.App.App.CreateSecretStore = paths => new DpapiSecretStore(paths.Secrets);
         BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }
 

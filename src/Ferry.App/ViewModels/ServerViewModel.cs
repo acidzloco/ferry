@@ -47,7 +47,7 @@ public sealed partial class ServerViewModel : ObservableObject, IAsyncDisposable
     }
 
     /// <summary>Test aid: adjust the options before the server starts (e.g. bind to loopback).</summary>
-    internal Action<FtpServerOptions>? ConfigureOptions { get; init; }
+    internal Action<FtpServerOptions>? ConfigureOptions { get; set; }
 
     [ObservableProperty] public partial bool IsRunning { get; set; }
     [ObservableProperty] public partial string StatusText { get; set; } = "Stopped";
@@ -143,7 +143,7 @@ public sealed partial class ServerViewModel : ObservableObject, IAsyncDisposable
     }
 
     /// <summary>Starts the server if the user asked for it to start with Ferry.</summary>
-    public Task AutoStartAsync() => StartWithApp && _users.Users.Count > 0 ? StartAsync() : Task.CompletedTask;
+    public Task AutoStartAsync() => _settings().Server.StartWithApp && _users.Users.Count > 0 ? StartAsync() : Task.CompletedTask;
 
     [RelayCommand]
     private void Kick(SessionRowViewModel? row)

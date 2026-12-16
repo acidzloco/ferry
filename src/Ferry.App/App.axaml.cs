@@ -27,6 +27,9 @@ public partial class App : Application
     /// <summary>Set by the platform head: start-at-sign-in registration (Windows: HKCU Run key).</summary>
     public static Func<IStartupRegistration>? CreateStartup { get; set; }
 
+    /// <summary>The platform's network trust (Windows: real Public/Private profiles). Null = Core default.</summary>
+    public static Func<Ferry.Core.Server.NetworkTrust>? CreateNetworkTrust { get; set; }
+
     /// <summary>Command-line arguments (e.g. --tray when started at sign-in).</summary>
     public static string[] LaunchArgs { get; set; } = [];
 
@@ -84,7 +87,7 @@ public partial class App : Application
             return TopLevel.GetTopLevel(window);
         });
         var services = AppServices.Create(paths, CreateSecretStore!(paths), new AvaloniaUiDispatcher(), new AvaloniaTicker(),
-            dialogs, ApplyTheme, startup: CreateStartup?.Invoke());
+            dialogs, ApplyTheme, startup: CreateStartup?.Invoke(), trust: CreateNetworkTrust?.Invoke());
         var log = services.Log;
         _log = log;
         InstallSafetyNet(log, dialogs);

@@ -32,7 +32,7 @@ public sealed class AppServices
     public static TimeSpan ShutdownBudget { get; } = TimeSpan.FromSeconds(5);
 
     public static AppServices Create(AppPaths paths, ISecretStore secrets, IUiDispatcher ui, ITicker ticker, IDialogService dialogs, Action<string> applyTheme, ILog? log = null,
-        IStartupRegistration? startup = null)
+        IStartupRegistration? startup = null, NetworkTrust? trust = null)
     {
         log ??= new FileLog(paths.Logs);
         startup ??= NoStartup.Instance;
@@ -46,7 +46,7 @@ public sealed class AppServices
         void Save(AppSettings s) => self?._settingsStore.Save(s);
         var main = new MainViewModel(
             new BrowseViewModel(sites, dialogs, ticker, () => settings),
-            new ServerViewModel(paths, () => settings, Save, users, ui, dialogs, startup),
+            new ServerViewModel(paths, () => settings, Save, users, ui, dialogs, startup, trust),
             new SitesViewModel(sites, dialogs),
             new SettingsViewModel(() => settings, Save, applyTheme));
         self = new AppServices(paths, settings, store, main, log) { _startup = startup };

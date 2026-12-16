@@ -21,6 +21,8 @@ internal static class Program
         Ferry.App.App.LaunchArgs = args;
         Ferry.App.App.CreateSecretStore = paths => new DpapiSecretStore(paths.Secrets);
         Ferry.App.App.CreateStartup = () => new RunKeyStartup(Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "Ferry.exe"));
+        Ferry.App.App.CreateNetworkTrust = () => new Ferry.Core.Server.NetworkTrust(
+            new Ferry.Core.Server.SystemAdapterLookup(WindowsNetworkProfiles.Provider()));
         BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }
 

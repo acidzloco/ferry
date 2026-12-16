@@ -283,4 +283,24 @@ public class ServerViewModelTests
         Assert.True(settings.StartWithWindows);
         Assert.Contains("Start with Windows", vm.Error);
     }
+
+    [Fact]
+    public async Task Server_uses_the_platform_network_trust()
+    {
+        var trust = new Ferry.Core.Server.NetworkTrust(new Ferry.Core.Server.SystemAdapterLookup(null));
+        var settings = new AppSettings();
+        settings.Server.Port = 0;
+        using var dir = new TempDir();
+        using var share = new TempDir();
+        var paths = new AppPaths(dir.Path);
+        Ferry.Core.Server.FtpServerOptions? seen = null;
+        var vm = new ServerViewModel(paths, () => settings, _ => { }, new UserStore(paths.Users), new RecordingDispatcher(), new FakeDialogs(), trust: trust)
+        {
+            ConfigureOptions = o => { o.BindAddress = IPAddress.Loopback; seen = o; },
+        };
+        await vm.AddUserAsync("ali", "rahsia123", share.Path, false);
+        await vm.StartCommand.ExecuteAsync(null);
+        Assert.Same(trust, seen!.Trust);
+        await vm.DisposeAsync();
+    }
 }

@@ -29,6 +29,9 @@ public sealed class ServerSettings
     public bool StartWithApp { get; set; }
     /// <summary>Default folder for new server users.</summary>
     public string? ShareFolder { get; set; }
+    /// <summary>Trusted: only this PC, home networks and Tailscale. Anywhere: also port-forwarded internet clients (TLS required).
+    /// Set in settings.json only.</summary>
+    public AcceptFrom AcceptFrom { get; set; } = AcceptFrom.Trusted;
 
     public FtpServerOptions ToOptions() => new()
     {
@@ -37,5 +40,6 @@ public sealed class ServerSettings
         PassiveLast = PassiveLast,
         PassiveAddress = IPAddress.TryParse(PassiveAddress, out var ip) ? ip : null,
         RequireTlsForNonLan = RequireTlsForNonLan,
+        AcceptFrom = AcceptFrom,
     };
 }

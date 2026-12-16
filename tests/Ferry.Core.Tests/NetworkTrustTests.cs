@@ -56,9 +56,37 @@ public class NetworkTrustTests
     [Fact]
     public async Task Untrusted_plain_ftp_login_is_refused_when_tls_required()
     {
-        await using var s = await TestServer.StartAsync(o => o.Trust = new NetworkTrust(new FakeAdapters([])) { TreatLoopbackAsLocal = false });
+        await using var s = await TestServer.StartAsync(o => { o.Trust = new NetworkTrust(new FakeAdapters([])) { TreatLoopbackAsLocal = false }; o.AcceptFrom = AcceptFrom.Anywhere; });
         await using var c = new AsyncFtpClient("127.0.0.1", TestServer.User, TestServer.Pass, s.Port);
         c.Config.EncryptionMode = FtpEncryptionMode.None;
         await Assert.ThrowsAnyAsync<FtpException>(() => c.Connect());
     }
+
+    private static NetworkTrust NothingTrusted() => new(new FakeAdapters([])) { TreatLoopbackAsLocal = false };
+
+    [Fact]
+    public async Task Untrusted_connection_is_refused_before_the_greeting_by_default()
+    {
+        await using var s = await TestServer.StartAsync(o => o.Trust = NothingTrusted());
+        var log = new List<string>();
+        s.Server.Activity += m => { lock (log) log.Add(m); };
+        var (c, greeting) = await RawFtp.ConnectAsync(s.Port);
+        using var _ = c;
+        Assert.StartsWith("421", greeting);
+        Assert.Contains("home network", greeting);
+        lock (log) Assert.Contains(log, l => l.StartsWith("Refused") && l.Contains("untrusted"));
+    }
+
+    [Fact]
+    public async Task Anywhere_accepts_untrusted_but_still_requires_tls()
+    {
+        await using var s = await TestServer.StartAsync(o => { o.Trust = NothingTrusted(); o.AcceptFrom = AcceptFrom.Anywhere; });
+        var (c, greeting) = await RawFtp.ConnectAsync(s.Port);
+        using var _ = c;
+        Assert.StartsWith("220", greeting);
+        Assert.StartsWith("5", await c.SendAsync("USER ali")); // TLS first
+    }
+
+    [Fact]
+    public void Default_is_trusted_only() => Assert.Equal(AcceptFrom.Trusted, new FtpServerOptions().AcceptFrom);
 }

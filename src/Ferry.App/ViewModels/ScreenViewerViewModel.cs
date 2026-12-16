@@ -53,6 +53,11 @@ public sealed partial class ScreenViewerViewModel : ObservableObject, IAsyncDisp
     [ObservableProperty] public partial string StatusText { get; private set; } = "";
     [ObservableProperty] public partial string? Error { get; private set; }
 
+    /// <summary>The host's screen is locked or can't be shown; the last picture stays up.</summary>
+    [ObservableProperty] public partial bool IsHostPaused { get; private set; }
+
+    public const string PausedText = "Host screen locked — waiting…";
+
     /// <summary>A decoded picture for the window, raised on the UI thread (only the newest if the UI falls behind).</summary>
     public event Action<DecodedFrame>? FrameReady;
 
@@ -108,6 +113,12 @@ public sealed partial class ScreenViewerViewModel : ObservableObject, IAsyncDisp
         }
 
         if ((connection.AcceptedFingerprint ?? accepted) is { } pinNow) _savePin(pinNow);
+        connection.PausedChanged += on => _ui.Post(() =>
+        {
+            if (State != ViewerState.Streaming) return; // a late note after the end must not cover the reason
+            IsHostPaused = on;
+            StatusText = on ? PausedText : "Streaming";
+        });
         State = ViewerState.Streaming;
         StatusText = "Streaming";
         _loop = Task.Run(() => ReceiveAsync(connection, _life.Token));
@@ -139,6 +150,7 @@ public sealed partial class ScreenViewerViewModel : ObservableObject, IAsyncDisp
     {
         Error = message;
         StatusText = message;
+        IsHostPaused = false;
         State = ViewerState.Failed;
     }
 
@@ -168,7 +180,7 @@ public sealed partial class ScreenViewerViewModel : ObservableObject, IAsyncDisp
                 if (elapsed >= TimeSpan.FromSeconds(1))
                 {
                     var text = $"{frames / elapsed.TotalSeconds:F0} fps · {bytes * 8 / elapsed.TotalSeconds / 1e6:F1} Mbit/s · lag {lastDelay} ms";
-                    _ui.Post(() => { if (State == ViewerState.Streaming) StatusText = text; });
+                    _ui.Post(() => { if (State == ViewerState.Streaming && !IsHostPaused) StatusText = text; });
                     (windowStart, frames, bytes) = (_time.GetTimestamp(), 0, 0);
                 }
             }
@@ -192,6 +204,7 @@ public sealed partial class ScreenViewerViewModel : ObservableObject, IAsyncDisp
             _ui.Post(() =>
             {
                 StatusText = ended;
+                IsHostPaused = false; // nothing is coming back: show why it ended, not "waiting…"
                 State = ViewerState.Ended;
             });
     }

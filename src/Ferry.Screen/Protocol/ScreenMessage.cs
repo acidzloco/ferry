@@ -7,11 +7,15 @@ public static class ScreenProtocol
     public const int Version = 1;
     public const int MaxHeaderBytes = 64 * 1024;
     public const int MaxFrameBytes = 8 * 1024 * 1024;
+
+    /// <summary>In <see cref="Hello.Features"/>: the viewer understands <see cref="Paused"/>. Features, not a version bump:
+    /// a 0.5 host refuses any Hello whose version isn't 1, and a 0.5 viewer fails on a message type it doesn't know.</summary>
+    public const string FeaturePaused = "paused";
 }
 
 public enum MessageType : byte
 {
-    Hello = 1, AuthChallenge, AuthResponse, AuthResult, Waiting, VideoConfig, Frame, RequestKeyframe, Ack, Bye,
+    Hello = 1, AuthChallenge, AuthResponse, AuthResult, Waiting, VideoConfig, Frame, RequestKeyframe, Ack, Bye, Paused,
 }
 
 /// <summary>One message on the screen channel. Only <see cref="Frame"/> carries a binary payload.</summary>
@@ -24,6 +28,9 @@ public abstract record ScreenMessage
 public sealed record Hello(int Version, string DeviceName, byte[] DevicePublicKey) : ScreenMessage
 {
     public override MessageType Type => MessageType.Hello;
+
+    /// <summary>Optional extras the viewer understands (null from Ferry 0.5).</summary>
+    public string[]? Features { get; init; }
 }
 
 /// <param name="Nonce">32 fresh random bytes per challenge.</param>
@@ -75,6 +82,12 @@ public sealed record Ack(long PtsMs) : ScreenMessage
 public sealed record Bye(string Reason) : ScreenMessage
 {
     public override MessageType Type => MessageType.Bye;
+}
+
+/// <summary>The host's screen can't be shown (locked, sign-in, UAC) or is back. Only to viewers with the feature.</summary>
+public sealed record Paused(bool On) : ScreenMessage
+{
+    public override MessageType Type => MessageType.Paused;
 }
 
 /// <summary>The peer broke the protocol (size, type, JSON or version). The connection must be closed.</summary>

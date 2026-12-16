@@ -133,9 +133,10 @@ public sealed class RawViewer : IAsyncDisposable
         await ScreenCodec.ReadAsync(Ssl, CancellationToken.None).AsTask().WaitAsync(TimeSpan.FromSeconds(seconds));
 
     /// <summary>Hello + challenge + response. Returns the first message after the response.</summary>
-    public async Task<ScreenMessage> LoginAsync(string method, string? user = null, string? secret = null, string name = "Laptop")
+    public async Task<ScreenMessage> LoginAsync(string method, string? user = null, string? secret = null, string name = "Laptop",
+        string[]? features = null)
     {
-        await Send(new Hello(ScreenProtocol.Version, name, Identity.PublicKey));
+        await Send(new Hello(ScreenProtocol.Version, name, Identity.PublicKey) { Features = features });
         var challenge = Assert.IsType<AuthChallenge>(await Read());
         Assert.Equal(32, challenge.Nonce.Length);
         await Send(new AuthResponse(method, user, secret, Identity.Sign(challenge.Nonce, HostFingerprint!)));
@@ -162,6 +163,17 @@ public sealed class RawViewer : IAsyncDisposable
                 return f;
             }
             if (m is Bye b) throw new IOException("bye: " + b.Reason);
+        }
+    }
+
+    /// <summary>The next message that isn't a frame (frames are acked and skipped).</summary>
+    public async Task<ScreenMessage> NextNonFrameAsync()
+    {
+        while (true)
+        {
+            var m = await Read();
+            if (m is not Frame f) return m;
+            await Send(new Ack(f.PtsMs));
         }
     }
 

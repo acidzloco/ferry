@@ -1,0 +1,82 @@
+<!-- Style C design tokens (docs/mockups/chosen-style-c.md). Views use these keys only, never colour literals. -->
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <ResourceDictionary.ThemeDictionaries>
+    <ResourceDictionary x:Key="Dark">
+      <!-- FluentAvalonia navigation mapped to Style C -->
+      <SolidColorBrush x:Key="ExpanderHeaderBackground" Color="#171d24" />
+      <SolidColorBrush x:Key="ExpanderHeaderBackgroundPointerOver" Color="#171d24" />
+      <SolidColorBrush x:Key="ExpanderHeaderBackgroundPressed" Color="#171d24" />
+      <SolidColorBrush x:Key="ExpanderContentBackground" Color="#171d24" />
+      <SolidColorBrush x:Key="ExpanderHeaderBorderBrush" Color="#252e38" />
+      <SolidColorBrush x:Key="ExpanderContentBorderBrush" Color="#252e38" />
+      <SolidColorBrush x:Key="NavigationViewItemForegroundSelected" Color="#5fe3c0" />
+      <SolidColorBrush x:Key="NavigationViewItemForegroundSelectedPointerOver" Color="#5fe3c0" />
+      <SolidColorBrush x:Key="NavigationViewItemBackgroundSelected" Color="#1a5fe3c0" />
+      <SolidColorBrush x:Key="NavigationViewItemBackgroundSelectedPointerOver" Color="#1a5fe3c0" />
+      <SolidColorBrush x:Key="NavigationViewSelectionIndicatorForeground" Color="#5fe3c0" />
+      <SolidColorBrush x:Key="NavigationViewDefaultPaneBackground" Color="#0a0d10" />
+      <SolidColorBrush x:Key="NavigationViewExpandedPaneBackground" Color="#0a0d10" />
+      <SolidColorBrush x:Key="NavigationViewContentBackground" Color="#0f1215" />
+      <SolidColorBrush x:Key="NavigationViewContentGridBorderBrush" Color="#252e38" />
+      <SolidColorBrush x:Key="Ferry.Bg" Color="#0f1215" />
+      <SolidColorBrush x:Key="Ferry.Sidebar" Color="#0a0d10" />
+      <SolidColorBrush x:Key="Ferry.Card" Color="#171d24" />
+      <SolidColorBrush x:Key="Ferry.CardRaised" Color="#1c232b" />
+      <SolidColorBrush x:Key="Ferry.Line" Color="#252e38" />
+      <SolidColorBrush x:Key="Ferry.LineInner" Color="#1e262e" />
+      <SolidColorBrush x:Key="Ferry.Ink" Color="#f1f5f8" />
+      <SolidColorBrush x:Key="Ferry.Ink2" Color="#c3cdd6" />
+      <SolidColorBrush x:Key="Ferry.Muted" Color="#8391a0" />
+      <SolidColorBrush x:Key="Ferry.Mint" Color="#5fe3c0" />
+      <SolidColorBrush x:Key="Ferry.MintHover" Color="#8ff0d6" />
+      <SolidColorBrush x:Key="Ferry.OnMint" Color="#052019" />
+      <SolidColorBrush x:Key="Ferry.Amber" Color="#f0b35a" />
+      <SolidColorBrush x:Key="Ferry.Violet" Color="#b4a4ff" />
+      <SolidColorBrush x:Key="Ferry.Red" Color="#ff7b72" />
+      <SolidColorBrush x:Key="Ferry.Offline" Color="#55616d" />
+      <SolidColorBrush x:Key="Ferry.RowHover" Color="#1b222a" />
+      <SolidColorBrush x:Key="Ferry.RowSelected" Color="#1a2a2b" />
+      <SolidColorBrush x:Key="Ferry.Overlay" Color="#cc0f1215" />
+    </ResourceDictionary>
+    <ResourceDictionary x:Key="Light">
+      <!-- FluentAvalonia navigation mapped to Style C -->
+      <SolidColorBrush x:Key="ExpanderHeaderBackground" Color="#ffffff" />
+      <SolidColorBrush x:Key="ExpanderHeaderBackgroundPointerOver" Color="#ffffff" />
+      <SolidColorBrush x:Key="ExpanderHeaderBackgroundPressed" Color="#ffffff" />
+      <SolidColorBrush x:Key="ExpanderContentBackground" Color="#ffffff" />
+      <SolidColorBrush x:Key="ExpanderHeaderBorderBrush" Color="#d8dee4" />
+      <SolidColorBrush x:Key="ExpanderContentBorderBrush" Color="#d8dee4" />
+      <SolidColorBrush x:Key="NavigationViewItemForegroundSelected" Color="#0f9f7f" />
+      <SolidColorBrush x:Key="NavigationViewItemForegroundSelectedPointerOver" Color="#0f9f7f" />
+      <SolidColorBrush x:Key="NavigationViewItemBackgroundSelected" Color="#1a0f9f7f" />
+      <SolidColorBrush x:Key="NavigationViewItemBackgroundSelectedPointerOver" Color="#1a0f9f7f" />
+      <SolidColorBrush x:Key="NavigationViewSelectionIndicatorForeground" Color="#0f9f7f" />
+      <SolidColorBrush x:Key="NavigationViewDefaultPaneBackground" Color="#eef1f4" />
+      <SolidColorBrush x:Key="NavigationViewExpandedPaneBackground" Color="#eef1f4" />
+      <SolidColorBrush x:Key="NavigationViewContentBackground" Color="#f6f8fa" />
+      <SolidColorBrush x:Key="NavigationViewContentGridBorderBrush" Color="#d8dee4" />
+      <SolidColorBrush x:Key="Ferry.Bg" Color="#f6f8fa" />
+      <SolidColorBrush x:Key="Ferry.Sidebar" Color="#eef1f4" />
+      <SolidColorBrush x:Key="Ferry.Card" Color="#ffffff" />
+      <SolidColorBrush x:Key="Ferry.CardRaised" Color="#f1f4f7" />
+      <SolidColorBrush x:Key="Ferry.Line" Color="#d8dee4" />
+      <SolidColorBrush x:Key="Ferry.LineInner" Color="#e6eaef" />
+      <SolidColorBrush x:Key="Ferry.Ink" Color="#0f1720" />
+      <SolidColorBrush x:Key="Ferry.Ink2" Color="#334155" />
+      <SolidColorBrush x:Key="Ferry.Muted" Color="#5b6775" />
+      <SolidColorBrush x:Key="Ferry.Mint" Color="#0f9f7f" />
+      <SolidColorBrush x:Key="Ferry.MintHover" Color="#0c8a6e" />
+      <SolidColorBrush x:Key="Ferry.OnMint" Color="#ffffff" />
+      <SolidColorBrush x:Key="Ferry.Amber" Color="#b7791f" />
+      <SolidColorBrush x:Key="Ferry.Violet" Color="#6d5bd0" />
+      <SolidColorBrush x:Key="Ferry.Red" Color="#d1242f" />
+      <SolidColorBrush x:Key="Ferry.Offline" Color="#8a96a3" />
+      <SolidColorBrush x:Key="Ferry.RowHover" Color="#eef2f6" />
+      <SolidColorBrush x:Key="Ferry.RowSelected" Color="#e3f5ef" />
+      <SolidColorBrush x:Key="Ferry.Overlay" Color="#ccf6f8fa" />
+    </ResourceDictionary>
+  </ResourceDictionary.ThemeDictionaries>
+  <FontFamily x:Key="Ferry.UiFont">Segoe UI Variable Display, Segoe UI, Inter</FontFamily>
+  <FontFamily x:Key="Ferry.MonoFont">Cascadia Code, Consolas, monospace</FontFamily>
+</ResourceDictionary>

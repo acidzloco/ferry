@@ -93,16 +93,18 @@ Spacing: main padding 30/36, card padding 16-26, grid gap 14-18. Sidebar 220 wid
 
 ## Acceptance checklist (headless screenshots at 1280x800, FERRY_SCREENSHOTS)
 
-- [ ] Overview renders with the real local device + saved sites; no placeholder online
-      states; `View screen` / `Play` disabled with tooltip when the app is not installed.
-- [ ] `Files` on a device card opens Browse with that site selected.
-- [ ] Browse still passes every existing view-model test; new layout has no clipped
+- [x] Overview renders with the real local device + saved sites; no placeholder online
+      states; `Play` disabled with tooltip when the app is not installed; `View screen` (Ferry's own
+      viewer, always available) is hidden on PS5/Phone sites.
+- [x] `Files` on a device card opens Browse with that site selected.
+- [x] Browse still passes every existing view-model test; new layout has no clipped
       breadcrumb and no truncated button label at 900x560 minimum window size.
-- [ ] Light theme: all tokens mapped, contrast readable (no hard-coded dark hex in views).
-- [ ] Screenshots re-rendered into `docs/screenshots/` from off-screen frames only; demo
+- [x] Light theme: all tokens mapped, contrast readable (no hard-coded dark hex in views).
+- [x] Screenshots re-rendered into `docs/screenshots/` from off-screen frames only; demo
       path in screenshots is a neutral path (no `C:\ai\...` or username).
-- [ ] All existing tests + new snapshot/layout tests green; `dotnet build -c Release` 0
+- [x] All existing tests + new snapshot/layout tests green; `dotnet build -c Release` 0
       warnings.
+      (v0.6.0: 590 tests — Screen 153, Core 196, App 241; every page also tested at 900x560.)
 
 ## Suggested test-first slices (one commit each)
 
@@ -111,3 +113,30 @@ Spacing: main padding 30/36, card padding 16-26, grid gap 14-18. Sidebar 220 wid
 3. Browse restyle (segmented pane switch, breadcrumbs, rows, transfer bar).
 4. Server / Sites / Settings token pass.
 5. Off-screen screenshots + README screenshots + checklist above.
+
+## Addendum 2026-12-16 — after Remote Screen v1 (owner-approved)
+
+The owner approved these changes to the doc above (Remote Screen v1 shipped in v0.5.0/v0.5.1, after this doc was written):
+
+1. **View screen** opens **Ferry's own viewer** (site's screen port). The RustDesk launch above is dropped.
+2. **Sidebar, 6 items:** Overview (default) · Browse · Server · Remote screen · Sites · Settings.
+3. **Featured "This PC" card:** no View screen to itself; it shows remote-screen state (Off / Listening /
+   *X is viewing*) and a button to the Remote screen page.
+4. **Site kind:** new `Kind` on sites (PC / PS5 / Phone / Other). Old sites.json without it = **PC**; the
+   `+ PS5` preset sets PS5. Never guessed from name or port. **View screen hidden for PS5 and Phone.**
+   Card glyphs come from Kind.
+5. **"Host screen locked — waiting…"** on the viewer: a `Paused` protocol message, sent only to viewers that
+   say they understand it (`Hello.Features` contains `"paused"`). Protocol `Version` stays 1: the current
+   codec rejects any other version, so a bump would break old viewers and old hosts both ways.
+   Tests: new host + viewer without the feature never gets `Paused` and streams; new viewer + host that never
+   sends it streams.
+6. Fix in the same pass: sharing notice placement at 150% DPI, viewer status bar text clipped at the left,
+   Style C look for the Remote screen page and viewer window.
+
+Owner's notes kept: neutral demo paths in screenshots, a 900×560 minimum-size test, **v0.6.0** when Style C is
+done (before the Security Audit Pass).
+
+**Ruling (Claude): Browse stays two panes (This PC | site), restyled.** The mock's single pane with a
+segmented switch would remove drag between panes, which the "Delete nothing existing" constraint above
+protects. Breadcrumbs, rows, column header, per-row action and the transfer bar from the mock apply to each
+pane. Cost if wrong: the single-pane layout is a later, separate change.

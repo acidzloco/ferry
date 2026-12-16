@@ -40,6 +40,12 @@ public partial class App : Application
     /// <summary>Set by the platform head: the monitors a user can pick to share ("Monitor 1 — 1920×1080", …).</summary>
     public static Func<IReadOnlyList<string>>? ListMonitors { get; set; }
 
+    /// <summary>The graphics card's name for the Overview (set by the platform head).</summary>
+    public static Func<string?>? GpuName { get; set; }
+
+    /// <summary>Finds and starts Moonlight / chiaki-ng / PS Remote Play for "Play" (set by the platform head).</summary>
+    public static Func<Services.IAppLauncher>? CreateLauncher { get; set; }
+
     /// <summary>Command-line arguments (e.g. --tray when started at sign-in).</summary>
     public static string[] LaunchArgs { get; set; } = [];
 
@@ -98,7 +104,8 @@ public partial class App : Application
         });
         var services = AppServices.Create(paths, CreateSecretStore!(paths), new AvaloniaUiDispatcher(), new AvaloniaTicker(),
             dialogs, ApplyTheme, startup: CreateStartup?.Invoke(), trust: CreateNetworkTrust?.Invoke(),
-            screenSource: CreateScreenSource, monitors: ListMonitors, decoder: CreateDecoder, showViewer: vm =>
+            screenSource: CreateScreenSource, monitors: ListMonitors, decoder: CreateDecoder,
+            launcher: CreateLauncher?.Invoke(), machine: Services.MachineInfo.Detect(GpuName), showViewer: vm =>
             {
                 new Views.ScreenViewerWindow { DataContext = vm }.Show();
                 _ = vm.StartAsync(); // reports its own errors in the window
@@ -107,6 +114,16 @@ public partial class App : Application
         _log = log;
         InstallSafetyNet(log, dialogs);
         window.DataContext = services.Main;
+        // Wi-Fi / Tailscale coming up after a tray start, or another network: keep This PC's address current.
+        System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += (_, _) => _ = Task.Run(() =>
+        {
+            try
+            {
+                var (tailscale, lan) = Services.MachineInfo.CurrentAddresses();
+                Dispatcher.UIThread.Post(() => services.Main.Overview?.ThisPc.SetAddresses(tailscale, lan));
+            }
+            catch (System.Net.NetworkInformation.NetworkInformationException) { /* keep the last known address */ }
+        });
         var server = services.Main.Server!;
         var screen = services.Main.Screen!;
         var queue = services.Main.Browse!.Queue;

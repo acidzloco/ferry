@@ -19,6 +19,10 @@ public sealed class LocalPaneViewModel(IDialogService dialogs) : FilePaneViewMod
 
     protected override string Combine(string dir, string name) => System.IO.Path.Combine(dir, name);
 
+    public override string TransferVerb => "Send";
+
+    protected override IReadOnlyList<Breadcrumb> SplitPath(string path) => Breadcrumb.Windows(path);
+
     protected override Task CreateDirectoryCoreAsync(string path) => Task.Run(() => Directory.CreateDirectory(path));
 
     protected override Task RenameCoreAsync(string from, string to) => Task.Run(() =>

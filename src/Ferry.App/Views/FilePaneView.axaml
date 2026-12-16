@@ -5,46 +5,154 @@
              x:Class="Ferry.App.Views.FilePaneView"
              x:DataType="vm:FilePaneViewModel"
              Focusable="True">
-  <Border x:Name="Root" CornerRadius="8" Padding="8" BorderThickness="1"
-          Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-          BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
-          DragDrop.AllowDrop="True">
+  <UserControl.Styles>
+    <Style Selector="Button.crumb">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="6,3" />
+      <Setter Property="Foreground" Value="{DynamicResource Ferry.Ink2}" />
+      <Setter Property="FontSize" Value="13" />
+    </Style>
+    <Style Selector="ItemsControl#Crumbs > ContentPresenter:nth-last-child(1) Button.crumb">
+      <Setter Property="Foreground" Value="{DynamicResource Ferry.Ink}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="ItemsControl#Crumbs > ContentPresenter:nth-child(1) TextBlock.sep">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="TextBlock.colHead">
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="Foreground" Value="{DynamicResource Ferry.Muted}" />
+      <Setter Property="LetterSpacing" Value="0.6" />
+    </Style>
+    <Style Selector="ListBox#List > ListBoxItem">
+      <Setter Property="Padding" Value="20,11" />
+      <Setter Property="MinHeight" Value="0" />
+    </Style>
+    <Style Selector="ListBox#List > ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Ferry.RowHover}" />
+    </Style>
+    <Style Selector="ListBox#List > ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Ferry.RowSelected}" />
+    </Style>
+    <Style Selector="ListBox#List > ListBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Ferry.RowSelected}" />
+    </Style>
+    <Style Selector="TextBlock.sizeCol"><Setter Property="Width" Value="80" /></Style>
+    <Style Selector="TextBlock.modCol">
+      <Setter Property="Width" Value="134" />
+      <Setter Property="Margin" Value="16,0,0,0" />
+    </Style>
+    <Style Selector=":is(UserControl).narrow TextBlock.modCol"><Setter Property="IsVisible" Value="False" /></Style>
+    <!-- The row's own button (Open or Send/Get) is always laid out, so rows never change height;
+         it only shows (and takes clicks) while the row is hovered or selected. -->
+    <Style Selector="Button.rowAction">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="Button.rowAction">
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="Height" Value="24" />
+      <Setter Property="Padding" Value="10,0" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.rowAction.on">
+      <Setter Property="IsVisible" Value="True" />
+      <Setter Property="Opacity" Value="0" />
+      <Setter Property="IsHitTestVisible" Value="False" />
+      <Setter Property="Focusable" Value="False" />
+    </Style>
+    <Style Selector="ListBoxItem:pointerover Button.rowAction.on, ListBoxItem:selected Button.rowAction.on">
+      <Setter Property="Opacity" Value="1" />
+      <Setter Property="IsHitTestVisible" Value="True" />
+    </Style>
+  </UserControl.Styles>
+
+  <Border x:Name="Root" Classes="card" Padding="0" ClipToBounds="True" DragDrop.AllowDrop="True">
     <DockPanel>
-      <Grid DockPanel.Dock="Top" ColumnDefinitions="Auto,Auto,*,Auto,Auto" Margin="0,0,0,6">
-        <TextBlock x:Name="TitleText" Grid.Column="0" FontWeight="SemiBold" VerticalAlignment="Center" Margin="4,0,8,0" />
-        <Button Grid.Column="1" Command="{Binding UpCommand}" ToolTip.Tip="Up (Backspace)" Padding="6">
+      <!-- Title + tools -->
+      <Grid DockPanel.Dock="Top" ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto" Margin="14,10,10,8">
+        <TextBlock x:Name="TitleText" Classes="cardTitle" VerticalAlignment="Center" Margin="2,0,10,0" />
+        <!-- Breadcrumbs (click a part to go there) or a typed path -->
+        <Panel Grid.Column="1" Margin="0,0,6,0" MinHeight="30" VerticalAlignment="Center">
+          <ScrollViewer x:Name="CrumbScroller" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
+            <StackPanel Orientation="Horizontal">
+              <TextBlock x:Name="EmptyCrumb" Classes="meta" Margin="6,0" VerticalAlignment="Center" IsVisible="{Binding !Breadcrumbs.Count}" />
+              <ItemsControl x:Name="Crumbs" ItemsSource="{Binding Breadcrumbs}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:Breadcrumb">
+                    <StackPanel Orientation="Horizontal">
+                      <TextBlock Classes="sep" Text="›" Foreground="{DynamicResource Ferry.Muted}" VerticalAlignment="Center" Margin="1,0" />
+                      <Button Classes="crumb" Content="{Binding Label}" ToolTip.Tip="{Binding Path}" CommandParameter="{Binding}"
+                              Command="{Binding $parent[UserControl].((vm:FilePaneViewModel)DataContext).GoToCommand}" />
+                    </StackPanel>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </ScrollViewer>
+          <TextBox x:Name="PathBox" Classes="mono" Text="{Binding Path, Mode=OneWay}" IsVisible="False" />
+        </Panel>
+        <Button Grid.Column="2" Classes="ghost small" Command="{Binding UpCommand}" ToolTip.Tip="Up (Backspace)" Padding="6">
           <ui:FASymbolIcon Symbol="Up" />
         </Button>
-        <TextBox x:Name="PathBox" Grid.Column="2" Margin="6,0" Text="{Binding Path, Mode=OneWay}" />
-        <Button Grid.Column="3" Command="{Binding RefreshCommand}" ToolTip.Tip="Refresh (F5)" Padding="6">
+        <Button x:Name="EditPathButton" Grid.Column="3" Classes="ghost small" ToolTip.Tip="Type a path" Padding="6" Margin="4,0,0,0">
+          <ui:FASymbolIcon Symbol="Edit" />
+        </Button>
+        <Button Grid.Column="4" Classes="ghost small" Command="{Binding RefreshCommand}" ToolTip.Tip="Refresh (F5)" Padding="6" Margin="4,0,0,0">
           <ui:FASymbolIcon Symbol="Refresh" />
         </Button>
-        <Button Grid.Column="4" Command="{Binding NewFolderCommand}" ToolTip.Tip="New folder" Padding="6" Margin="4,0,0,0">
+        <Button Grid.Column="5" Classes="ghost small" Command="{Binding NewFolderCommand}" ToolTip.Tip="New folder" Padding="6" Margin="4,0,0,0">
           <ui:FASymbolIcon Symbol="NewFolder" />
         </Button>
       </Grid>
-      <TextBlock DockPanel.Dock="Bottom" Text="{Binding Error}" Foreground="#F87171" TextWrapping="Wrap" Margin="4,6,4,0"
+
+
+      <TextBlock DockPanel.Dock="Bottom" Classes="error" Text="{Binding Error}" TextWrapping="Wrap" Margin="16,6,16,10"
                  IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-      <Grid DockPanel.Dock="Top" ColumnDefinitions="28,*,90,130" Margin="12,0,12,4" Opacity="0.6">
-        <TextBlock Grid.Column="1" Text="Name" FontSize="12" />
-        <TextBlock Grid.Column="2" Text="Size" FontSize="12" HorizontalAlignment="Right" />
-        <TextBlock Grid.Column="3" Text="Modified" FontSize="12" Margin="16,0,0,0" />
-      </Grid>
+
+      <!-- Column header -->
+      <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource Ferry.LineInner}" BorderThickness="0,1,0,1" Padding="20,7">
+        <Grid ColumnDefinitions="30,*,Auto,Auto,Auto">
+          <TextBlock Grid.Column="1" Classes="colHead" Text="NAME" />
+          <TextBlock Grid.Column="3" Classes="colHead sizeCol" Text="SIZE" TextAlignment="Right" />
+          <TextBlock Grid.Column="4" Classes="colHead modCol" Text="MODIFIED" />
+        </Grid>
+      </Border>
+
       <Panel>
-        <ListBox x:Name="List" ItemsSource="{Binding Entries}" SelectionMode="Multiple" Background="Transparent">
+        <ListBox x:Name="List" ItemsSource="{Binding Entries}" SelectionMode="Multiple" Background="Transparent" Padding="0">
           <ListBox.ItemTemplate>
             <DataTemplate x:DataType="vm:FileEntryViewModel">
-              <Grid ColumnDefinitions="28,*,90,130">
-                <ui:FASymbolIcon Symbol="Folder" Foreground="#14B8A6" IsVisible="{Binding IsDirectory}" />
-                <ui:FASymbolIcon Symbol="Document" IsVisible="{Binding !IsDirectory}" Opacity="0.8" />
-                <TextBlock Grid.Column="1" Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                <TextBlock Grid.Column="2" Text="{Binding SizeText}" HorizontalAlignment="Right" VerticalAlignment="Center" Opacity="0.7" />
-                <TextBlock Grid.Column="3" Text="{Binding ModifiedText}" Margin="16,0,0,0" VerticalAlignment="Center" Opacity="0.7" />
-              </Grid>
+              <Panel>
+                <Border Width="3" Margin="-20,-11,0,-11" HorizontalAlignment="Left" Background="{DynamicResource Ferry.Mint}"
+                        IsVisible="{Binding $parent[ListBoxItem].IsSelected}" />
+                <Grid ColumnDefinitions="30,*,Auto,Auto,Auto">
+                  <ui:FASymbolIcon Symbol="Folder" Foreground="{DynamicResource Ferry.Amber}" IsVisible="{Binding IsDirectory}" HorizontalAlignment="Left" />
+                  <ui:FASymbolIcon Symbol="Document" Foreground="{DynamicResource Ferry.Violet}" IsVisible="{Binding IsPackage}" HorizontalAlignment="Left" />
+                  <ui:FASymbolIcon Symbol="Document" Foreground="{DynamicResource Ferry.Ink2}" IsVisible="{Binding IsPlainFile}" HorizontalAlignment="Left" />
+                  <TextBlock Grid.Column="1" Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                             Foreground="{DynamicResource Ferry.Ink}" ToolTip.Tip="{Binding Name}" />
+                  <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="8,-3,0,-3" VerticalAlignment="Center">
+                    <Button Classes="small rowAction" Classes.on="{Binding IsDirectory}" Content="Open" CommandParameter="{Binding}"
+                            Command="{Binding $parent[UserControl].((vm:FilePaneViewModel)DataContext).QuickActionCommand}" />
+                    <Button Classes="small rowAction" Classes.on="{Binding !IsDirectory}" CommandParameter="{Binding}"
+                            Content="{Binding $parent[UserControl].((vm:FilePaneViewModel)DataContext).TransferVerb}"
+                            Command="{Binding $parent[UserControl].((vm:FilePaneViewModel)DataContext).QuickActionCommand}" />
+                  </StackPanel>
+                  <TextBlock Grid.Column="3" Classes="mono sizeCol" Text="{Binding SizeText}" TextAlignment="Right" VerticalAlignment="Center"
+                             FontSize="12.5" Foreground="{DynamicResource Ferry.Muted}" />
+                  <TextBlock Grid.Column="4" Classes="mono modCol" Text="{Binding ModifiedText}" VerticalAlignment="Center"
+                             FontSize="12.5" Foreground="{DynamicResource Ferry.Muted}" TextTrimming="CharacterEllipsis" />
+                </Grid>
+              </Panel>
             </DataTemplate>
           </ListBox.ItemTemplate>
         </ListBox>
-        <ProgressBar IsIndeterminate="True" VerticalAlignment="Top" IsVisible="{Binding IsBusy}" />
+        <ProgressBar IsIndeterminate="True" VerticalAlignment="Top" IsVisible="{Binding IsBusy}" Foreground="{DynamicResource Ferry.Mint}" />
       </Panel>
     </DockPanel>
   </Border>

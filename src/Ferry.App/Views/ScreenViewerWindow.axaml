@@ -4,15 +4,21 @@
         x:Class="Ferry.App.Views.ScreenViewerWindow"
         x:DataType="vm:ScreenViewerViewModel"
         Title="{Binding Title}" Width="1280" Height="800" MinWidth="480" MinHeight="320"
-        Background="#111111">
+        Background="{DynamicResource Ferry.Bg}">
   <DockPanel>
-    <Border DockPanel.Dock="Top" Background="#1F1F1F" Padding="10,6">
-      <Grid ColumnDefinitions="*,Auto,Auto">
-        <TextBlock x:Name="StatusLine" Text="{Binding StatusText}" VerticalAlignment="Center" Opacity="0.85"
-                   TextTrimming="CharacterEllipsis" />
-        <Button x:Name="RefreshButton" Grid.Column="1" Content="Refresh" Margin="8,0" IsEnabled="{Binding IsStreaming}"
+    <!-- Header bar: status on the left (never clipped at its start), actions on the right. -->
+    <Border x:Name="HeaderBar" DockPanel.Dock="Top" Background="{DynamicResource Ferry.Sidebar}" Padding="14,8,10,8"
+            BorderBrush="{DynamicResource Ferry.Line}" BorderThickness="0,0,0,1">
+      <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="10">
+        <Panel VerticalAlignment="Center">
+          <Ellipse Width="8" Height="8" Fill="{DynamicResource Ferry.Mint}" IsVisible="{Binding IsStreaming}" />
+          <Ellipse Width="8" Height="8" Fill="{DynamicResource Ferry.Offline}" IsVisible="{Binding !IsStreaming}" />
+        </Panel>
+        <TextBlock x:Name="StatusLine" Grid.Column="1" Classes="mono" Text="{Binding StatusText}" VerticalAlignment="Center"
+                   FontSize="12.5" Foreground="{DynamicResource Ferry.Ink2}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding StatusText}" />
+        <Button x:Name="RefreshButton" Grid.Column="2" Classes="ghost small" Content="Refresh" IsEnabled="{Binding IsStreaming}"
                 Command="{Binding RefreshCommand}" ToolTip.Tip="Ask the host for a fresh full picture" />
-        <Button x:Name="DisconnectButton" Grid.Column="2" Content="Disconnect" Command="{Binding DisconnectCommand}" />
+        <Button x:Name="DisconnectButton" Grid.Column="3" Classes="danger small" Content="Disconnect" Command="{Binding DisconnectCommand}" />
       </Grid>
     </Border>
     <Grid>
@@ -20,8 +26,17 @@
       <Image x:Name="Picture" Stretch="Uniform" RenderOptions.BitmapInterpolationMode="HighQuality" />
       <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8" MaxWidth="560"
                   IsVisible="{Binding !IsStreaming}">
-        <TextBlock Text="{Binding StatusText}" FontSize="16" TextWrapping="Wrap" TextAlignment="Center" Foreground="#DDDDDD" />
+        <TextBlock Text="{Binding StatusText}" FontSize="16" TextWrapping="Wrap" TextAlignment="Center" Foreground="{DynamicResource Ferry.Ink2}" />
       </StackPanel>
+      <!-- The host locked its screen: keep the last picture, dimmed, with a note. -->
+      <Border x:Name="PausedOverlay" Background="{DynamicResource Ferry.Overlay}" IsVisible="{Binding IsHostPaused}">
+        <Border Classes="card" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="22,16">
+          <StackPanel Orientation="Horizontal" Spacing="12">
+            <Ellipse Width="10" Height="10" Fill="{DynamicResource Ferry.Amber}" VerticalAlignment="Center" />
+            <TextBlock Classes="cardTitle" Text="{x:Static vm:ScreenViewerViewModel.PausedText}" VerticalAlignment="Center" />
+          </StackPanel>
+        </Border>
+      </Border>
     </Grid>
   </DockPanel>
 </Window>

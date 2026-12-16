@@ -22,6 +22,43 @@ public class ScreenClientTests
     private static readonly ScreenCredentials Password = new(ScreenHost.User, ScreenHost.Pass, null);
 
     [Fact]
+    public async Task The_viewer_hears_when_the_host_screen_is_locked_and_back()
+    {
+        await using var h = await ScreenHost.StartAsync(o => o.UnavailableTimeout = TimeSpan.FromSeconds(5));
+        await using var c = Client(h, h.Fingerprint, new Trust(true));
+        var paused = new List<bool>();
+        c.PausedChanged += paused.Add;
+        await c.ConnectAsync(Password, null, CancellationToken.None);
+        await using var frames = c.FramesAsync(CancellationToken.None).GetAsyncEnumerator();
+        Assert.True(await frames.MoveNextAsync());
+        h.Log.Unavailable = true;
+        var next = frames.MoveNextAsync().AsTask(); // waits: no frames while paused
+        await WaitUntil(() => paused.Count == 1);
+        h.Log.Unavailable = false;
+        Assert.True(await next);
+        await WaitUntil(() => paused.Count == 2);
+        Assert.Equal([true, false], paused);
+    }
+
+    [Fact]
+    public async Task A_host_that_never_sends_paused_streams_as_before()
+    {
+        // Stands in for a Ferry 0.5 host: it ignores the feature.
+        await using var h = await ScreenHost.StartAsync(o => { o.UnavailableTimeout = TimeSpan.FromSeconds(5); o.SendPaused = false; });
+        await using var c = Client(h, h.Fingerprint, new Trust(true));
+        var paused = new List<bool>();
+        c.PausedChanged += paused.Add;
+        await c.ConnectAsync(Password, null, CancellationToken.None);
+        await using var frames = c.FramesAsync(CancellationToken.None).GetAsyncEnumerator();
+        Assert.True(await frames.MoveNextAsync());
+        h.Log.Unavailable = true;
+        await WaitUntil(() => h.Activity.Any(a => a.Contains("picture paused")));
+        h.Log.Unavailable = false;
+        Assert.True(await frames.MoveNextAsync());
+        Assert.Empty(paused);
+    }
+
+    [Fact]
     public async Task Unknown_certificate_asks_and_declining_sends_nothing()
     {
         await using var h = await ScreenHost.StartAsync();

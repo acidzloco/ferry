@@ -1,0 +1,145 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Ferry.App.ViewModels"
+             x:Class="Ferry.App.Views.OverviewPage"
+             x:DataType="vm:OverviewViewModel">
+  <UserControl.Styles>
+    <Style Selector="Path.glyph">
+      <Setter Property="Stroke" Value="{DynamicResource Ferry.Ink2}" />
+      <Setter Property="StrokeThickness" Value="1.6" />
+      <Setter Property="StrokeJoin" Value="Round" />
+      <Setter Property="StrokeLineCap" Value="Round" />
+      <Setter Property="Width" Value="19" />
+      <Setter Property="Height" Value="19" />
+      <Setter Property="Stretch" Value="Uniform" />
+    </Style>
+    <Style Selector="Path.glyph.ps5"><Setter Property="Stroke" Value="{DynamicResource Ferry.Violet}" /></Style>
+    <Style Selector="Path.glyph.phone"><Setter Property="Stroke" Value="{DynamicResource Ferry.Amber}" /></Style>
+    <Style Selector="Path.glyph.pc"><Setter Property="Stroke" Value="{DynamicResource Ferry.Mint}" /></Style>
+    <Style Selector="TextBlock.key">
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="Foreground" Value="{DynamicResource Ferry.Muted}" />
+    </Style>
+  </UserControl.Styles>
+
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+    <StackPanel Margin="36,30" Spacing="18">
+      <!-- Header -->
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel Spacing="4">
+          <TextBlock Classes="title" Text="Your devices" />
+          <TextBlock Classes="meta" Text="This PC and the devices you saved in Sites." TextTrimming="CharacterEllipsis" />
+        </StackPanel>
+        <Button Grid.Column="1" Classes="ghost" Content="+ Add device" VerticalAlignment="Center" Command="{Binding AddDeviceCommand}" />
+      </Grid>
+
+      <Grid x:Name="MainGrid" ColumnDefinitions="3*,2*" RowDefinitions="Auto,Auto" ColumnSpacing="18" RowSpacing="18">
+        <!-- Featured: this PC -->
+        <Border x:Name="FeaturedCard" Classes="card" Padding="26" VerticalAlignment="Top">
+          <StackPanel Spacing="14">
+            <StackPanel Orientation="Horizontal" Spacing="10">
+              <Border Classes="pill">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <Ellipse Width="8" Height="8" Fill="{DynamicResource Ferry.Mint}" VerticalAlignment="Center" />
+                  <TextBlock Text="This PC" FontSize="12.5" Foreground="{DynamicResource Ferry.Ink2}" />
+                </StackPanel>
+              </Border>
+              <TextBlock Classes="meta mono" Text="{Binding ThisPc.Address}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+            </StackPanel>
+            <TextBlock x:Name="ThisPcName" Classes="hero" Text="{Binding ThisPc.Name}" TextTrimming="CharacterEllipsis" />
+            <TextBlock Text="{Binding ThisPc.Description}" Foreground="{DynamicResource Ferry.Ink2}" FontSize="14.5" TextTrimming="CharacterEllipsis" />
+            <Border BorderBrush="{DynamicResource Ferry.LineInner}" BorderThickness="0,1,0,1" Padding="0,12">
+              <Grid ColumnDefinitions="*,*" ColumnSpacing="14">
+                <StackPanel Spacing="3">
+                  <TextBlock Classes="key" Text="SERVER" />
+                  <TextBlock Classes="mono" Text="{Binding ThisPc.ServerText}" FontSize="13" Foreground="{DynamicResource Ferry.Ink}" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Spacing="3">
+                  <TextBlock Classes="key" Text="REMOTE SCREEN" />
+                  <TextBlock Classes="mono" Text="{Binding ThisPc.ScreenText}" FontSize="13" Foreground="{DynamicResource Ferry.Ink}" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+              </Grid>
+            </Border>
+            <WrapPanel ItemSpacing="10" LineSpacing="10">
+              <Button Classes="primary" Content="Files" Command="{Binding OpenBrowseCommand}" ToolTip.Tip="Browse this PC and your servers" />
+              <Button Classes="ghost" Content="Remote screen" Command="{Binding OpenScreenPageCommand}" ToolTip.Tip="Share this PC's screen" />
+            </WrapPanel>
+          </StackPanel>
+        </Border>
+
+        <!-- Saved devices -->
+        <Panel x:Name="DevicesPanel" Grid.Column="1">
+          <Border Classes="card" IsVisible="{Binding !HasDevices}" VerticalAlignment="Top">
+            <StackPanel Spacing="10">
+              <TextBlock Classes="cardTitle" Text="No devices yet" />
+              <TextBlock Classes="meta" Text="Add your rig, PS5 or phone in Sites and it shows up here." TextWrapping="Wrap" />
+              <Button Classes="ghost small" Content="+ Add device" Command="{Binding AddDeviceCommand}" />
+            </StackPanel>
+          </Border>
+          <ItemsControl x:Name="DevicesList" ItemsSource="{Binding Devices}" IsVisible="{Binding HasDevices}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate><StackPanel Spacing="14" /></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:DeviceCardViewModel">
+                <Border Classes="card" Padding="16">
+                  <StackPanel Spacing="10">
+                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                      <Border Classes="glyph">
+                        <Path Classes="glyph" Classes.pc="{Binding IsPc}" Classes.ps5="{Binding IsPs5}" Classes.phone="{Binding IsPhone}"
+                              Data="{Binding Glyph}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                      </Border>
+                      <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Classes="cardTitle" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Classes="meta" Text="{Binding Subtitle}" />
+                      </StackPanel>
+                      <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <Ellipse Width="8" Height="8" Fill="{DynamicResource Ferry.Mint}" IsVisible="{Binding IsOnline}" VerticalAlignment="Center" />
+                        <Ellipse Width="8" Height="8" Fill="{DynamicResource Ferry.Offline}" IsVisible="{Binding !IsOnline}" VerticalAlignment="Center" />
+                        <TextBlock Classes="meta" Text="{Binding StatusText}" />
+                      </StackPanel>
+                    </Grid>
+                    <TextBlock Classes="mono meta" Text="{Binding Address}" TextTrimming="CharacterEllipsis" />
+                    <WrapPanel ItemSpacing="8" LineSpacing="8">
+                      <Button Classes="small" Content="Files" CommandParameter="{Binding}"
+                              Command="{Binding $parent[UserControl].((vm:OverviewViewModel)DataContext).FilesCommand}" />
+                      <Button Classes="small" Content="View screen" CommandParameter="{Binding}" IsVisible="{Binding CanViewScreen}"
+                              Command="{Binding $parent[UserControl].((vm:OverviewViewModel)DataContext).ViewScreenCommand}" />
+                      <Button Classes="small" Content="Play" CommandParameter="{Binding}" IsVisible="{Binding HasPlay}"
+                              IsEnabled="{Binding CanPlay}" ToolTip.Tip="{Binding PlayTooltip}" ToolTip.ShowOnDisabled="True"
+                              Command="{Binding $parent[UserControl].((vm:OverviewViewModel)DataContext).PlayCommand}" />
+                    </WrapPanel>
+                  </StackPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </Panel>
+      </Grid>
+
+      <!-- AI helpers (off; nothing runs in this version) -->
+      <Panel>
+        <Rectangle Stroke="{DynamicResource Ferry.Line}" StrokeThickness="1" StrokeDashArray="4,3" RadiusX="16" RadiusY="16" />
+        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="16" Margin="22,18">
+          <StackPanel Orientation="Horizontal" Spacing="-6" VerticalAlignment="Center">
+            <Border Width="28" Height="28" CornerRadius="14" Background="{DynamicResource Ferry.Mint}">
+              <TextBlock Text="C" Foreground="{DynamicResource Ferry.OnMint}" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
+            <Border Width="28" Height="28" CornerRadius="14" Background="{DynamicResource Ferry.Amber}">
+              <TextBlock Text="G" Foreground="{DynamicResource Ferry.OnMint}" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
+            <Border Width="28" Height="28" CornerRadius="14" Background="{DynamicResource Ferry.Violet}">
+              <TextBlock Text="D" Foreground="{DynamicResource Ferry.OnMint}" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
+          </StackPanel>
+          <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+            <TextBlock Classes="cardTitle" Text="AI helpers are off" />
+            <TextBlock Classes="meta" TextWrapping="Wrap"
+                       Text="Later, AI assistants can be allowed to list and move files through Ferry (MCP). Nothing is shared until you turn it on." />
+          </StackPanel>
+          <Button Grid.Column="2" Classes="ghost small" Content="Turn on in Settings" VerticalAlignment="Center" Command="{Binding OpenSettingsCommand}" />
+        </Grid>
+      </Panel>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

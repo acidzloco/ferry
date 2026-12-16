@@ -20,6 +20,8 @@ public sealed partial class BrowseViewModel : ObservableObject
         Local = new LocalPaneViewModel(dialogs);
         Remote = new RemotePaneViewModel(Connection, dialogs);
         Queue = new QueueViewModel(ticker, dialogs);
+        Local.TransferRequested = entries => UploadPathsAsync(entries.Select(e => e.FullPath).ToList(), Remote.Path);
+        Remote.TransferRequested = entries => DownloadEntriesAsync(entries, Local.Path);
         Connection.Connected += () => Queue.Attach(Connection.Queue);
         Connection.Disconnected += () =>
         {

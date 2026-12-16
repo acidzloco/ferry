@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
@@ -41,10 +42,13 @@ public class PagesTests
         public void Dispose() => Dir.Dispose();
     }
 
+    /// <summary>Shows the window on Browse (Overview is the start page; these tests are about the other pages).</summary>
     private static MainWindow Show(MainViewModel vm)
     {
         var w = new MainWindow { DataContext = vm };
         w.Show();
+        vm.Go("browse");
+        Dispatcher.UIThread.RunJobs();
         return w;
     }
 
@@ -62,6 +66,91 @@ public class PagesTests
         }
     }
 
+    [AvaloniaTheory]
+    [InlineData("screen")]
+    [InlineData("server")]
+    [InlineData("sites")]
+    [InlineData("settings")]
+    [InlineData("browse")]
+    public void Page_fits_900x560(string key)
+    {
+        using var world = new World();
+        var w = new MainWindow { DataContext = world.Main, Width = 900, Height = 560 };
+        w.Show();
+        world.Main.Go(key);
+        Dispatcher.UIThread.RunJobs();
+        var host = w.GetVisualDescendants().OfType<ContentControl>().Single(c => c.Name == "PageHost");
+        if (Environment.GetEnvironmentVariable("FERRY_FIT_SHOTS") is { } fitDir)
+            w.CaptureRenderedFrame()?.Save(Path.Combine(fitDir, key + "-900.png"), Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
+        var right = host.Bounds.Width;
+        static bool IsInput(Visual v) => v is Button or TextBox or ComboBox or ToggleSwitch or CheckBox;
+        var inputs = host.GetVisualDescendants().OfType<Control>()
+            .Where(c => IsInput(c) && c.IsEffectivelyVisible && !c.GetVisualAncestors().Any(a => IsInput(a) || a is Avalonia.Controls.Primitives.ScrollBar))
+            .Select(c => (Control: c, Rect: new Rect(c.TranslatePoint(new Point(0, 0), host)!.Value, c.Bounds.Size)))
+            .ToList();
+        static string Label(Control c) => c is ContentControl { Content: string s } ? s : c.Name ?? ToolTip.GetTip(c)?.ToString() ?? c.GetType().Name;
+        foreach (var (c, r) in inputs)
+        {
+            Assert.True(r.Right <= right + 0.5, $"{key}: '{Label(c)}' runs off the page ({r.Right} > {right})");
+            var slot = c.Bounds.Width + c.Margin.Left + c.Margin.Right;
+            Assert.True(slot + 0.5 >= c.DesiredSize.Width, $"{key}: '{Label(c)}' is squeezed ({slot} < {c.DesiredSize.Width})");
+        }
+        for (var i = 0; i < inputs.Count; i++)
+            for (var j = i + 1; j < inputs.Count; j++)
+            {
+                var overlap = inputs[i].Rect.Intersect(inputs[j].Rect);
+                Assert.True(overlap.Width < 1 || overlap.Height < 1,
+                    $"{key}: '{Label(inputs[i].Control)}' overlaps '{Label(inputs[j].Control)}'");
+            }
+        foreach (var t in host.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible && !string.IsNullOrEmpty(t.Text)))
+        {
+            var x = t.TranslatePoint(new Point(0, 0), host)!.Value.X;
+            Assert.True(x >= -0.5, $"{key}: '{t.Text}' starts left of the page");
+            Assert.True(t.Bounds.Width >= 1, $"{key}: '{t.Text}' has no room (squeezed to nothing)");
+        }
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Browse_at_900x560_with_a_transfer_still_shows_files()
+    {
+        using var world = new World();
+        var w = new MainWindow { DataContext = world.Main, Width = 900, Height = 560 };
+        w.Show();
+        world.Main.Go("browse");
+        for (var i = 0; i < 8; i++) File.WriteAllText(world.Dir.Combine($"f{i}.txt"), "x");
+        await world.Main.Browse!.Local.NavigateAsync(world.Dir.Path);
+        world.Main.Browse.Queue.Rows.Add(new TransferRowViewModel(Guid.NewGuid())); // a transfer is showing
+        Dispatcher.UIThread.RunJobs();
+
+        var list = Find<FilePaneView>(w, "LocalPane").GetVisualDescendants().OfType<ListBox>().Single(l => l.Name == "List");
+        var row = list.GetVisualDescendants().OfType<ListBoxItem>().First().Bounds.Height;
+        Assert.True(list.Bounds.Height >= 3 * row, $"only {list.Bounds.Height:0} px for files ({row:0} px rows) under a transfer");
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task A_row_keeps_its_height_when_its_button_shows()
+    {
+        using var world = new World();
+        var w = Show(world.Main);
+        File.WriteAllText(world.Dir.Combine("a.txt"), "x");
+        File.WriteAllText(world.Dir.Combine("b.txt"), "x");
+        await world.Main.Browse!.Local.NavigateAsync(world.Dir.Path);
+        Dispatcher.UIThread.RunJobs();
+        var list = Find<FilePaneView>(w, "LocalPane").GetVisualDescendants().OfType<ListBox>().Single(l => l.Name == "List");
+        var items = list.GetVisualDescendants().OfType<ListBoxItem>().ToList();
+        var before = items.Select(i => i.Bounds.Height).ToList();
+
+        list.SelectedIndex = 0; // selected rows show their Send button
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Contains(items[0].GetVisualDescendants().OfType<Button>(), b => b.Content as string == "Send" && b.Opacity > 0.99 && b.IsHitTestVisible);
+        Assert.DoesNotContain(items[1].GetVisualDescendants().OfType<Button>(), b => b.Content as string == "Send" && (b.Opacity > 0 || b.IsHitTestVisible));
+        Assert.Equal(before, items.Select(i => i.Bounds.Height).ToList());
+        w.Close();
+    }
+
     [AvaloniaFact]
     public void Every_page_renders_with_its_key_controls()
     {
@@ -72,14 +161,14 @@ public class PagesTests
         Find<FilePaneView>(w, "RemotePane");
         Find<ListBox>(w, "QueueGrid");
 
-        world.Main.SelectedPage = world.Main.Pages[1];
+        world.Main.Go("server");
         Dispatcher.UIThread.RunJobs();
         Find<ToggleSwitch>(w, "ServerToggle");
         var startWithWindows = Find<CheckBox>(w, "StartWithWindowsBox");
         Assert.True(Find<CheckBox>(w, "CloseToTrayBox").IsChecked);
         Assert.False(startWithWindows.IsChecked);
 
-        world.Main.SelectedPage = world.Main.Pages[2];
+        world.Main.Go("screen");
         Assert.Equal("screen", world.Main.SelectedPage.Key);
         Dispatcher.UIThread.RunJobs();
         Assert.Equal("Off", Find<ComboBox>(w, "ScreenModeBox").SelectedItem is ModeOption m ? m.Title : null);
@@ -89,17 +178,17 @@ public class PagesTests
         Find<ItemsControl>(w, "ScreenDevicesList");
         Find<Button>(w, "StopSharingButton");
 
-        world.Main.SelectedPage = world.Main.Pages[3];
+        world.Main.Go("sites");
         Dispatcher.UIThread.RunJobs();
         Find<ListBox>(w, "SitesList");
 
-        world.Main.SelectedPage = world.Main.Pages[4];
+        world.Main.Go("settings");
         Dispatcher.UIThread.RunJobs();
         Find<ComboBox>(w, "ThemeBox").SelectedItem = "Light";
         Assert.Equal("Light", world.AppliedTheme);
         Assert.Equal("Light", world.Settings.Theme);
 
-        world.Main.SelectedPage = world.Main.Pages[0];
+        world.Main.Go("browse");
         Dispatcher.UIThread.RunJobs();
         Find<TextBox>(w, "QuickConnectHost"); // same page instance comes back
     }
@@ -139,7 +228,7 @@ public class PagesTests
     {
         using var world = new World();
         var w = Show(world.Main);
-        world.Main.SelectedPage = world.Main.Pages[1];
+        world.Main.Go("server");
         Dispatcher.UIThread.RunJobs();
         var toggle = Find<ToggleSwitch>(w, "ServerToggle");
         toggle.IsChecked = true;

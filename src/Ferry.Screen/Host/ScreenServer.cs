@@ -201,7 +201,10 @@ public sealed class ScreenServer
                 await RefuseBusyAsync(ssl, name, ip);
                 return;
             }
-            session = new Session(this, ssl, name, ip, hello.DevicePublicKey, serverCt, () => client.Close(), LeavePending);
+            session = new Session(this, ssl, name, ip, hello.DevicePublicKey, serverCt, () => client.Close(), LeavePending)
+            {
+                WantsPaused = _options.SendPaused && hello.Features?.Contains(ScreenProtocol.FeaturePaused) == true,
+            };
             await session.RunAsync();
         }
         catch (Exception e) when (e is IOException or AuthenticationException or OperationCanceledException or SocketException
@@ -310,6 +313,9 @@ public sealed class ScreenServer
         public string DeviceKey { get; } = Convert.ToBase64String(key);
         public ScreenSessionInfo? Info { get; private set; }
         public bool Streamed => Info != null;
+
+        /// <summary>The viewer said it understands <see cref="Paused"/>.</summary>
+        public bool WantsPaused { get; init; }
         public volatile ScreenScope? PendingScope;
 
         public void End(string reason)
@@ -483,7 +489,10 @@ public sealed class ScreenServer
                         // Locked, UAC / sign-in screen, monitor gone: tell the viewer rather than freeze if it lasts.
                         var now = Environment.TickCount64;
                         if (unavailableSince == null && sentAny)
+                        {
                             server.Log($"Remote screen: picture paused for {name} — the screen is locked or can't be shown");
+                            if (WantsPaused) await Send(new Paused(true));
+                        }
                         unavailableSince ??= now;
                         if (now - unavailableSince.Value > (long)o.UnavailableTimeout.TotalMilliseconds)
                         {
@@ -492,7 +501,11 @@ public sealed class ScreenServer
                         }
                         continue;
                     }
-                    if (unavailableSince != null && sentAny) server.Log($"Remote screen: picture back for {name}");
+                    if (unavailableSince != null && sentAny)
+                    {
+                        server.Log($"Remote screen: picture back for {name}");
+                        if (WantsPaused) await Send(new Paused(false));
+                    }
                     sentAny = true;
                     unavailableSince = null;
                     if (Admit(frame) is not { } wirePts) continue;

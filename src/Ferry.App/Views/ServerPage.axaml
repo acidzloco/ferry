@@ -5,33 +5,24 @@
              xmlns:core="using:Ferry.Core.Server"
              x:Class="Ferry.App.Views.ServerPage"
              x:DataType="vm:ServerViewModel">
-  <UserControl.Styles>
-    <Style Selector="Border.card">
-      <Setter Property="CornerRadius" Value="8" />
-      <Setter Property="Padding" Value="14" />
-      <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
-    </Style>
-  </UserControl.Styles>
   <ScrollViewer>
-    <StackPanel Margin="16" Spacing="12">
+    <StackPanel Margin="28,24" Spacing="16">
       <!-- Status -->
       <Border Classes="card">
         <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto">
-          <Ellipse Width="14" Height="14" Fill="#22C55E" IsVisible="{Binding IsRunning}" VerticalAlignment="Center" />
-          <Ellipse Width="14" Height="14" Fill="#6B7280" IsVisible="{Binding !IsRunning}" VerticalAlignment="Center" />
+          <Ellipse Width="14" Height="14" Fill="{DynamicResource Ferry.Mint}" IsVisible="{Binding IsRunning}" VerticalAlignment="Center" />
+          <Ellipse Width="14" Height="14" Fill="{DynamicResource Ferry.Offline}" IsVisible="{Binding !IsRunning}" VerticalAlignment="Center" />
           <StackPanel Grid.Column="1" Margin="12,0">
-            <TextBlock Text="Ferry server" FontSize="20" FontWeight="SemiBold" />
-            <TextBlock Text="{Binding StatusText}" Opacity="0.7" />
+            <TextBlock Classes="title" Text="Ferry server" />
+            <TextBlock Classes="meta" Text="{Binding StatusText}" />
           </StackPanel>
           <ToggleSwitch x:Name="ServerToggle" Grid.Column="2" OnContent="On" OffContent="Off" VerticalAlignment="Center" />
           <StackPanel Grid.Row="1" Grid.ColumnSpan="3" Margin="0,8,0,0" Spacing="4">
-            <TextBlock Text="{Binding Error}" Foreground="#F87171" TextWrapping="Wrap"
+            <TextBlock Classes="error" Text="{Binding Error}" TextWrapping="Wrap"
                        IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-            <TextBlock Text="{Binding Warning}" Foreground="#FBBF24" TextWrapping="Wrap"
+            <TextBlock Classes="warning" Text="{Binding Warning}" TextWrapping="Wrap"
                        IsVisible="{Binding Warning, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-            <TextBlock Text="Settings changed — turn the server off and on to apply." Foreground="#FBBF24" IsVisible="{Binding RestartNeeded}" />
+            <TextBlock Classes="warning" Text="Settings changed — turn the server off and on to apply." IsVisible="{Binding RestartNeeded}" />
           </StackPanel>
         </Grid>
       </Border>
@@ -39,7 +30,7 @@
       <!-- Addresses -->
       <Border Classes="card" IsVisible="{Binding IsRunning}">
         <StackPanel Spacing="6">
-          <TextBlock Text="Connect to" FontWeight="SemiBold" />
+          <TextBlock Classes="cardTitle" Text="Connect to" />
           <ItemsControl ItemsSource="{Binding Addresses}">
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="x:String">
@@ -47,7 +38,7 @@
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
-          <TextBlock Text="Certificate fingerprint (clients should see the same):" Opacity="0.7" Margin="0,6,0,0" />
+          <TextBlock Classes="meta" Text="Certificate fingerprint (clients should see the same):" Margin="0,6,0,0" />
           <SelectableTextBlock Text="{Binding Fingerprint}" FontFamily="Consolas,monospace" FontSize="11" TextWrapping="Wrap" />
         </StackPanel>
       </Border>
@@ -56,20 +47,20 @@
       <Border Classes="card">
         <StackPanel Spacing="6">
           <Grid ColumnDefinitions="*,Auto">
-            <TextBlock Text="Users" FontWeight="SemiBold" VerticalAlignment="Center" />
-            <Button Grid.Column="1" Classes="accent" Content="Add user" Command="{Binding NewUserCommand}" />
+            <TextBlock Classes="cardTitle" Text="Users" VerticalAlignment="Center" />
+            <Button Grid.Column="1" Classes="primary" Content="Add user" Command="{Binding NewUserCommand}" />
           </Grid>
-          <TextBlock Text="No users yet. Add one to share a folder." Opacity="0.6" IsVisible="{Binding !Users.Count}" />
+          <TextBlock Classes="meta" Text="No users yet. Add one to share a folder." IsVisible="{Binding !Users.Count}" />
           <ItemsControl ItemsSource="{Binding Users}">
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="core:FtpUser">
                 <Grid ColumnDefinitions="140,*,Auto,Auto,Auto" Margin="0,2">
-                  <TextBlock Text="{Binding Name}" FontWeight="SemiBold" VerticalAlignment="Center" />
-                  <TextBlock Grid.Column="1" Text="{Binding RootPath}" Opacity="0.7" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                  <TextBlock Grid.Column="2" Text="read-only" Opacity="0.7" Margin="8,0" VerticalAlignment="Center" IsVisible="{Binding ReadOnly}" />
-                  <Button Grid.Column="3" Content="Edit" Margin="4,0" CommandParameter="{Binding}"
+                  <TextBlock Classes="cardTitle" Text="{Binding Name}" VerticalAlignment="Center" />
+                  <TextBlock Classes="meta" Grid.Column="1" Text="{Binding RootPath}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                  <TextBlock Classes="meta" Grid.Column="2" Text="read-only" Margin="8,0" VerticalAlignment="Center" IsVisible="{Binding ReadOnly}" />
+                  <Button Classes="ghost small" Grid.Column="3" Content="Edit" Margin="4,0" CommandParameter="{Binding}"
                           Command="{Binding $parent[UserControl].((vm:ServerViewModel)DataContext).EditUserCommand}" />
-                  <Button Grid.Column="4" Content="Remove" CommandParameter="{Binding}"
+                  <Button Classes="danger small" Grid.Column="4" Content="Remove" CommandParameter="{Binding}"
                           Command="{Binding $parent[UserControl].((vm:ServerViewModel)DataContext).RemoveUserCommand}" />
                 </Grid>
               </DataTemplate>
@@ -81,17 +72,17 @@
       <!-- Sessions -->
       <Border Classes="card" IsVisible="{Binding IsRunning}">
         <StackPanel Spacing="6">
-          <TextBlock Text="Connected now" FontWeight="SemiBold" />
-          <TextBlock Text="Nobody is connected." Opacity="0.6" IsVisible="{Binding !Sessions.Count}" />
+          <TextBlock Classes="cardTitle" Text="Connected now" />
+          <TextBlock Classes="meta" Text="Nobody is connected." IsVisible="{Binding !Sessions.Count}" />
           <ItemsControl ItemsSource="{Binding Sessions}">
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:SessionRowViewModel">
                 <Grid ColumnDefinitions="180,120,60,*,70,Auto" Margin="0,2">
-                  <TextBlock Text="{Binding Remote}" VerticalAlignment="Center" FontFamily="Consolas,monospace" />
+                  <TextBlock Classes="mono" Text="{Binding Remote}" VerticalAlignment="Center" />
                   <TextBlock Grid.Column="1" Text="{Binding User}" VerticalAlignment="Center" />
-                  <TextBlock Grid.Column="2" Text="{Binding Security}" VerticalAlignment="Center" Opacity="0.7" />
+                  <TextBlock Classes="meta" Grid.Column="2" Text="{Binding Security}" VerticalAlignment="Center" />
                   <TextBlock Grid.Column="3" Text="{Binding Transfer}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                  <TextBlock Grid.Column="4" Text="{Binding Since}" VerticalAlignment="Center" Opacity="0.7" />
+                  <TextBlock Classes="meta" Grid.Column="4" Text="{Binding Since}" VerticalAlignment="Center" />
                   <Button Grid.Column="5" Content="Kick" CommandParameter="{Binding}"
                           Command="{Binding $parent[UserControl].((vm:ServerViewModel)DataContext).KickCommand}" />
                 </Grid>
@@ -104,8 +95,8 @@
       <!-- Always on -->
       <Border Classes="card">
         <StackPanel Spacing="6">
-          <TextBlock Text="Always on" FontWeight="SemiBold" />
-          <TextBlock Text="So you can reach this PC from your phone even when the window is closed." Opacity="0.7" TextWrapping="Wrap" />
+          <TextBlock Classes="cardTitle" Text="Always on" />
+          <TextBlock Classes="meta" Text="So you can reach this PC from your phone even when the window is closed." TextWrapping="Wrap" />
           <CheckBox Name="StartWithWindowsBox" Content="Start Ferry with Windows (hidden in the tray, server on)" IsChecked="{Binding StartWithWindows}" />
           <CheckBox Name="CloseToTrayBox" Content="Keep running in the tray when I close the window while the server or transfers are running" IsChecked="{Binding CloseToTray}" />
         </StackPanel>
@@ -131,7 +122,7 @@
       <!-- Activity -->
       <Border Classes="card">
         <StackPanel Spacing="6">
-          <TextBlock Text="Activity" FontWeight="SemiBold" />
+          <TextBlock Classes="cardTitle" Text="Activity" />
           <ScrollViewer MaxHeight="260">
             <ItemsControl ItemsSource="{Binding Activity}">
               <ItemsControl.ItemTemplate>

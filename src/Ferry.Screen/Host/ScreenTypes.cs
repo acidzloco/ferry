@@ -59,4 +59,6 @@ public sealed class ScreenServerOptions
     public int MaxPending { get; set; } = 8;
     /// <summary>A screen that can't be captured this long (locked, sign-in screen, monitor gone) ends the session.</summary>
     public TimeSpan UnavailableTimeout { get; set; } = TimeSpan.FromSeconds(30);
+    /// <summary>Tell viewers that ask for it when the picture pauses (false only to model a Ferry 0.5 host in tests).</summary>
+    public bool SendPaused { get; set; } = true;
 }

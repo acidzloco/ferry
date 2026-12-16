@@ -79,6 +79,7 @@ public static class ScreenCodec
         MessageType.RequestKeyframe => typeof(RequestKeyframe),
         MessageType.Ack => typeof(Ack),
         MessageType.Bye => typeof(Bye),
+        MessageType.Paused => typeof(Paused),
         _ => null,
     };
 }

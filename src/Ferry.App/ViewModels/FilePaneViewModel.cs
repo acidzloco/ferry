@@ -17,6 +17,38 @@ public abstract partial class FilePaneViewModel(IDialogService dialogs) : Observ
     public ObservableCollection<FileEntryViewModel> Entries { get; } = [];
     public ObservableCollection<FileEntryViewModel> Selected { get; } = [];
 
+    /// <summary>The path as clickable parts, rebuilt whenever <see cref="Path"/> changes.</summary>
+    public ObservableCollection<Breadcrumb> Breadcrumbs { get; } = [];
+
+    /// <summary>What a file row's quick button says: "Send" here, "Get" on the server.</summary>
+    public abstract string TransferVerb { get; }
+
+    /// <summary>Set by Browse: queues these entries for the other side.</summary>
+    public Func<IReadOnlyList<FileEntryViewModel>, Task>? TransferRequested { get; set; }
+
+    /// <summary>The label of a row's quick button.</summary>
+    public string QuickActionText(FileEntryViewModel entry) => entry.IsDirectory ? "Open" : TransferVerb;
+
+    protected abstract IReadOnlyList<Breadcrumb> SplitPath(string path);
+
+    partial void OnPathChanged(string value)
+    {
+        Breadcrumbs.Clear();
+        foreach (var crumb in SplitPath(value)) Breadcrumbs.Add(crumb);
+    }
+
+    [RelayCommand]
+    private Task GoToAsync(Breadcrumb? crumb) => crumb == null ? Task.CompletedTask : NavigateAsync(crumb.Path);
+
+    /// <summary>A row's quick button: open a folder, send/get a file.</summary>
+    [RelayCommand]
+    private Task QuickActionAsync(FileEntryViewModel? entry) => entry switch
+    {
+        null => Task.CompletedTask,
+        { IsDirectory: true } => NavigateAsync(entry.FullPath),
+        _ => TransferRequested?.Invoke([entry]) ?? Task.CompletedTask,
+    };
+
     protected abstract Task<IReadOnlyList<FileEntryViewModel>> ListAsync(string path, CancellationToken ct);
     /// <summary>Parent folder, or null when already at the top.</summary>
     protected abstract string? ParentOf(string path);

@@ -23,7 +23,11 @@ public sealed partial class QueueViewModel : ObservableObject
     {
         _dialogs = dialogs;
         ticker.Tick += () => _ = TickAsync();
+        Rows.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasRows));
     }
+
+    /// <summary>Any transfer to show (otherwise the panel shrinks to a thin "No transfers" bar).</summary>
+    public bool HasRows => Rows.Count > 0;
 
     public ObservableCollection<TransferRowViewModel> Rows { get; } = [];
 

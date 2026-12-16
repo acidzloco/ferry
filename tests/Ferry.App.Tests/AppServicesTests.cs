@@ -168,7 +168,7 @@ public class AppServicesTests
         using var dir = new TempDir();
         var services = Create(dir);
         Assert.True(await services.StartAsync(trayLaunch: true));
-        Assert.Same(services.Main.Pages[1], services.Main.SelectedPage);
+        Assert.Equal("server", services.Main.SelectedPage.Key);
         Assert.Contains("Add a user", services.Main.Server!.Error);
         await services.ShutdownAsync();
     }

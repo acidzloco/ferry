@@ -2,6 +2,15 @@ using Ferry.Core.Remote;
 
 namespace Ferry.Core.Sites;
 
+/// <summary>What kind of device a site is. Set by the owner (or the PS5 preset), never guessed from name or port.</summary>
+public enum SiteKind { PC, PS5, Phone, Other }
+
+public static class SiteKinds
+{
+    /// <summary>Whether a Ferry remote-screen host can run there (not on a PS5 or a phone).</summary>
+    public static bool HasScreen(SiteKind kind) => kind is SiteKind.PC or SiteKind.Other;
+}
+
 /// <summary>A saved connection. The password lives in the platform secret store, never here.</summary>
 public sealed record Site(Guid Id, string Name, ConnectionProfile ProfileWithoutSecret, string? Folder, string? LastRemotePath, string? LastLocalPath)
 {
@@ -9,6 +18,9 @@ public sealed record Site(Guid Id, string Name, ConnectionProfile ProfileWithout
 
     /// <summary>Remote screen port on this host (sites saved before remote screen load as 2122).</summary>
     public int ScreenPort { get; init; } = DefaultScreenPort;
+
+    /// <summary>The device kind (sites saved before kinds existed load as a PC).</summary>
+    public SiteKind Kind { get; init; } = SiteKind.PC;
 
     /// <summary>The host's remote-screen certificate, pinned on first accept. Separate from the FTP/SFTP pin: an SFTP
     /// host key is not a TLS certificate. Same canonical format (CertificateProvider.Fingerprint).</summary>

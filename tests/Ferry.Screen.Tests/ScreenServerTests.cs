@@ -407,6 +407,40 @@ public class ScreenServerTests
     }
 
     [Fact]
+    public async Task A_viewer_that_knows_paused_is_told_when_the_picture_stops_and_comes_back()
+    {
+        await using var h = await ScreenHost.StartAsync(o => o.UnavailableTimeout = TimeSpan.FromSeconds(5));
+        await using var v = await RawViewer.ConnectAsync(h.Server.Port);
+        await v.ExpectStreamingAsync(await v.LoginAsync("password", ScreenHost.User, ScreenHost.Pass, features: [ScreenProtocol.FeaturePaused]));
+        await v.NextFrameAsync();
+        h.Log.Unavailable = true;
+        Assert.True(Assert.IsType<Paused>(await v.NextNonFrameAsync()).On);
+        h.Log.Unavailable = false;
+        Assert.False(Assert.IsType<Paused>(await v.NextNonFrameAsync()).On);
+        await v.NextFrameAsync();
+    }
+
+    [Fact]
+    public async Task A_viewer_without_the_feature_never_gets_paused()
+    {
+        // A Ferry 0.5 viewer throws on a message type it doesn't know: it must only ever see what it already speaks.
+        await using var h = await ScreenHost.StartAsync(o => o.UnavailableTimeout = TimeSpan.FromSeconds(5));
+        await using var v = await RawViewer.ConnectAsync(h.Server.Port);
+        await v.ExpectStreamingAsync(await v.LoginAsync("password", ScreenHost.User, ScreenHost.Pass));
+        await v.NextFrameAsync();
+        h.Log.Unavailable = true;
+        await WaitUntil(() => h.Activity.Any(a => a.Contains("picture paused")));
+        await Task.Delay(200);
+        h.Log.Unavailable = false;
+        for (var i = 0; i < 3; i++)
+        {
+            var m = await v.Read();
+            var f = Assert.IsType<Frame>(m);
+            await v.Send(new Ack(f.PtsMs));
+        }
+    }
+
+    [Fact]
     public async Task No_first_picture_yet_is_not_logged_as_a_pause()
     {
         // A fresh capture has no frame for a moment at start: that is not the screen being locked.

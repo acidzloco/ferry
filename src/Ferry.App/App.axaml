@@ -3,7 +3,15 @@
              xmlns:sty="using:FluentAvalonia.Styling"
              x:Class="Ferry.App.App"
              RequestedThemeVariant="Dark">
+  <Application.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceInclude Source="avares://Ferry.App/Themes/Tokens.axaml" />
+      </ResourceDictionary.MergedDictionaries>
+    </ResourceDictionary>
+  </Application.Resources>
   <Application.Styles>
-    <sty:FluentAvaloniaTheme PreferSystemTheme="False" PreferUserAccentColor="False" CustomAccentColor="#14B8A6" />
+    <sty:FluentAvaloniaTheme PreferSystemTheme="False" PreferUserAccentColor="False" CustomAccentColor="#5fe3c0" />
+    <StyleInclude Source="avares://Ferry.App/Themes/Styles.axaml" />
   </Application.Styles>
 </Application>

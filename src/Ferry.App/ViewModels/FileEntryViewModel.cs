@@ -14,4 +14,7 @@ public sealed class FileEntryViewModel(string name, string fullPath, bool isDire
     public string ModifiedText => Modified?.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) ?? "";
     /// <summary>FluentAvalonia symbol name.</summary>
     public string Icon => IsDirectory ? "Folder" : "Document";
+    /// <summary>A PS5/PS4 package (shown in violet).</summary>
+    public bool IsPackage => !IsDirectory && Name.EndsWith(".pkg", StringComparison.OrdinalIgnoreCase);
+    public bool IsPlainFile => !IsDirectory && !IsPackage;
 }

@@ -4,7 +4,13 @@ Your own WinSCP-style file mover: **FTP/FTPS/SFTP client and FTP/FTPS server in 
 for Windows and Android (macOS later). Move files between your PCs, phone and a jailbroken PS5
 (nexHEN's ftpsrv on port 2121), on the LAN or from outside.
 
-![Browse](docs/screenshots/browse.png)
+![Overview](docs/screenshots/overview.png)
+
+| Browse | Remote screen | Light theme |
+|---|---|---|
+| ![Browse](docs/screenshots/browse.png) | ![Remote screen](docs/screenshots/screen.png) | ![Overview, light](docs/screenshots/overview-light.png) |
+
+More: [Server](docs/screenshots/server.png) · [Sites](docs/screenshots/sites.png) · [Settings](docs/screenshots/settings.png)
 
 ## Get it / build it
 
@@ -19,14 +25,20 @@ Windows account).
 
 ## Using it
 
-- **Browse**: type a host (or pick a site) → Connect. Left = this PC, right = the server. Select files and
-  press ⬆ / ⬇, or drag between the panes, or drop files from Explorer onto the server pane.
+- **Overview** (the start page): this PC (name, address, whether the server and remote screen are on) and a
+  card per saved site — **Files** opens it in Browse, **View screen** (PC sites) opens Ferry's viewer, **Play**
+  starts Moonlight (PC) or chiaki-ng / PS Remote Play (PS5) if installed (greyed out with a hint if not).
+  A site shows *Connected* only while Browse is connected to it; Ferry never guesses who is online.
+- **Browse**: type a host (or pick a site) → Connect. Left = this PC, right = the server. The path is
+  clickable (✎ to type one: Enter goes, Esc cancels). Select files and press ⬆ / ⬇, hover a row for its
+  **Send** / **Get** / **Open** button, or drag between the panes, or drop files from Explorer onto the server pane.
   F5 refresh · Del delete · F2 rename · Backspace up · Enter open. Existing files ask: replace / skip / keep both
   (with "do this for all").
 - **Server**: add a user (name, password, shared folder), flip the switch on. The page shows the addresses
   to connect to (LAN and Tailscale) and the certificate fingerprint clients should see.
   Renaming a server user replaces the old account (the old name stops working).
-- **Sites**: save connections; **+ PS5** fills in FTP / 2121 / anonymous / 1 connection.
+- **Sites**: save connections with a device kind (PC / PS5 / Phone / Other); **+ PS5** fills in
+  FTP / 2121 / anonymous / 1 connection. *View screen* is offered for PC and Other only.
 - **Settings**: theme, files at the same time (1–4), default answer when a file exists.
 
 ### Always on (tray)
@@ -64,9 +76,10 @@ encoder when there is one).
 - **Share**: all monitors (side by side, as Windows arranges them) or one monitor. **Port** 2122 (FTP uses 2121).
 - **Trusted networks only**: this PC, your home network and Tailscale can ask; anything else is refused,
   even if the FTP server is set to accept from anywhere. From outside, use Tailscale (section below).
-- Locked screen, UAC prompts and the sign-in screen are never shown. A short one is waited out; if the screen
-  stays unavailable for 30 s (locked, signed out, the shared monitor unplugged) the session ends and the viewer
-  is told why.
+- Locked screen, UAC prompts and the sign-in screen are never shown. A short one is waited out (the viewer
+  keeps the last picture, dimmed, with *Host screen locked — waiting…*); if the screen stays unavailable for
+  30 s (locked, signed out, the shared monitor unplugged) the session ends and the viewer is told why. An older
+  Ferry on either side still works; it just shows no locked note.
 
 **On the viewing PC: Sites → View screen**
 

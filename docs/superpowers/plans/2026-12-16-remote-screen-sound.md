@@ -122,7 +122,7 @@ stamped from one session clock. Viewer: a dedicated network reader routes audio 
 **Interfaces:**
 - Produces: inside `Session`: `long SessionMs` (ms since the first `VideoConfig` was sent, `Stopwatch`); on every video source `Start` (first and after `SetScope`) `_ptsBase = SessionMs` at that moment; `Admit` keeps `Max(_lastPts + 1, frame.PtsMs + _ptsBase)`. Task 5 stamps audio with `SessionMs` mapping.
 
-- [ ] **Step 1: Write the failing test** `Wire_pts_after_a_monitor_switch_keeps_real_time` — fake source whose `Start` takes 300 ms on the second call and stamps `PtsMs` from its own Start; after `SetScope`, the first new frame's wire pts − last old frame's wire pts ≥ 280 ms (today: ~1).
+- [ ] **Step 1: Write the failing test** `Wire_pts_after_a_monitor_switch_keeps_real_time` — `FakeTimeProvider` session clock; fake source whose second `Start` advances the fake clock by 300 ms and stamps `PtsMs` from its own Start; after `SetScope`, the first new frame's wire pts − last old frame's wire pts ≥ 280 ms (today: ~1).
 - [ ] **Step 2: Run** `dotnet test tests/Ferry.Screen.Tests --filter FullyQualifiedName~Wire_pts_after_a_monitor_switch` — Expected: FAIL (difference ≈ 1–40 ms).
 - [ ] **Step 3: Implement** the session clock.
 - [ ] **Step 4: Run** `dotnet test tests/Ferry.Screen.Tests` — Expected: all PASS.
@@ -203,7 +203,7 @@ stamped from one session clock. Viewer: a dedicated network reader routes audio 
   - After `ConnectAsync`, one reader task reads all messages: audio → events; `Frame`/`VideoConfig`/`Paused`/`Bye` → an ordered `Channel` that `FramesAsync` consumes (ConfigChanged/PausedChanged still raised in order from `FramesAsync`); acks still sent when the consumer takes the next frame.
 
 - [ ] **Step 1: Write the failing tests**
-  - `Audio_arrives_while_the_consumer_is_still_decoding` — consumer sleeps 500 ms on frame 1; host sends 5 Audio right after; all 5 `AudioReceived` fire within 150 ms.
+  - `Audio_arrives_while_the_consumer_is_still_decoding` — consumer holds frame 1 on a gate (never asks for frame 2); host sends 5 Audio right after; all 5 `AudioReceived` fire while the gate is still closed (ordering, no timing threshold; awaited with a 5 s safety timeout only).
   - `Frames_are_still_acked_only_after_the_consumer_takes_them` — host sees no Ack for frame 1 until the consumer asks for frame 2.
   - `New_viewer_with_an_old_host_streams_without_sound` (server `SendAudio = false`) — frames flow, no audio events.
   - `Hello_advertises_audio_only_when_asked`.

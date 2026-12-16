@@ -36,7 +36,7 @@
         <Grid ColumnDefinitions="*,Auto">
           <StackPanel Spacing="2">
             <TextBlock Classes="cardTitle">
-              <Run Text="{Binding SessionDevice}" /><Run Text=" is viewing your screen" />
+              <Run Text="{Binding SessionText}" />
             </TextBlock>
             <TextBlock Classes="meta">
               <Run Text="{Binding SessionAddress}" FontFamily="Consolas,monospace" /><Run Text="  ·  since " /><Run Text="{Binding SessionSince}" />
@@ -70,7 +70,7 @@
 
       <!-- What and where -->
       <Border Classes="card">
-        <Grid ColumnDefinitions="200,*" RowDefinitions="Auto,Auto" RowSpacing="8">
+        <Grid ColumnDefinitions="200,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="8">
           <TextBlock Text="Share" VerticalAlignment="Center" />
           <ComboBox x:Name="ScreenMonitorBox" Grid.Column="1" MinWidth="260" ItemsSource="{Binding MonitorChoices}"
                     SelectedIndex="{Binding SelectedMonitor}" />
@@ -80,6 +80,11 @@
             <TextBlock Classes="meta" VerticalAlignment="Center">
               <Run Text="(the FTP server uses port " /><Run Text="{Binding FtpPort}" /><Run Text=")" />
             </TextBlock>
+          </StackPanel>
+          <TextBlock Grid.Row="2" Text="Sound" VerticalAlignment="Top" Margin="0,6,0,0" />
+          <StackPanel Grid.Row="2" Grid.Column="1" Spacing="2">
+            <CheckBox x:Name="ShareSoundBox" Content="Share sound (what this PC plays)" IsChecked="{Binding ShareSound}" />
+            <TextBlock Classes="meta" Text="Viewers hear this PC's speakers/headphones output. Never the microphone." TextWrapping="Wrap" />
           </StackPanel>
         </Grid>
       </Border>

@@ -41,3 +41,22 @@ public sealed class FakeScreenSource : IScreenSource
     public void SetBitrate(int bps) { }
     public void Stop() => Interlocked.Increment(ref Stops);
 }
+
+/// <summary>Synthetic sound: a small packet every 20 ms. Never touches a real device.</summary>
+public sealed class FakeAppAudioSource : IAudioSource
+{
+    private long _pts;
+    public static int Starts;
+    public event Action<string>? DeviceChanged { add { } remove { } }
+    public event Action<string>? Unavailable { add { } remove { } }
+    public void Start() => Interlocked.Increment(ref Starts);
+
+    public async ValueTask<EncodedAudio> NextAsync(CancellationToken ct)
+    {
+        await Task.Delay(20, ct);
+        _pts += 20;
+        return new EncodedAudio(_pts, new byte[] { 0xFC, 0xFF, 0xFE });
+    }
+
+    public void Stop() { }
+}

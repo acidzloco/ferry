@@ -29,9 +29,11 @@ public sealed class FakeDialogs : IDialogService
     public Task<bool> EditSiteAsync(Ferry.App.ViewModels.SiteEditorViewModel editor) { LastEditor = editor; return Task.FromResult(SiteEditor(editor)); }
     public Ferry.Screen.Host.Approval ApprovalAnswer { get; set; } = Ferry.Screen.Host.Approval.AllowOnce;
     public List<(string Device, string Ip)> Approvals { get; } = [];
-    public Task<Ferry.Screen.Host.Approval> ApproveScreenAsync(string device, string ip, CancellationToken ct)
+    /// <summary>Each question's device and whether it said "with sound".</summary>
+    public List<(string Device, bool WithSound)> ApprovalSound { get; } = [];
+    public Task<Ferry.Screen.Host.Approval> ApproveScreenAsync(string device, string ip, bool withSound, CancellationToken ct)
     {
-        lock (this) Approvals.Add((device, ip));
+        lock (this) { Approvals.Add((device, ip)); ApprovalSound.Add((device, withSound)); }
         return Task.FromResult(ApprovalAnswer);
     }
     public Ferry.Screen.Viewer.ScreenCredentials? ScreenCredentialsAnswer { get; set; }

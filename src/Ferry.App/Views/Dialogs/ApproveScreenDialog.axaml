@@ -6,7 +6,7 @@
   <StackPanel Spacing="10">
     <TextBlock TextWrapping="Wrap">
       <Run Text="{Binding Device}" FontWeight="SemiBold" />
-      <Run Text=" (" /><Run Text="{Binding Ip}" FontFamily="Consolas,monospace" /><Run Text=") wants to view your screen." />
+      <Run Text=" (" /><Run Text="{Binding Ip}" FontFamily="Consolas,monospace" /><Run Text="{Binding QuestionEnd}" />
     </TextBlock>
     <TextBlock Text="They will see everything on the shared screen until you press Stop sharing. Only allow devices you know."
                TextWrapping="Wrap" Opacity="0.85" />

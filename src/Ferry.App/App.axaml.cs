@@ -37,6 +37,13 @@ public partial class App : Application
     /// <summary>Set by the platform head: an H.264 decoder for viewing a remote screen (null = viewing unavailable).</summary>
     public static Func<Ferry.Screen.Viewer.IScreenDecoder>? CreateDecoder { get; set; }
 
+    /// <summary>Set by the platform head: what this PC plays, for a viewer (loopback of the output device, never a
+    /// microphone). Null = the host can't share sound here.</summary>
+    public static Func<Ferry.Screen.Host.IAudioSource>? CreateAudioSource { get; set; }
+
+    /// <summary>Set by the platform head: plays a remote screen's sound (null = the viewer is silent).</summary>
+    public static Func<Ferry.Screen.Viewer.IAudioOutput>? CreateAudioOutput { get; set; }
+
     /// <summary>Set by the platform head: the monitors a user can pick to share ("Monitor 1 — 1920×1080", …).</summary>
     public static Func<IReadOnlyList<string>>? ListMonitors { get; set; }
 
@@ -105,6 +112,7 @@ public partial class App : Application
         var services = AppServices.Create(paths, CreateSecretStore!(paths), new AvaloniaUiDispatcher(), new AvaloniaTicker(),
             dialogs, ApplyTheme, startup: CreateStartup?.Invoke(), trust: CreateNetworkTrust?.Invoke(),
             screenSource: CreateScreenSource, monitors: ListMonitors, decoder: CreateDecoder,
+            audioSource: CreateAudioSource, audioOutput: CreateAudioOutput,
             launcher: CreateLauncher?.Invoke(), machine: Services.MachineInfo.Detect(GpuName), showViewer: vm =>
             {
                 new Views.ScreenViewerWindow { DataContext = vm }.Show();

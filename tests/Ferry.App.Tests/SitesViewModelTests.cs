@@ -172,12 +172,12 @@ public class SitesViewModelTests
         var store = new SiteStore(dir.Combine("sites.json"), new InMemorySecretStore());
         var site = store.Save("Rig 4090", new ConnectionProfile("192.168.1.20", 2121, Protocol.FtpsExplicit, "ali", "rahsia123", PinnedFingerprint: "FT:P0"));
         store.UpdateScreen(site.Id, port: 2200);
-        var opened = new List<(ScreenViewerTarget Target, Action<string> SavePin)>();
-        var vm = new SitesViewModel(store, new FakeDialogs(), (target, savePin) => opened.Add((target, savePin)));
+        var opened = new List<(ScreenViewerTarget Target, Action<string> SavePin, Action<bool> SaveMuted)>();
+        var vm = new SitesViewModel(store, new FakeDialogs(), (target, savePin, saveMuted) => opened.Add((target, savePin, saveMuted)));
         Assert.True(vm.CanViewScreen);
 
         vm.ViewScreenCommand.Execute(vm.Sites.Single());
-        var (t, save) = Assert.Single(opened);
+        var (t, save, _) = Assert.Single(opened);
         Assert.Equal(new ScreenViewerTarget("Rig 4090", "192.168.1.20", 2200, null, "ali", "rahsia123"), t); // FTP pin is not the screen pin
 
         save("SC:RE:EN");
@@ -187,6 +187,28 @@ public class SitesViewModelTests
 
         vm.ViewScreenCommand.Execute(vm.Sites.Single()); // next time the screen pin is used
         Assert.Equal("SC:RE:EN", opened[1].Target.Pin);
+    }
+
+    [Fact]
+    public void Screen_mute_is_remembered_per_site()
+    {
+        using var dir = new TempDir();
+        var store = new SiteStore(dir.Combine("sites.json"), new InMemorySecretStore());
+        store.Save("Rig 4090", new ConnectionProfile("192.168.1.20", 2121, Protocol.FtpsExplicit, "ali", "rahsia123"));
+        store.Save("Laptop", new ConnectionProfile("192.168.1.21", 2121, Protocol.FtpsExplicit, "ali", "rahsia123"));
+        var opened = new List<(ScreenViewerTarget Target, Action<bool> SaveMuted)>();
+        var vm = new SitesViewModel(store, new FakeDialogs(), (target, _, saveMuted) => opened.Add((target, saveMuted)));
+        var rig = vm.Sites.Single(r => r.Name == "Rig 4090");
+
+        vm.ViewScreenCommand.Execute(rig);
+        Assert.False(opened[0].Target.Muted); // a new site starts unmuted
+        opened[0].SaveMuted(true);
+        Assert.True(new SiteStore(dir.Combine("sites.json"), new InMemorySecretStore()).Sites.Single(s => s.Name == "Rig 4090").ScreenMuted);
+
+        vm.ViewScreenCommand.Execute(vm.Sites.Single(r => r.Name == "Rig 4090"));
+        Assert.True(opened[1].Target.Muted);
+        vm.ViewScreenCommand.Execute(vm.Sites.Single(r => r.Name == "Laptop"));
+        Assert.False(opened[2].Target.Muted); // per site
     }
 
     [Theory]
@@ -199,7 +221,7 @@ public class SitesViewModelTests
         using var dir = new TempDir();
         var store = new SiteStore(dir.Combine("sites.json"), new InMemorySecretStore());
         store.Save("Device", new ConnectionProfile("192.168.1.20", 2121, Protocol.Ftp, "u"), kind: kind);
-        var vm = new SitesViewModel(store, new FakeDialogs(), (_, _) => { });
+        var vm = new SitesViewModel(store, new FakeDialogs(), (_, _, _) => { });
         Assert.Equal(shown, vm.Sites.Single().CanViewScreen);
         Assert.False(new SitesViewModel(store, new FakeDialogs()).Sites.Single().CanViewScreen); // no viewer on this device
     }

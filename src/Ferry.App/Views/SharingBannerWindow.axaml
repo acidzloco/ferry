@@ -10,7 +10,7 @@
     <StackPanel Orientation="Horizontal" Spacing="14">
       <Ellipse Width="12" Height="12" Fill="{DynamicResource Ferry.Amber}" VerticalAlignment="Center" />
       <StackPanel VerticalAlignment="Center" Spacing="2">
-        <TextBlock Text="{Binding SessionDevice, StringFormat='{}{0} is viewing your screen'}" FontWeight="SemiBold" Foreground="{DynamicResource Ferry.Ink}" />
+        <TextBlock Text="{Binding SessionText}" FontWeight="SemiBold" Foreground="{DynamicResource Ferry.Ink}" />
         <TextBlock Classes="meta mono" Text="{Binding SessionAddress}" />
       </StackPanel>
       <Button x:Name="BannerStopButton" Classes="danger" Content="Stop sharing" VerticalAlignment="Center"

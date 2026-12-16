@@ -9,7 +9,7 @@ public sealed record CapturedFrame(ReadOnlyMemory<byte> Bgra, int Width, int Hei
 /// and recreates it every second (every 5 s after 5 failures); while lost, <see cref="Next"/> returns null and
 /// <see cref="Unavailable"/> fires once. A new layout (resolution change) is fitted and centred in the same picture.
 /// </summary>
-public sealed class DesktopDuplicationCapture : IDisposable
+public sealed class DesktopDuplicationCapture : IFrameProvider
 {
     public delegate IDuplicationSet SetFactory(ScreenScope scope, int maxWidth, int maxHeight);
 

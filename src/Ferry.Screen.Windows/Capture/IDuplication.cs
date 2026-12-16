@@ -9,3 +9,16 @@ public interface IDuplicationSet : IDisposable
     /// updates <paramref name="pointer"/>. Returns false when nothing changed. Throws CaptureLostException.</summary>
     bool Acquire(Span<byte> canvas, int canvasW, int canvasH, int stride, int offX, int offY, int timeoutMs, PointerState pointer);
 }
+
+/// <summary>Pictures of the screen at a fixed size (the capture, or a fake in tests).</summary>
+public interface IFrameProvider : IDisposable
+{
+    int Width { get; }
+    int Height { get; }
+
+    /// <summary>The current picture, or null while the screen can't be captured.</summary>
+    CapturedFrame? Next(TimeSpan timeout);
+
+    /// <summary>Raised once each time capture becomes unavailable, with a short reason.</summary>
+    event Action<string>? Unavailable;
+}

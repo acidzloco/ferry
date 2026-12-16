@@ -11,6 +11,7 @@
     <!-- MIT, owner-approved 2026-12-16; pinned stable (no 4.x beta). See THIRD_PARTY_NOTICES.md. -->
     <PackageReference Include="Vortice.Direct3D11" Version="3.9.0" />
     <PackageReference Include="Vortice.DXGI" Version="3.9.0" />
+    <PackageReference Include="Vortice.MediaFoundation" Version="3.9.0" />
   </ItemGroup>
 
   <ItemGroup>

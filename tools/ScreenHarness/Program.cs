@@ -1,12 +1,14 @@
 // Ferry ScreenHarness — a manual bench for the Windows capture path.
 //
-//   --pattern [seconds]            Synthetic moving test pattern through the NV12 path. Never touches the screen.
+//   --pattern [seconds]            Synthetic test pattern through NV12 → H.264 → decode, hardware and software encoders,
+//                                  with timings. Never touches the screen.
 //   --monitors                     Lists monitors (names, positions, adapters). Reads no pixels.
 //   --capture <seconds> <out.bmp>  CAPTURES THE REAL SCREEN. For the owner to run on their own machine only;
 //                                  never run by tests, CI or automation. Saves the last frame as a BMP.
 using System.Diagnostics;
 using Ferry.Screen.Host;
 using Ferry.Screen.Windows.Capture;
+using Ferry.Screen.Windows.Codec;
 
 if (args.Length == 0) return Usage();
 switch (args[0])
@@ -31,32 +33,58 @@ static int Usage()
 
 static int Pattern(double seconds)
 {
-    const int w = 1920, h = 1080;
-    var bgra = new byte[w * h * 4];
-    var nv12 = new byte[Nv12.Size(w, h)];
-    var sw = Stopwatch.StartNew();
-    var frames = 0;
-    var convert = TimeSpan.Zero;
-    while (sw.Elapsed.TotalSeconds < seconds)
+    const int w = 1920, h = 1080, fps = 30;
+    var count = (int)(seconds * fps);
+    var pictures = Enumerable.Range(0, 30).Select(i => PatternFrame(w, h, i)).ToArray();
+    foreach (var choice in new[] { EncoderChoice.Auto, EncoderChoice.SoftwareOnly })
     {
-        var shift = frames * 8;
-        for (var y = 0; y < h; y++)
-            for (var x = 0; x < w; x++)
-            {
-                var i = (y * w + x) * 4;
-                var bar = ((x + shift) / 240) % 8;
-                bgra[i] = (byte)((bar & 1) * 255);
-                bgra[i + 1] = (byte)((bar >> 1 & 1) * 255);
-                bgra[i + 2] = (byte)((bar >> 2 & 1) * 255);
-                bgra[i + 3] = 255;
-            }
-        var t = Stopwatch.StartNew();
-        Nv12.FromBgra(bgra, w, h, w * 4, nv12);
-        convert += t.Elapsed;
-        frames++;
+        using var enc = new MfH264Encoder(w, h, fps, 4_000_000, choice);
+        using var dec = new MfH264Decoder();
+        var nv12 = new byte[Nv12.Size(w, h)];
+        TimeSpan convert = default, encode = default, decode = default, slowest = default;
+        long bytes = 0, lagFrames = 0;
+        int outputs = 0, decoded = 0;
+        for (var i = 0; i < count; i++)
+        {
+            var t = Stopwatch.StartNew();
+            Nv12.FromBgra(pictures[i % pictures.Length], w, h, w * 4, nv12);
+            convert += t.Elapsed;
+            t.Restart();
+            var f = enc.Encode(nv12, i * 1000L / fps);
+            encode += t.Elapsed;
+            if (t.Elapsed > slowest) slowest = t.Elapsed;
+            if (f == null) continue;
+            outputs++;
+            bytes += f.Data.Length;
+            lagFrames += i - (long)Math.Round(f.PtsMs * fps / 1000.0);
+            t.Restart();
+            if (dec.Decode(f) != null) decoded++;
+            decode += t.Elapsed;
+        }
+        Console.WriteLine($"{enc.Description}");
+        Console.WriteLine($"  {count} frames {w}x{h}@{fps}: NV12 {convert.TotalMilliseconds / count:F1} ms, encode {encode.TotalMilliseconds / count:F1} ms " +
+            $"(slowest {slowest.TotalMilliseconds:F0}), decode+BGRA {decode.TotalMilliseconds / Math.Max(1, outputs):F1} ms");
+        Console.WriteLine($"  outputs {outputs}, decoded {decoded}, avg output lag {(double)lagFrames / Math.Max(1, outputs):F2} frames, " +
+            $"{bytes * 8 / seconds / 1e6:F2} Mbit/s");
     }
-    Console.WriteLine($"pattern: {frames} frames of {w}x{h} in {sw.Elapsed.TotalSeconds:F1}s ({frames / sw.Elapsed.TotalSeconds:F1} fps incl. drawing); NV12 {convert.TotalMilliseconds / frames:F1} ms/frame");
     return 0;
+}
+
+static byte[] PatternFrame(int w, int h, int frame)
+{
+    var bgra = new byte[w * h * 4];
+    var shift = frame * 8;
+    for (var y = 0; y < h; y++)
+        for (var x = 0; x < w; x++)
+        {
+            var i = (y * w + x) * 4;
+            var bar = ((x + shift) / 240) % 8;
+            bgra[i] = (byte)((bar & 1) * 255);
+            bgra[i + 1] = (byte)((bar >> 1 & 1) * 255);
+            bgra[i + 2] = (byte)((bar >> 2 & 1) * 255);
+            bgra[i + 3] = 255;
+        }
+    return bgra;
 }
 
 static int Capture(double seconds, string outPath, int? monitor)

@@ -303,4 +303,23 @@ public class ServerViewModelTests
         Assert.Same(trust, seen!.Trust);
         await vm.DisposeAsync();
     }
+
+    [Fact]
+    public async Task Editing_a_user_name_renames_instead_of_adding()
+    {
+        using var dir = new TempDir();
+        using var share = new TempDir();
+        var dialogs = new FakeDialogs();
+        var vm = new ServerViewModel(new AppPaths(dir.Path), () => new AppSettings(), _ => { }, new UserStore(dir.Combine("u.json")), new RecordingDispatcher(), dialogs);
+        await vm.AddUserAsync("ali", "lama123", share.Path, false);
+        dialogs.UserAnswer = new UserEdit("abu", "baru123", share.Path, false);
+        await vm.EditUserCommand.ExecuteAsync(vm.Users.Single());
+        Assert.Equal("abu", Assert.Single(vm.Users).Name);
+
+        await vm.AddUserAsync("ali", "x1", share.Path, false);
+        dialogs.UserAnswer = new UserEdit("abu", "y1", share.Path, false);
+        await vm.EditUserCommand.ExecuteAsync(vm.Users.Single(u => u.Name == "ali"));
+        Assert.NotNull(vm.Error);
+        Assert.Equal(2, vm.Users.Count);
+    }
 }

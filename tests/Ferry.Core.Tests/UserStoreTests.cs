@@ -65,4 +65,38 @@ public class UserStoreTests
         Assert.True(o.RequireTlsForNonLan);
         Assert.False(o.LegacyMode);
     }
+
+    [Fact]
+    public void Rename_moves_the_account_to_the_new_name()
+    {
+        using var dir = new TempDir();
+        var store = new UserStore(dir.Combine("u.json"));
+        store.AddOrUpdate("ali", "lama123", dir.Path, false);
+        store.Rename("ali", "abu", "baru123", dir.Path, true);
+        Assert.Null(store.Authenticate("ali", "lama123"));
+        Assert.True(store.Authenticate("abu", "baru123") is { ReadOnly: true });
+        Assert.Single(new UserStore(dir.Combine("u.json")).Users); // saved, old one gone
+    }
+
+    [Fact]
+    public void Rename_onto_another_existing_user_is_refused()
+    {
+        using var dir = new TempDir();
+        var store = new UserStore(dir.Combine("u.json"));
+        store.AddOrUpdate("ali", "a1", dir.Path, false);
+        store.AddOrUpdate("abu", "b1", dir.Path, false);
+        Assert.Throws<InvalidOperationException>(() => store.Rename("ali", "ABU", "x", dir.Path, false));
+        Assert.NotNull(store.Authenticate("ali", "a1"));
+        Assert.NotNull(store.Authenticate("abu", "b1"));
+    }
+
+    [Fact]
+    public void Rename_changing_only_letter_case_keeps_one_account()
+    {
+        using var dir = new TempDir();
+        var store = new UserStore(dir.Combine("u.json"));
+        store.AddOrUpdate("ali", "a1", dir.Path, false);
+        store.Rename("ali", "Ali", "a2", dir.Path, false);
+        Assert.Equal("Ali", Assert.Single(store.Users).Name);
+    }
 }

@@ -25,6 +25,7 @@ Windows account).
   (with "do this for all").
 - **Server**: add a user (name, password, shared folder), flip the switch on. The page shows the addresses
   to connect to (LAN and Tailscale) and the certificate fingerprint clients should see.
+  Renaming a server user replaces the old account (the old name stops working).
 - **Sites**: save connections; **+ PS5** fills in FTP / 2121 / anonymous / 1 connection.
 - **Settings**: theme, files at the same time (1–4), default answer when a file exists.
 
@@ -62,6 +63,7 @@ Ferry.Core:
 |---|---|
 | `Remote/` | `IRemoteFileSystem` + `FtpRemote` (FluentFTP, FTP/FTPS) + `SftpRemote` (SSH.NET). TLS certs / SSH host keys are pinned on first use; a changed key throws `FingerprintMismatchException`. |
 | `Server/` | Ferry's own FTP/FTPS server: per-user root folder (path jail), PBKDF2 passwords, only trusted networks by default (`NetworkTrust`: arrival adapter + Windows network profile), TLS required for the rest, login throttling, resume (REST/APPE), kick. |
+| `Storage/` | `IFileSystem`: the one way the server and the transfer queue touch local files (`LocalDiskFileSystem` on Windows; tests run the whole server on an in-memory one). Android storage plugs in here later. |
 | `Transfer/` | Queue with N parallel connections, resume, auto-retry (5 attempts), pause/cancel, folder up/download. Downloads land as `*.ferrypart` until complete. Ferry only resumes data it wrote itself; an existing target waits in `NeedsDecision` until the user picks Overwrite / Skip / Rename. |
 | `Sites/` | Saved sites; passwords go to an `ISecretStore` (DPAPI / Android Keystore in the app heads), never to JSON. |
 

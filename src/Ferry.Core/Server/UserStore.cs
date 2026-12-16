@@ -32,6 +32,24 @@ public sealed class UserStore
         }
     }
 
+    /// <summary>
+    /// Replaces account <paramref name="oldName"/> with <paramref name="newName"/> (the old name can no longer log in).
+    /// Throws InvalidOperationException if another account already uses the new name.
+    /// </summary>
+    public void Rename(string oldName, string newName, string password, string rootPath, bool readOnly)
+    {
+        if (string.IsNullOrWhiteSpace(newName)) throw new ArgumentException("User name required", nameof(newName));
+        var user = new FtpUser(newName, PasswordHasher.Hash(password), rootPath, readOnly);
+        lock (_lock)
+        {
+            if (_users.Any(u => Same(u.Name, newName) && !Same(u.Name, oldName)))
+                throw new InvalidOperationException($"A user named \"{newName}\" already exists.");
+            var i = _users.FindIndex(u => Same(u.Name, oldName));
+            if (i >= 0) _users[i] = user; else _users.Add(user);
+            Save();
+        }
+    }
+
     public bool Remove(string name)
     {
         lock (_lock)

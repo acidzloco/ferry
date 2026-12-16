@@ -243,7 +243,16 @@ public sealed partial class ServerViewModel : ObservableObject, IAsyncDisposable
             Error = "Enter the password again to save changes";
             return;
         }
-        await AddUserAsync(edit.Name, edit.Password, edit.Folder, edit.ReadOnly);
+        Error = null;
+        var name = edit.Name.Trim();
+        if (name.Length == 0) Error = "Name and password are required";
+        else if (!Directory.Exists(edit.Folder)) Error = $"Folder not found: {edit.Folder}";
+        else
+        {
+            try { _users.Rename(user.Name, name, edit.Password, edit.Folder, edit.ReadOnly); }
+            catch (InvalidOperationException e) { Error = e.Message; }
+            ReloadUsers();
+        }
     }
 
     public Task AddUserAsync(string name, string password, string folder, bool readOnly)

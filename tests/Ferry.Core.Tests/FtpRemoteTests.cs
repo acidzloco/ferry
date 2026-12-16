@@ -230,4 +230,40 @@ public class FtpRemoteTests
         Assert.NotNull(ex);
         Assert.IsNotType<NullReferenceException>(ex);
     }
+
+    [Fact]
+    public async Task Every_operation_after_server_died_throws_IOException_not_NullReference()
+    {
+        var s = await TestServer.StartAsync();
+        File.WriteAllBytes(s.Root.Combine("f.bin"), [1]);
+        await using var r = await ConnectAsync(s);
+        await r.ListAsync("/", CancellationToken.None);
+        await s.DisposeAsync();
+        var ops = new Func<Task>[]
+        {
+            () => r.StatAsync("/f.bin", CancellationToken.None),
+            () => r.CreateDirectoryAsync("/d", CancellationToken.None),
+            () => r.RenameAsync("/f.bin", "/g.bin", CancellationToken.None),
+            () => r.DeleteFileAsync("/f.bin", CancellationToken.None),
+            () => r.DeleteDirectoryAsync("/d", false, CancellationToken.None),
+            () => r.DeleteDirectoryAsync("/d", true, CancellationToken.None),
+            () => r.OpenReadAsync("/f.bin", 0, CancellationToken.None),
+            () => r.OpenWriteAsync("/f.bin", 0, CancellationToken.None),
+        };
+        foreach (var op in ops)
+        {
+            var ex = await Record.ExceptionAsync(op);
+            Assert.NotNull(ex);
+            Assert.False(ex is NullReferenceException, $"NullReferenceException leaked: {ex}");
+        }
+    }
+
+    [Fact]
+    public async Task Lost_connection_guard_turns_NullReference_into_IOException()
+    {
+        var ex = await Assert.ThrowsAsync<IOException>(() => FtpRemote.Guarded<int>("host", () => throw new NullReferenceException()));
+        Assert.Contains("host", ex.Message);
+        Assert.IsType<NullReferenceException>(ex.InnerException);
+        Assert.Equal(7, await FtpRemote.Guarded("host", () => Task.FromResult(7)));
+    }
 }

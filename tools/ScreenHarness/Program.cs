@@ -40,7 +40,8 @@ switch (args[0])
     {
         using var output = new WasapiAudioOutput { Muted = true };
         output.Start(buffer => buffer.Length);
-        Console.WriteLine($"Output opened (latency {output.LatencyMs} ms); playing 1 s of silence.");
+        Console.WriteLine($"Output opened (latency {output.LatencyMs} ms, follows the default device: " +
+            $"{(output.FollowsDefaultDevice ? "yes" : "no")}); playing 1 s of silence.");
         Thread.Sleep(1000);
         return 0;
     }

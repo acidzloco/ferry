@@ -309,7 +309,7 @@ public sealed class ScreenServer
         private volatile bool _aborted;
         private IScreenSource? _source;
         /// <summary>Every write to the viewer goes through this (audio lane first).</summary>
-        private readonly SessionWriter _writer = new(ssl);
+        private readonly SessionWriter _writer = new(ssl, abort, server._time);
         private long _lastHeardTicks = Environment.TickCount64;
 
         // Flow control: at most _maxInFlight un-acked frames (about 250 ms of video, at least 2). When the window is
@@ -647,6 +647,12 @@ public sealed class ScreenServer
         /// sign-in) or sound broke. A missing frame alone (encoder hiccup) does not stop it.</summary>
         private async Task UpdateSoundAsync(bool frameSent)
         {
+            if (!server._options.ShareSound && _soundBroken)
+            {
+                // Switched off after sound failed: the next switch-on tries again (and may log again).
+                _soundBroken = false;
+                Interlocked.Exchange(ref _soundUnavailableLogged, 0);
+            }
             if (_audio == null && !frameSent) return;
             var can = SoundOffered && !_soundBroken && !_loop.IsCancellationRequested && _source is { ScreenLocked: false };
             if (_audio == null && can) StartSound();
@@ -655,11 +661,17 @@ public sealed class ScreenServer
 
         private void StartSound()
         {
-            var source = server._audioFactory!();
+            IAudioSource source;
+            try { source = server._audioFactory!(); }
+            catch (Exception e)
+            {
+                OnSoundUnavailable(e.Message);
+                return;
+            }
             source.Unavailable += OnSoundUnavailable;
             source.DeviceChanged += OnSoundDeviceChanged;
             try { source.Start(); }
-            catch (Exception e) when (e is not OperationCanceledException) { OnSoundUnavailable(e.Message); }
+            catch (Exception e) { OnSoundUnavailable(e.Message); }
             if (_soundBroken)
             {
                 Release(source);
@@ -717,7 +729,7 @@ public sealed class ScreenServer
 
         private void OnSoundUnavailable(string reason)
         {
-            _soundBroken = true; // the picture goes on; sound stays off for this session
+            _soundBroken = true; // the picture goes on; sound stays off until the switch goes off and on again
             if (Interlocked.Exchange(ref _soundUnavailableLogged, 1) == 0) server.Log($"Remote screen: sound unavailable: {reason}");
         }
 

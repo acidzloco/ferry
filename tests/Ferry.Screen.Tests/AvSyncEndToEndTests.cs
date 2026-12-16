@@ -98,7 +98,7 @@ public class AvSyncEndToEndTests(ITestOutputHelper output)
             () => new ClockVideo(clock, epoch, counts), () => new ClockAudio(clock, epoch, counts));
         await using var client = new ScreenClient("127.0.0.1", host.Server.Port, host.Fingerprint, new PinnedOnly(),
             DeviceIdentity.LoadOrCreate(new InMemorySecretStore()), "Sync test", wantAudio: true);
-        var audio = new ScreenAudio(clock);
+        var audio = new ScreenAudio(clock) { OutputLatencyMs = 40 }; // as WasapiAudioOutput reports
         var soundOn = false;
         client.AudioStateChanged += s => { audio.OnState(s); soundOn = s.On; };
         client.AudioReceived += a => { audio.OnAudio(a, audio.Now); Interlocked.Increment(ref counts.AudioSeen); };
@@ -143,7 +143,7 @@ public class AvSyncEndToEndTests(ITestOutputHelper output)
                 }
             audio.Read(buffer);
             var energy = buffer.Max(s => Math.Abs((int)s));
-            if (energy > 4000 && !loud) clicks.Add(now);
+            if (energy > 4000 && !loud) clicks.Add(now + audio.OutputLatencyMs); // heard once through the device
             loud = energy > 4000;
         }
         stop.Cancel();

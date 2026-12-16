@@ -108,7 +108,7 @@ public sealed class ScreenHost : IAsyncDisposable
         configure?.Invoke(options);
         Options = options;
         Server = new ScreenServer(options, users, cert, Allowed, Codes, source ?? (() => new FakeScreenSource(Log)), Approver, time: time,
-            audioFactory: audio ?? (() => new FakeAudioSource(AudioLog)));
+            audioFactory: audio ?? (() => AudioLog.CreateFails ? throw new System.Runtime.InteropServices.COMException("audio service down") : new FakeAudioSource(AudioLog)));
         Server.Activity += m => Activity.Enqueue(m);
     }
 
@@ -242,4 +242,6 @@ public sealed class FakeAudioLog
     public Microsoft.Extensions.Time.Testing.FakeTimeProvider? Clock;
     /// <summary>Raised from Start, e.g. "no output device".</summary>
     public volatile string? UnavailableReason;
+    /// <summary>The factory throws (e.g. the Windows audio service is down).</summary>
+    public volatile bool CreateFails;
 }

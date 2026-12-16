@@ -4,7 +4,9 @@ namespace Ferry.Screen.Viewer;
 /// When to play each sound packet so it lines up with the picture (owner: sync wins). All times are ms on the viewer's
 /// own clock; pts are the host's wire timeline. The viewer has no host clock, so it measures:
 /// <list type="bullet">
-/// <item>netMin — the smallest (arrival − pts) seen, i.e. the network's best case (clock offset included);</item>
+/// <item>netMin — the smallest (arrival − pts) seen, i.e. the network's best case (clock offset included). It creeps
+/// up by <see cref="NetCreepMsPerSecond"/> between lower samples, so the two PCs' clocks drifting apart (tens of ppm is
+/// normal) is followed instead of piling up as "lag";</item>
 /// <item>video lag — how much later than that the picture is actually shown (smoothed);</item>
 /// <item>stall — how far the picture has fallen behind when frames stop coming (dropped, not decoded).</item>
 /// </list>
@@ -22,9 +24,12 @@ public sealed class AvSync
     /// <summary>A pts jump bigger than this (silence on the host) starts a new run.</summary>
     public const int GapMs = 200;
     private const double LagSmoothing = 0.1;
+    /// <summary>How fast netMin may rise without a lower sample: 2 ms/s follows clocks up to 2000 ppm apart.</summary>
+    public const double NetCreepMsPerSecond = 2;
     private const int DecayAfterMs = 10_000;
 
-    private long? _netMin;
+    private double? _netMin;
+    private long _netSeenAt;
     private double? _videoLag;
     private (long Pts, long Local)? _lastShown;
     private long? _anchor, _lastAudioPts;
@@ -39,27 +44,30 @@ public sealed class AvSync
     /// a fresh run). Sound already queued must move with it, or it stays behind until it drains.</summary>
     public long AnchorMovedMs { get; private set; }
 
-    public void VideoArrived(long pts, long arrivalMs) => SeeNetwork(arrivalMs - pts);
+    /// <summary>The delay (ms after the picture's best case) the last <see cref="PlayAt"/> aimed for.</summary>
+    public long LastDelayMs { get; private set; }
+
+    public void VideoArrived(long pts, long arrivalMs) => SeeNetwork(arrivalMs - pts, arrivalMs);
 
     public void VideoShown(long pts, long localMs)
     {
         _lastShown = (pts, localMs);
         if (_netMin is not { } net) return;
-        var sample = localMs - pts - net;
+        var sample = localMs - pts - Math.Round(net);
         _videoLag = _videoLag is { } lag ? lag + LagSmoothing * (sample - lag) : sample;
     }
 
     /// <summary>Wanted delay (ms after arrival) for a packet; updates <see cref="OffsetMs"/>/<see cref="OverCap"/>.</summary>
     public long DelayFor(long audioPts, long arrivalMs)
     {
-        SeeNetwork(arrivalMs - audioPts);
+        SeeNetwork(arrivalMs - audioPts, arrivalMs);
         if (MarginMs > MarginMinMs && arrivalMs - _lastUnderrun >= DecayAfterMs)
         {
             MarginMs = Math.Max(MarginMinMs, MarginMs - 10);
             _lastUnderrun = arrivalMs;
         }
         var videoLag = Math.Max(0, (long)Math.Round(_videoLag ?? 0));
-        var stall = _lastShown is { } shown ? Math.Max(0, arrivalMs - _netMin!.Value - shown.Pts - StallGraceMs) : 0;
+        var stall = _lastShown is { } shown ? Math.Max(0, arrivalMs - Net - shown.Pts - StallGraceMs) : 0;
         var effective = Math.Max(videoLag, stall);
         var raw = effective + MarginMs;
         OverCap = raw > MaxDelayMs;
@@ -73,10 +81,14 @@ public sealed class AvSync
     /// picture by that capture time — but never before it arrived. A continuous run keeps one anchor (pts → time), so
     /// packets don't wobble with network jitter; a new run starts after a gap, a reset, or when the wanted time drifts
     /// past <see cref="ReanchorMs"/>.</summary>
-    public long PlayAt(long audioPts, long arrivalMs)
+    /// <param name="earliestAfterArrivalMs">The soonest a packet can be heard after it arrives (the output device's
+    /// latency plus half a frame): play time is never set before that, or the packet would only be dropped as late.</param>
+    public long PlayAt(long audioPts, long arrivalMs, long earliestAfterArrivalMs = 0)
     {
-        var delay = DelayFor(audioPts, arrivalMs);
-        var wanted = Math.Max(audioPts + _netMin!.Value + delay, arrivalMs);
+        var delay = LastDelayMs = DelayFor(audioPts, arrivalMs);
+        var pictureAt = audioPts + Net + (delay - OffsetMs); // when this moment's picture is on screen
+        var wanted = Math.Max(audioPts + Net + delay, arrivalMs + earliestAfterArrivalMs);
+        OffsetMs = (int)(wanted - pictureAt); // the real offset, also when the sound path is the slow one
         var newRun = _anchor is not { } anchor || _lastAudioPts is not { } last || Math.Abs(audioPts - last) > GapMs
             || Math.Abs(wanted - (audioPts + anchor)) > ReanchorMs;
         var continuing = _anchor != null && _lastAudioPts is { } prev && Math.Abs(audioPts - prev) <= GapMs;
@@ -106,5 +118,16 @@ public sealed class AvSync
         _lastAudioPts = null;
     }
 
-    private void SeeNetwork(long delay) => _netMin = _netMin is { } m ? Math.Min(m, delay) : delay;
+    private long Net => (long)Math.Round(_netMin ?? 0);
+
+    private void SeeNetwork(long delay, long nowMs)
+    {
+        if (_netMin is { } m)
+        {
+            var crept = m + Math.Max(0, nowMs - _netSeenAt) * NetCreepMsPerSecond / 1000;
+            _netMin = Math.Min(crept, delay);
+        }
+        else _netMin = delay;
+        _netSeenAt = Math.Max(_netSeenAt, nowMs);
+    }
 }

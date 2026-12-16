@@ -15,10 +15,42 @@ public class WindowsAudioTests
         public LoopbackFormat Format { get; } = new(rate, channels, IsFloat: true, Bits: 32);
         public string DeviceName => name;
         public event Action<ReadOnlyMemory<byte>, bool>? Data;
+        public event Action<Exception?>? Stopped;
         public bool Started, Disposed;
-        public void Start() => Started = true;
+        public Exception? FailStart { get; init; }
+        public void Start() { if (FailStart != null) throw FailStart; Started = true; }
         public void Dispose() => Disposed = true;
         public void Raise(float[] interleaved, bool silentFlag = false) => Data?.Invoke(MemoryMarshal.AsBytes(interleaved.AsSpan()).ToArray(), silentFlag);
+        public void RaiseStopped(Exception? e) => Stopped?.Invoke(e);
+    }
+
+    /// <summary>Like WASAPI: a capture thread delivers buffers; Dispose joins it, and one buffer already on its way is
+    /// still delivered after the stop is asked for.</summary>
+    private sealed class ThreadedCapture : ILoopbackCapture
+    {
+        private volatile bool _stop;
+        private Thread? _thread;
+        public LoopbackFormat Format { get; } = new(48000, 2, IsFloat: true, Bits: 32);
+        public string DeviceName => "Speakers";
+        public event Action<ReadOnlyMemory<byte>, bool>? Data;
+        public event Action<Exception?>? Stopped { add { } remove { } }
+
+        public void Start()
+        {
+            _thread = new Thread(() =>
+            {
+                var buffer = new byte[480 * 2 * 4];
+                while (!_stop) { Data?.Invoke(buffer, false); Thread.Sleep(1); }
+                Data?.Invoke(buffer, false); // the pending buffer
+            }) { IsBackground = true };
+            _thread.Start();
+        }
+
+        public void Dispose()
+        {
+            _stop = true;
+            _thread?.Join();
+        }
     }
 
     private sealed class FakeNotifier : IEndpointNotifier
@@ -122,6 +154,70 @@ public class WindowsAudioTests
         for (var i = 0; i < 2; i++) { clock.Advance(TimeSpan.FromMilliseconds(10)); opened[^1].Raise(Tone(48000, 2, 10, ref pos)); }
         var after = await src.NextAsync(CancellationToken.None).AsTask().WaitAsync(TimeSpan.FromSeconds(5));
         Assert.True(after.PtsMs > before.PtsMs + 500, $"{before.PtsMs} -> {after.PtsMs}"); // same clock, no reset
+        src.Stop();
+    }
+
+    [Fact]
+    public async Task Stop_while_the_capture_thread_delivers_does_not_deadlock()
+    {
+        var src = new WasapiLoopbackSource(() => new ThreadedCapture(), new FakeNotifier(), new FakeTimeProvider());
+        src.Start();
+        await Task.Delay(30, CancellationToken.None); // buffers flowing
+        await Task.Run(src.Stop, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
+    }
+
+    [Fact]
+    public void A_device_change_that_fails_to_start_makes_sound_unavailable_without_throwing()
+    {
+        var notifier = new FakeNotifier();
+        var opened = 0;
+        var src = new WasapiLoopbackSource(() => ++opened == 1 ? new FakeCapture(48000, 2)
+            : new FakeCapture(48000, 2) { FailStart = new COMException("AUDCLNT_E_DEVICE_IN_USE", unchecked((int)0x8889000A)) },
+            notifier, new FakeTimeProvider());
+        var reasons = new List<string>();
+        src.Unavailable += reasons.Add;
+        src.Start();
+        notifier.Fire(); // headphones plugged in, but the new endpoint can't start yet
+        Assert.Equal(["sound device could not start"], reasons);
+        src.Stop();
+    }
+
+    [Fact]
+    public void A_capture_stopped_by_windows_reopens_on_the_default_device()
+    {
+        var opened = new List<FakeCapture?>();
+        var src = new WasapiLoopbackSource(() =>
+        {
+            FakeCapture? c = opened.Count < 2 ? new FakeCapture(48000, 2) : null;
+            opened.Add(c);
+            return c;
+        }, new FakeNotifier(), new FakeTimeProvider(), post: a => a());
+        var reasons = new List<string>();
+        src.Unavailable += reasons.Add;
+        src.Start();
+        opened[0]!.RaiseStopped(new COMException("AUDCLNT_E_DEVICE_INVALIDATED", unchecked((int)0x88890004))); // format changed
+        Assert.Equal(2, opened.Count); // reopened
+        Assert.Empty(reasons);
+        opened[1]!.RaiseStopped(new COMException("AUDCLNT_E_DEVICE_INVALIDATED", unchecked((int)0x88890004)));
+        Assert.Equal(3, opened.Count);
+        Assert.Equal(["no output device"], reasons); // logged once by the host
+        opened[0]!.RaiseStopped(null); // a stale capture's normal stop is ignored
+        Assert.Equal(3, opened.Count);
+        src.Stop();
+    }
+
+    [Fact]
+    public void A_device_that_keeps_failing_is_given_up_on()
+    {
+        var opened = new List<FakeCapture>();
+        var src = new WasapiLoopbackSource(() => { var c = new FakeCapture(48000, 2); opened.Add(c); return c; },
+            new FakeNotifier(), new FakeTimeProvider(), post: a => a());
+        var reasons = new List<string>();
+        src.Unavailable += reasons.Add;
+        src.Start();
+        for (var i = 0; i < 4; i++) opened[^1].RaiseStopped(new COMException("AUDCLNT_E_DEVICE_INVALIDATED"));
+        Assert.Equal(4, opened.Count); // 3 reopens, then no more
+        Assert.Equal(["sound device keeps failing"], reasons);
         src.Stop();
     }
 

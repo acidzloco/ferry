@@ -12,7 +12,12 @@ internal sealed class SessionWriter : IAsyncDisposable
     /// <summary>25 × 20 ms = 500 ms of sound.</summary>
     public const int AudioLaneCapacity = 25;
 
+    /// <summary>How long <see cref="DisposeAsync"/> waits for a write in progress before closing the connection.</summary>
+    public static readonly TimeSpan DisposeTimeout = TimeSpan.FromSeconds(2);
+
     private readonly Stream _stream;
+    private readonly Action? _abort;
+    private readonly TimeProvider _time;
     private readonly object _gate = new();
     private readonly Queue<(ScreenMessage Message, TaskCompletionSource Done)> _main = new();
     private readonly LinkedList<ScreenMessage> _audio = new();
@@ -23,9 +28,12 @@ internal sealed class SessionWriter : IAsyncDisposable
     private bool _completing;
     private int _dropped;
 
-    public SessionWriter(Stream stream)
+    /// <param name="abort">Closes the connection: used when a write is stuck (viewer gone, send buffer full).</param>
+    public SessionWriter(Stream stream, Action? abort = null, TimeProvider? time = null)
     {
         _stream = stream;
+        _abort = abort;
+        _time = time ?? TimeProvider.System;
         _pump = Task.Run(PumpAsync);
     }
 
@@ -117,10 +125,19 @@ internal sealed class SessionWriter : IAsyncDisposable
         foreach (var p in pending) p.TrySetException(_failed);
     }
 
+    /// <summary>Stops the pump. A write that doesn't finish within <see cref="DisposeTimeout"/> is ended by closing
+    /// the connection, so cleanup never hangs on a viewer that has gone away.</summary>
     public async ValueTask DisposeAsync()
     {
         _stop.Cancel();
-        try { await _pump; } catch { }
+        try { await _pump.WaitAsync(DisposeTimeout, _time); }
+        catch (TimeoutException)
+        {
+            try { _abort?.Invoke(); } catch { /* already closed */ }
+            try { await _pump.WaitAsync(DisposeTimeout, _time); } catch { /* given up: the socket is closed */ }
+        }
+        catch { /* the pump's own failure was already reported */ }
         _stop.Dispose();
+        _signal.Dispose();
     }
 }

@@ -125,6 +125,76 @@ public class ScreenAudioTests
 
     private static bool Loud(short[] block) => block.Any(v => Math.Abs((int)v) > 200);
 
+    /// <summary>
+    /// Viewer-time simulation on the fake clock: the host's clock runs <paramref name="ppm"/> off the viewer's; a
+    /// picture every 20 ms (host time) arrives at once and shows 5 ms later; each 20 ms sound block leaves the host once
+    /// it has played and arrives <paramref name="soundPathMs"/> later; the output pulls 20 ms with a 40 ms device
+    /// latency, like WasapiAudioOutput. Returns the share of audible blocks in the last 30 s and the worst A/V offset
+    /// (sound behind its picture, ms) and over-cap flag seen in that time.
+    /// </summary>
+    private static (double Audible, int WorstOffset, bool OverCap) AudibleAtTheEnd(int minutes, double ppm, int soundPathMs)
+    {
+        var clock = new FakeTimeProvider();
+        var a = new ScreenAudio(clock) { OutputLatencyMs = 40 };
+        a.OnState(new AudioState(true));
+        var tone = Packets(0, 1).Single().Data;
+        var block = new short[Frame];
+        var inFlight = new Queue<(long Arrive, long Pts)>();
+        long nextVideo = 0, nextSound = 0;
+        int heard = 0, blocks = 0, worst = 0;
+        var overCap = false;
+        var steps = minutes * 60_000 / 20;
+        for (var step = 0; step < steps; step++)
+        {
+            var now = a.Now;
+            var host = (long)(now * (1 + ppm * 1e-6));
+            for (; nextVideo <= host; nextVideo += 20)
+            {
+                a.OnVideoArrived(nextVideo, now);
+                a.OnVideoShown(nextVideo, now + 5);
+            }
+            for (; nextSound + 20 <= host; nextSound += 20) inFlight.Enqueue((now + soundPathMs, nextSound));
+            while (inFlight.Count > 0 && inFlight.Peek().Arrive <= now) a.OnAudio(new Audio(inFlight.Dequeue().Pts, tone), now);
+            a.Read(block);
+            if (step >= steps - 1500)
+            {
+                blocks++;
+                if (Loud(block)) heard++;
+                if (Math.Abs(a.OffsetMs) > Math.Abs(worst)) worst = a.OffsetMs;
+                overCap |= a.OverCap;
+            }
+            clock.Advance(TimeSpan.FromMilliseconds(20));
+        }
+        return ((double)heard / blocks, worst, overCap);
+    }
+
+    [Fact]
+    public void Host_clock_running_slow_keeps_the_sound_playing()
+    {
+        // 1000 ppm for 12 min = the drift 100 ppm (ordinary between two PCs) builds up in 2 h.
+        var (audible, worst, overCap) = AudibleAtTheEnd(12, -1000, 30);
+        Assert.True(audible > 0.95, $"{audible:P0} audible");
+        Assert.InRange(worst, -45, 125); // still in step with the picture
+        Assert.False(overCap);
+    }
+
+    [Fact]
+    public void Host_clock_running_fast_keeps_the_sound_playing()
+    {
+        var (audible, worst, overCap) = AudibleAtTheEnd(12, 1000, 30);
+        Assert.True(audible > 0.95, $"{audible:P0} audible");
+        Assert.InRange(worst, -45, 125);
+        Assert.False(overCap);
+    }
+
+    [Fact]
+    public void Sound_path_slower_than_the_picture_still_plays()
+    {
+        var (audible, worst, _) = AudibleAtTheEnd(1, 0, 70);
+        Assert.True(audible > 0.95, $"{audible:P0} audible"); // late against its picture, but heard
+        Assert.InRange(worst, 100, 200); // and the readout says how late
+    }
+
     [Fact]
     public void Long_silence_then_sound_restarts_within_the_buffer_window()
     {

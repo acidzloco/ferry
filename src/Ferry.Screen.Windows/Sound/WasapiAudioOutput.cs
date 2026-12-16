@@ -6,31 +6,56 @@ using NAudio.Wave;
 
 namespace Ferry.Screen.Windows.Sound;
 
-/// <summary>Plays the host's sound on this PC's default output device (shared mode, 48 kHz stereo 16-bit).</summary>
+/// <summary>Plays the host's sound on this PC's default output device (shared mode, 48 kHz stereo 16-bit). With
+/// default-device stream routing Windows moves the stream when the default changes (headphones in or out); if that
+/// isn't available it plays on the device that was the default at start.</summary>
 public sealed class WasapiAudioOutput : IAudioOutput
 {
     private WasapiPlayer? _player;
 
     public bool Muted { get; set; }
     public int LatencyMs { get; private set; }
+    public event Action<string>? Failed;
+    /// <summary>True when Windows routes the stream to whatever the default device is (headphones in/out).</summary>
+    public bool FollowsDefaultDevice { get; private set; }
 
     public void Start(Func<Memory<short>, int> read)
     {
-        MMDevice? device;
-        using (var e = new MMDeviceEnumerator())
-            if (!e.TryGetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia, out device)) throw new AudioUnavailableException("no sound device");
+        using var enumerator = new MMDeviceEnumerator();
+        if (!enumerator.TryGetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia, out var device)) throw new AudioUnavailableException("no sound device");
+        using (device)
+        {
+            try
+            {
+                _player = Open(b => b.WithDefaultDeviceStreamRouting(), read, async: true);
+                FollowsDefaultDevice = true;
+            }
+            catch (Exception)
+            {
+                try { _player = Open(b => b.WithDevice(device), read); }
+                catch (COMException e) { throw new AudioUnavailableException(e.Message); }
+            }
+        }
+        LatencyMs = _player.LatencyMilliseconds;
+    }
+
+    private WasapiPlayer Open(Func<WasapiPlayerBuilder, WasapiPlayerBuilder> target, Func<Memory<short>, int> read, bool async = false)
+    {
+        var builder = target(new WasapiPlayerBuilder()).WithSharedMode().WithLatency(40);
+        // Stream routing is activated asynchronously; Start runs on a background thread, and Task.Run keeps any
+        // synchronization context out of the wait.
+        var player = async ? Task.Run(builder.BuildAsync).GetAwaiter().GetResult() : builder.Build();
         try
         {
-            _player = new WasapiPlayerBuilder().WithDevice(device).WithSharedMode().WithLatency(40).Build();
-            _player.Init(new Pull(this, read));
-            _player.Play();
-            LatencyMs = _player.LatencyMilliseconds;
+            player.Init(new Pull(this, read));
+            player.PlaybackStopped += (_, e) => { if (e.Exception != null) Failed?.Invoke(e.Exception.Message); };
+            player.Play();
+            return player;
         }
-        catch (COMException e)
+        catch
         {
-            _player?.Dispose();
-            _player = null;
-            throw new AudioUnavailableException(e.Message);
+            player.Dispose();
+            throw;
         }
     }
 

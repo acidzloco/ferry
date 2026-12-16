@@ -33,6 +33,23 @@ public class SessionWriterTests
     }
 
     private static Frame Big(long pts) => new(pts, true, new byte[300_000]);
+
+    [Fact]
+    public async Task Dispose_with_a_stuck_write_closes_the_connection_instead_of_hanging()
+    {
+        var stream = new GatedStream(); // like a full TCP send buffer to a viewer that's gone
+        var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        var aborted = false;
+        var w = new SessionWriter(stream, abort: () => { aborted = true; stream.Release(); }, time: time);
+        _ = w.SendAsync(Big(0));
+        await stream.Entered.WaitAsync(Wait);
+        var dispose = w.DisposeAsync().AsTask();
+        await Task.Delay(50);
+        Assert.False(dispose.IsCompleted);
+        time.Advance(SessionWriter.DisposeTimeout);
+        await dispose.WaitAsync(Wait);
+        Assert.True(aborted);
+    }
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(5);
 
     [Fact]

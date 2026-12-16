@@ -16,7 +16,7 @@ public sealed class JitterBuffer
     private readonly SortedList<long, (short[] Pcm, long PlayAt)> _frames = [];
     private short[]? _current;
     private int _position, _concealRun;
-    private bool _playing, _underrun;
+    private bool _playing, _underrun, _skipPlanned;
 
     public int Late { get; private set; }
     public int Dropped { get; private set; }
@@ -39,6 +39,7 @@ public sealed class JitterBuffer
     /// time has now passed are skipped on the next <see cref="Read"/>: sync wins over playing every sample.</summary>
     public void Shift(long ms)
     {
+        _skipPlanned = true; // the frames this makes late are skipped on purpose, not a sign of jitter
         for (var i = 0; i < _frames.Count; i++)
         {
             var (pcm, at) = _frames.Values[i];
@@ -84,6 +85,7 @@ public sealed class JitterBuffer
             {
                 _frames.RemoveAt(0);
                 Late++;
+                if (!_skipPlanned) _underrun = true; // sound arrived too late to play: allow more margin
             }
             if (_frames.Count > 0 && _frames.Values[0].PlayAt <= t + FrameMs / 2)
             {
@@ -106,6 +108,7 @@ public sealed class JitterBuffer
             stereo.Slice(pos, samples).Clear();
             pos += samples;
         }
+        _skipPlanned = false;
     }
 
     /// <summary>True once after the output ran dry while playing because nothing had arrived (not for a planned gap).</summary>

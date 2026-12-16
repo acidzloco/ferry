@@ -239,6 +239,32 @@ public class ScreenServerAudioTests
     }
 
     [Fact]
+    public async Task Sound_that_cannot_even_be_created_keeps_the_picture()
+    {
+        await using var h = await ScreenHost.StartAsync(o => o.ShareSound = true);
+        h.AudioLog.CreateFails = true;
+        await using var v = await Viewer(h, AudioViewer);
+        var seen = await Frames(v, 30);
+        Assert.DoesNotContain(seen, IsSound);
+        Assert.Single(h.Activity, a => a.Contains("sound unavailable"));
+    }
+
+    [Fact]
+    public async Task Switching_sound_off_and_on_tries_again_after_it_was_unavailable()
+    {
+        await using var h = await ScreenHost.StartAsync(o => o.ShareSound = true);
+        h.AudioLog.UnavailableReason = "no output device";
+        await using var v = await Viewer(h, AudioViewer);
+        Assert.DoesNotContain(await Frames(v, 10), IsSound);
+        h.AudioLog.UnavailableReason = null; // headphones plugged back in
+        h.Options.ShareSound = false;
+        await Frames(v, 5);
+        h.Options.ShareSound = true;
+        await Collect(v, l => l.Any(m => m is Audio));
+        Assert.Equal(2, h.AudioLog.Starts);
+    }
+
+    [Fact]
     public async Task No_output_device_is_logged_once()
     {
         await using var h = await ScreenHost.StartAsync(o => o.ShareSound = true);

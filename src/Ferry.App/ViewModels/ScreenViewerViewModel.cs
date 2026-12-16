@@ -35,7 +35,9 @@ public sealed partial class ScreenViewerViewModel : ObservableObject, IAsyncDisp
     private readonly ScreenAudio? _audio;
     private readonly Lock _soundGate = new();
     private IAudioOutput? _output;
-    private bool _noSoundDevice;
+    /// <summary>Why there's no sound although the host sends it ("no sound device", "sound unavailable",
+    /// "sound stopped"); null while sound works.</summary>
+    private string? _soundProblem;
     private readonly ILog _log;
     private bool _overCapLogged;
     private readonly CancellationTokenSource _life = new();
@@ -184,25 +186,34 @@ public sealed partial class ScreenViewerViewModel : ObservableObject, IAsyncDisp
         lock (_soundGate)
         {
             if (Volatile.Read(ref _disposed) != 0) return;
-            if (audio.Playing && _output == null && !_noSoundDevice)
+            if (audio.Playing && _output == null && _soundProblem == null)
             {
-                var output = _createAudio!();
+                IAudioOutput? output = null;
                 try
                 {
+                    output = _createAudio!();
                     output.Muted = IsMuted;
+                    output.Failed += reason => OnOutputFailed(output, reason);
                     output.Start(buffer => audio.Read(buffer.Span));
                     audio.OutputLatencyMs = output.LatencyMs;
                     _output = output;
                 }
                 catch (AudioUnavailableException)
                 {
-                    output.Dispose();
-                    _noSoundDevice = true;
+                    output?.Dispose();
+                    _soundProblem = "no sound device";
+                }
+                catch (Exception e)
+                {
+                    // Whatever went wrong with sound, the picture goes on.
+                    try { output?.Dispose(); } catch { /* already broken */ }
+                    _soundProblem = "sound unavailable";
+                    _log.Info($"Remote screen: sound unavailable: {e.Message}");
                 }
             }
             playing = audio.Playing && _output != null;
         }
-        var text = audio.Playing && _noSoundDevice ? "no sound device" : "";
+        var text = audio.Playing && _soundProblem != null ? _soundProblem : "";
         _ui.Post(() =>
         {
             HasSound = playing;
@@ -210,11 +221,29 @@ public sealed partial class ScreenViewerViewModel : ObservableObject, IAsyncDisp
         });
     }
 
+    /// <summary>The output stopped by itself (device removed, audio service restarted): drop it, say so once.</summary>
+    private void OnOutputFailed(IAudioOutput output, string reason)
+    {
+        lock (_soundGate)
+        {
+            if (Volatile.Read(ref _disposed) != 0 || _output != output) return;
+            _output = null;
+            _soundProblem = "sound stopped";
+        }
+        _ = Task.Run(() => { try { output.Dispose(); } catch { /* gone */ } }); // not on the device's own thread
+        _log.Info($"Remote screen: sound stopped: {reason}");
+        _ui.Post(() =>
+        {
+            HasSound = false;
+            SoundText = "sound stopped";
+        });
+    }
+
     /// <summary>The readout for the status line: how far the sound is behind (+) or ahead of (−) the picture.</summary>
     private string SoundReadout()
     {
         if (_audio is not { Playing: true } audio) return "";
-        if (_noSoundDevice) return "no sound device";
+        if (_soundProblem is { } problem) return problem;
         var offset = audio.OffsetMs;
         if (audio.OverCap != _overCapLogged)
         {

@@ -221,7 +221,8 @@ Just a normal FTP site: host = PS5 IP, port **2121**, protocol FTP, max connecti
 - [ ] Harness, on the host, by you: `dotnet run --project tools/ScreenHarness -c Release -- --sound 20` with nothing
       playing for 10 s, then a video for 10 s → prints callbacks / silent buffers / packets / peak dBFS per second and
       the mean Opus encode time (target < 2 ms per 20 ms frame). Silence must send 0 packets. Nothing is recorded.
-      `-- --speaker-check` opens the default output and plays 1 s of silence.
+      `-- --speaker-check` opens the default output and plays 1 s of silence (and says whether it follows the
+      default device).
 - [ ] Share sound on → YouTube on the host (someone talking on camera) → lips and voice line up on the viewer; the
       status line says "sound … ms behind" (about 60–100).
 - [ ] MT5 alert on the host → heard on the viewer.
@@ -230,3 +231,5 @@ Just a normal FTP site: host = PS5 IP, port **2121**, protocol FTP, max connecti
 - [ ] Switch *Share sound* off mid-session → sound stops, the corner notice drops "· with sound"; on again → back.
 - [ ] Viewer Mute → silent at once; close and reopen the site → still muted; another site → unmuted.
 - [ ] Viewer PC with its speakers disabled (no output device) → picture streams, status says "no sound device".
+- [ ] Unplug or plug headphones on the viewer mid-session → sound moves to the new default device, picture unaffected.
+- [ ] Watch with sound for 2 hours (clock drift between the PCs) → still audible and the status stays "… ms behind".

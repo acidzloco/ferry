@@ -9,6 +9,8 @@ public interface IAudioOutput : IDisposable
     bool Muted { get; set; }
     /// <summary>How long a sample takes from <c>read</c> to the speaker (device buffer).</summary>
     int LatencyMs { get; }
+    /// <summary>Playback ended by itself (device removed, audio service restarted); any thread.</summary>
+    event Action<string>? Failed;
 }
 
 /// <summary>No way to play sound here (no output device); the picture is unaffected.</summary>

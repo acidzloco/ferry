@@ -45,10 +45,10 @@ public sealed class ScreenAudio(TimeProvider time)
             var pcm = new short[AudioFormat.FrameSamples * AudioFormat.Channels];
             try { _decoder.Decode(packet.Data.Span, pcm); }
             catch (Exception) { return; } // a corrupt packet is skipped (concealed on playback)
-            var playAt = _sync.PlayAt(packet.PtsMs, arrivalMs);
+            var playAt = _sync.PlayAt(packet.PtsMs, arrivalMs, OutputLatencyMs + AudioFormat.FrameMs / 2);
             if (_sync.AnchorMovedMs < 0) _buffer.Shift(_sync.AnchorMovedMs); // picture got quicker: catch up now
             _buffer.Add(packet.PtsMs, pcm, playAt);
-            var limit = (int)_sync.DelayFor(packet.PtsMs, arrivalMs) + 100;
+            var limit = (int)Math.Max(_sync.LastDelayMs, OutputLatencyMs + AudioFormat.FrameMs) + 100;
             if (_buffer.QueuedMs(arrivalMs) > limit) _sync.ShiftAnchor(_buffer.Trim(arrivalMs, limit - 100));
         }
     }

@@ -18,14 +18,19 @@ public sealed class FakeAudioOutput : IAudioOutput
 {
     private Func<Memory<short>, int>? _read;
     public bool NoDevice { get; init; }
+    /// <summary>Start throws this (any failure other than "no device").</summary>
+    public Exception? StartError { get; init; }
+    public event Action<string>? Failed;
+    public void RaiseFailed(string reason) => Failed?.Invoke(reason);
     public bool Muted { get; set; }
     public int LatencyMs => 0;
     public int Reads, Starts;
-    public bool Disposed;
+    public volatile bool Disposed;
 
     public void Start(Func<Memory<short>, int> read)
     {
         if (NoDevice) throw new AudioUnavailableException("no output device");
+        if (StartError != null) throw StartError;
         Starts++;
         _read = read;
     }
@@ -64,9 +69,9 @@ public class ScreenViewerSoundTests
         private readonly OpusFrameEncoder _encoder = new();
         private long _pts;
 
-        public Rig(bool muted = false, bool noDevice = false, IUiDispatcher? ui = null, int decoderLagMs = 0)
+        public Rig(bool muted = false, bool noDevice = false, IUiDispatcher? ui = null, int decoderLagMs = 0, Exception? startError = null)
         {
-            Output = new FakeAudioOutput { NoDevice = noDevice };
+            Output = new FakeAudioOutput { NoDevice = noDevice, StartError = startError };
             Vm = new ScreenViewerViewModel(new ScreenViewerTarget("Rig 4090", "10.0.0.5", 2122, null, "ali", "rahsia123", muted),
                 _ => Connection, () => decoderLagMs == 0 ? new FakeDecoder() : new LaggingDecoder(decoderLagMs), new FakeDialogs(), ui ?? new ImmediateDispatcher(), _ => { }, Clock,
                 SavedMuted.Add, () => Output, Log);
@@ -219,6 +224,41 @@ public class ScreenViewerSoundTests
         Assert.False(rig.Vm.HasSound);
         Assert.Equal("no sound device", rig.Vm.SoundText);
         Assert.Contains("no sound device", rig.Vm.StatusText);
+        await rig.Vm.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task Any_sound_start_failure_keeps_the_picture()
+    {
+        var rig = new Rig(startError: new UnauthorizedAccessException("E_ACCESSDENIED"));
+        await rig.Vm.StartAsync();
+        rig.Connection.RaiseAudioState(new AudioState(true));
+        for (var i = 0; i < 55; i++) await rig.StepAsync();
+        Assert.Equal(ViewerState.Streaming, rig.Vm.State);
+        Assert.False(rig.Vm.HasSound);
+        Assert.Equal("sound unavailable", rig.Vm.SoundText);
+        Assert.Single(rig.Log.Lines, l => l.Contains("sound unavailable"));
+        await rig.Vm.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task Sound_device_lost_mid_session_says_so_and_keeps_the_picture()
+    {
+        var rig = new Rig();
+        await rig.Vm.StartAsync();
+        rig.Connection.RaiseAudioState(new AudioState(true));
+        for (var i = 0; i < 5; i++) await rig.StepAsync();
+        Assert.True(rig.Vm.HasSound);
+        rig.Output.RaiseFailed("device removed");
+        rig.Output.RaiseFailed("device removed");
+        for (var i = 0; i < 55; i++) await rig.StepAsync();
+        Assert.Equal(ViewerState.Streaming, rig.Vm.State);
+        Assert.False(rig.Vm.HasSound);
+        Assert.Equal("sound stopped", rig.Vm.SoundText);
+        Assert.Contains("sound stopped", rig.Vm.StatusText);
+        Assert.Single(rig.Log.Lines, l => l.Contains("sound stopped"));
+        for (var i = 0; i < 500 && !rig.Output.Disposed; i++) await Task.Delay(10, TestContext.Current.CancellationToken);
+        Assert.True(rig.Output.Disposed);
         await rig.Vm.DisposeAsync();
     }
 

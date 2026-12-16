@@ -76,4 +76,18 @@ public class VirtualFileSystemTests
         Assert.False(vfs.TryResolve("link/x", out _, out _));
         Assert.False(vfs.TryChangeDirectory("link"));
     }
+
+    [Fact]
+    public void Whole_drive_as_root_works()
+    {
+        using var dir = new TempDir();
+        var driveRoot = Path.GetPathRoot(dir.Path)!; // e.g. C:\
+        var vfs = new VirtualFileSystem(driveRoot);
+        var rel = Path.GetRelativePath(driveRoot, dir.Path).Replace('\\', '/');
+        Assert.True(vfs.TryResolve("/" + rel, out var phys, out var virt));
+        Assert.Equal(Path.GetFullPath(dir.Path), phys);
+        Assert.Equal("/" + rel, virt);
+        Assert.True(vfs.TryChangeDirectory("/" + rel));
+        Assert.False(vfs.TryResolve("/../x", out _, out _));
+    }
 }

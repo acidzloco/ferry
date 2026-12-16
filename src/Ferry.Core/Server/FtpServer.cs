@@ -94,6 +94,28 @@ public sealed class FtpServer : IAsyncDisposable
 
     internal void Changed(FtpSession s) => SessionChanged?.Invoke(s.Info);
 
+    private bool WithinLimits(TcpClient client)
+    {
+        var ip = ((IPEndPoint)client.Client.RemoteEndPoint!).Address;
+        ip = NetworkClassifier.Normalize(ip);
+        var all = _sessions.Values.ToList();
+        return all.Count < Options.MaxConnections && all.Count(s => s.RemoteAddress.Equals(ip)) < Options.MaxConnectionsPerIp;
+    }
+
+    private async Task RejectAsync(TcpClient client)
+    {
+        using (client)
+        {
+            try
+            {
+                Log($"Refused {client.Client.RemoteEndPoint}: too many connections");
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                await client.GetStream().WriteAsync("421 Too many connections.\r\n"u8.ToArray(), cts.Token);
+            }
+            catch { /* best effort */ }
+        }
+    }
+
     private async Task AcceptLoopAsync(TcpListener listener, bool implicitTls, CancellationToken ct)
     {
         while (!ct.IsCancellationRequested)
@@ -104,6 +126,11 @@ public sealed class FtpServer : IAsyncDisposable
             catch (SocketException) { continue; }
             catch (ObjectDisposedException) { return; }
 
+            if (!WithinLimits(client))
+            {
+                _ = RejectAsync(client);
+                continue;
+            }
             var session = new FtpSession(this, client, implicitTls);
             _sessions[session.Id] = session;
             _ = Task.Run(async () =>

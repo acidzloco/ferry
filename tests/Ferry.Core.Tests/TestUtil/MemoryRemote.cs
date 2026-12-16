@@ -13,6 +13,13 @@ public sealed class MemoryServer
     public ConcurrentQueue<long> ReadOffsets { get; } = new();
     public int FailReadAfterBytesOnce { get; set; } = -1;
     public int FailEveryRead { get; set; }
+    /// <summary>Next upload stream throws after this many bytes (bytes written so far are kept, like a real server).</summary>
+    public int FailWriteAfterBytesOnce { get; set; } = -1;
+    /// <summary>Next OpenWriteAsync throws before anything is written.</summary>
+    public bool FailOpenWriteOnce { get; set; }
+    /// <summary>Server cannot append (like an FTP server without APPE).</summary>
+    public bool AppendUnsupported { get; set; }
+    public int OpenWriteCalls;
     public TimeSpan ChunkDelay { get; set; }
     public SemaphoreSlim? Gate { get; set; }
 
@@ -66,10 +73,15 @@ public sealed class MemoryRemote(MemoryServer s) : IRemoteFileSystem
 
     public Task<Stream> OpenWriteAsync(string path, long offset, CancellationToken ct)
     {
+        Interlocked.Increment(ref s.OpenWriteCalls);
+        if (s.FailOpenWriteOnce) { s.FailOpenWriteOnce = false; throw new IOException("server busy"); }
+        if (offset > 0 && s.AppendUnsupported) throw new ResumeNotSupportedException(path);
         var p = Norm(path);
         var existing = s.Files.GetValueOrDefault(p) ?? [];
-        var ms = new CommitStream(bytes => s.Files[p] = bytes);
+        var ms = new CommitStream(bytes => s.Files[p] = bytes, s.FailWriteAfterBytesOnce);
+        s.FailWriteAfterBytesOnce = -1;
         ms.Write(existing, 0, (int)Math.Min(offset, existing.Length));
+        ms.Armed = true;
         return Task.FromResult<Stream>(ms);
     }
 
@@ -91,8 +103,25 @@ public sealed class MemoryRemote(MemoryServer s) : IRemoteFileSystem
     public Task DeleteDirectoryAsync(string path, bool recursive, CancellationToken ct) { s.Dirs.TryRemove(Norm(path), out _); return Task.CompletedTask; }
     public ValueTask DisposeAsync() { IsConnected = false; return ValueTask.CompletedTask; }
 
-    private sealed class CommitStream(Action<byte[]> commit) : MemoryStream
+    private sealed class CommitStream(Action<byte[]> commit, int failAfter) : MemoryStream
     {
+        private long _written;
+        public bool Armed;
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            if (Armed && failAfter >= 0 && _written + count > failAfter)
+            {
+                var keep = (int)(failAfter - _written);
+                base.Write(buffer, offset, keep);
+                _written = failAfter;
+                throw new IOException("Connection reset during upload (simulated)");
+            }
+            base.Write(buffer, offset, count);
+            if (Armed) _written += count;
+        }
+        public override void Write(ReadOnlySpan<byte> buffer) { var a = buffer.ToArray(); Write(a, 0, a.Length); }
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken ct = default) { Write(buffer.Span); return ValueTask.CompletedTask; }
+        public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken ct) { Write(buffer, offset, count); return Task.CompletedTask; }
         protected override void Dispose(bool disposing) { if (disposing) commit(ToArray()); base.Dispose(disposing); }
     }
 

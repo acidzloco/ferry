@@ -196,13 +196,13 @@ public class TransferQueueTests
     }
 
     [Fact]
-    public async Task Existing_complete_file_is_skipped_on_resume()
+    public async Task Existing_file_with_skip_is_skipped()
     {
         using var dir = new TempDir();
         var server = new MemoryServer();
         server.Files["/same.bin"] = [1, 2, 3, 4];
         File.WriteAllBytes(dir.Combine("same.bin"), [1, 2, 3, 4]);
-        await using var q = new TransferQueue(server.Connect, 1);
+        await using var q = new TransferQueue(server.Connect, 1, ConflictAction.Skip);
         var item = q.EnqueueDownload("/same.bin", dir.Combine("same.bin"));
         await q.WhenIdleAsync(Ct);
         Assert.Equal(TransferState.Skipped, item.State);
@@ -210,18 +210,149 @@ public class TransferQueueTests
     }
 
     [Fact]
-    public async Task Upload_resumes_from_remote_partial()
+    public async Task Upload_interrupted_mid_write_resumes_its_own_partial()
+    {
+        using var dir = new TempDir();
+        var server = new MemoryServer { FailWriteAfterBytesOnce = 600_000 };
+        var data = RandomNumberGenerator.GetBytes(1_500_000);
+        File.WriteAllBytes(dir.Combine("u.bin"), data);
+        var time = new FakeTimeProvider();
+        await using var q = new TransferQueue(server.Connect, 1, time: time);
+        var item = q.EnqueueUpload(dir.Combine("u.bin"), "/u.bin");
+        await DriveAsync(q, time);
+        Assert.Equal(TransferState.Completed, item.State);
+        Assert.Equal(2, item.Attempts);
+        Assert.Equal(data, server.Files["/u.bin"]);
+    }
+
+    // ---- C1: never append onto a file Ferry did not write
+
+    [Fact]
+    public async Task Upload_over_older_smaller_file_asks_by_default_and_leaves_it_untouched()
+    {
+        using var dir = new TempDir();
+        var server = new MemoryServer();
+        var old = RandomNumberGenerator.GetBytes(4000);
+        server.Files["/game.pkg"] = old;
+        File.WriteAllBytes(dir.Combine("game.pkg"), RandomNumberGenerator.GetBytes(10_000));
+        await using var q = new TransferQueue(server.Connect, 1);
+        var item = q.EnqueueUpload(dir.Combine("game.pkg"), "/game.pkg");
+        await q.WhenIdleAsync(Ct);
+        Assert.Equal(TransferState.NeedsDecision, item.State);
+        Assert.Equal(old, server.Files["/game.pkg"]);
+    }
+
+    [Fact]
+    public async Task Resolving_ask_with_overwrite_replaces_the_whole_file()
+    {
+        using var dir = new TempDir();
+        var server = new MemoryServer();
+        server.Files["/game.pkg"] = RandomNumberGenerator.GetBytes(4000);
+        var fresh = RandomNumberGenerator.GetBytes(10_000);
+        File.WriteAllBytes(dir.Combine("game.pkg"), fresh);
+        await using var q = new TransferQueue(server.Connect, 1);
+        var item = q.EnqueueUpload(dir.Combine("game.pkg"), "/game.pkg");
+        await q.WhenIdleAsync(Ct);
+        q.Resolve(item.Id, ConflictAction.Overwrite);
+        await q.WhenIdleAsync(Ct);
+        Assert.Equal(TransferState.Completed, item.State);
+        Assert.Equal(fresh, server.Files["/game.pkg"]);
+    }
+
+    [Fact]
+    public async Task Overwrite_still_overwrites_when_first_attempt_failed_before_writing()
+    {
+        using var dir = new TempDir();
+        var server = new MemoryServer { FailOpenWriteOnce = true };
+        server.Files["/game.pkg"] = RandomNumberGenerator.GetBytes(4000);
+        var fresh = RandomNumberGenerator.GetBytes(10_000);
+        File.WriteAllBytes(dir.Combine("game.pkg"), fresh);
+        var time = new FakeTimeProvider();
+        await using var q = new TransferQueue(server.Connect, 1, ConflictAction.Overwrite, time);
+        var item = q.EnqueueUpload(dir.Combine("game.pkg"), "/game.pkg");
+        await DriveAsync(q, time);
+        Assert.Equal(TransferState.Completed, item.State);
+        Assert.Equal(fresh, server.Files["/game.pkg"]);
+    }
+
+    [Fact]
+    public async Task Download_over_same_size_different_file_asks_instead_of_skipping()
+    {
+        using var dir = new TempDir();
+        var server = new MemoryServer();
+        server.Files["/a.bin"] = [9, 9, 9, 9];
+        File.WriteAllBytes(dir.Combine("a.bin"), [1, 2, 3, 4]);
+        await using var q = new TransferQueue(server.Connect, 1);
+        var item = q.EnqueueDownload("/a.bin", dir.Combine("a.bin"));
+        await q.WhenIdleAsync(Ct);
+        Assert.Equal(TransferState.NeedsDecision, item.State);
+        Assert.Equal(new byte[] { 1, 2, 3, 4 }, File.ReadAllBytes(dir.Combine("a.bin")));
+    }
+
+    [Fact]
+    public async Task Download_over_smaller_existing_file_with_overwrite_is_not_appended()
     {
         using var dir = new TempDir();
         var server = new MemoryServer();
         var data = RandomNumberGenerator.GetBytes(10_000);
-        server.Files["/u.bin"] = data[..4000];
-        File.WriteAllBytes(dir.Combine("u.bin"), data);
-        await using var q = new TransferQueue(server.Connect, 1);
-        var item = q.EnqueueUpload(dir.Combine("u.bin"), "/u.bin");
+        server.Files["/a.bin"] = data;
+        File.WriteAllBytes(dir.Combine("a.bin"), RandomNumberGenerator.GetBytes(3000));
+        await using var q = new TransferQueue(server.Connect, 1, ConflictAction.Overwrite);
+        var item = q.EnqueueDownload("/a.bin", dir.Combine("a.bin"));
         await q.WhenIdleAsync(Ct);
         Assert.Equal(TransferState.Completed, item.State);
-        Assert.Equal(data, server.Files["/u.bin"]);
+        Assert.Equal(data, File.ReadAllBytes(dir.Combine("a.bin")));
+        Assert.Equal([0L], server.ReadOffsets.ToArray());
+    }
+
+    [Fact]
+    public async Task Rename_keeps_existing_and_writes_new_name()
+    {
+        using var dir = new TempDir();
+        var server = new MemoryServer();
+        server.Files["/a.txt"] = [1];
+        File.WriteAllBytes(dir.Combine("a.txt"), [2, 2]);
+        await using var q = new TransferQueue(server.Connect, 1, ConflictAction.Rename);
+        var item = q.EnqueueUpload(dir.Combine("a.txt"), "/a.txt");
+        await q.WhenIdleAsync(Ct);
+        Assert.Equal(TransferState.Completed, item.State);
+        Assert.Equal(new byte[] { 1 }, server.Files["/a.txt"]);
+        Assert.Equal(new byte[] { 2, 2 }, server.Files["/a (1).txt"]);
+        Assert.Equal("/a (1).txt", item.RemotePath);
+    }
+
+    // ---- I6: wrong password is not retried
+
+    [Fact]
+    public async Task Wrong_password_fails_at_once_without_retries()
+    {
+        await using var s = await TestServer.StartAsync();
+        var local = s.Data.Combine("x.bin");
+        File.WriteAllBytes(local, [1]);
+        var profile = new ConnectionProfile("127.0.0.1", s.Port, Protocol.Ftp, TestServer.User, "salah");
+        var time = new FakeTimeProvider();
+        await using var q = new TransferQueue(() => RemoteFactory.Create(profile, new FakeTrust(true)), 1, time: time);
+        var item = q.EnqueueUpload(local, "/x.bin");
+        await DriveAsync(q, time);
+        Assert.Equal(TransferState.Failed, item.State);
+        Assert.Equal(1, item.Attempts);
+    }
+
+    // ---- I7: server that cannot append (no APPE) restarts from zero instead of failing
+
+    [Fact]
+    public async Task Resume_not_supported_restarts_from_zero()
+    {
+        using var dir = new TempDir();
+        var server = new MemoryServer { FailWriteAfterBytesOnce = 500_000, AppendUnsupported = true };
+        var data = RandomNumberGenerator.GetBytes(1_200_000);
+        File.WriteAllBytes(dir.Combine("p.elf"), data);
+        var time = new FakeTimeProvider();
+        await using var q = new TransferQueue(server.Connect, 1, time: time);
+        var item = q.EnqueueUpload(dir.Combine("p.elf"), "/p.elf");
+        await DriveAsync(q, time);
+        Assert.Equal(TransferState.Completed, item.State);
+        Assert.Equal(data, server.Files["/p.elf"]);
     }
 
     [Fact]

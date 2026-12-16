@@ -15,4 +15,14 @@ public sealed class FtpServerOptions
     /// <summary>Emulates old homebrew servers (e.g. PS5 ftpsrv): no MLSD/MLST/EPSV. Used to test client compatibility.</summary>
     public bool LegacyMode { get; set; }
     public IPAddress BindAddress { get; set; } = IPAddress.Any;
+    /// <summary>Public IP to announce in PASV to clients outside the LAN (router port-forwarding). Null = the address the client connected to.</summary>
+    public IPAddress? PassiveAddress { get; set; }
+    /// <summary>A data transfer with no progress for this long is aborted (dropped Wi-Fi etc.).</summary>
+    public TimeSpan DataTimeout { get; set; } = TimeSpan.FromSeconds(90);
+    /// <summary>Time allowed to finish TLS and log in; unauthenticated sessions are closed after it.</summary>
+    public TimeSpan LoginTimeout { get; set; } = TimeSpan.FromSeconds(60);
+    public int MaxConnections { get; set; } = 50;
+    public int MaxConnectionsPerIp { get; set; } = 10;
+    /// <summary>Test aid: commands answered with 502, to emulate limited servers.</summary>
+    internal HashSet<string> DisabledCommands { get; } = new(StringComparer.OrdinalIgnoreCase);
 }

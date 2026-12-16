@@ -5,7 +5,8 @@ namespace Ferry.Core.Transfer;
 
 public enum TransferDirection { Upload, Download }
 
-public enum TransferState { Queued, Running, Paused, Completed, Failed, Cancelled, Skipped }
+public enum TransferState { Queued, Running, Paused, Completed, Failed, Cancelled, Skipped, /// <summary>Target exists; waiting for the user (see TransferQueue.Resolve).</summary>
+    NeedsDecision }
 
 /// <summary>One file in the queue. Properties change on worker threads; UIs must marshal to their UI thread.</summary>
 public sealed class TransferItem : INotifyPropertyChanged
@@ -29,8 +30,14 @@ public sealed class TransferItem : INotifyPropertyChanged
     }
 
     public Guid Id { get; } = Guid.NewGuid();
+
+    /// <summary>Ferry has opened the target for writing, so any partial data there is Ferry's own and may be resumed.</summary>
+    internal bool TargetStarted { get; set; }
+    /// <summary>The server cannot resume: next attempt writes from 0.</summary>
+    internal bool ForceRestart { get; set; }
     public TransferDirection Direction { get; }
-    /// <summary>What to do if the target exists. Retries always resume.</summary>
+    /// <summary>What to do if the target already exists before Ferry starts. Resume is treated as Ask:
+    /// Ferry only ever resumes data it wrote itself.</summary>
     public ConflictAction Conflict { get; set; }
 
     public string LocalPath { get => _localPath; internal set => Set(ref _localPath, value); }

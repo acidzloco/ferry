@@ -105,10 +105,18 @@ public sealed class FtpRemote(ConnectionProfile profile, ICertificateTrust trust
     public async Task<Stream> OpenWriteAsync(string path, long offset, CancellationToken ct)
     {
         if (offset == 0) return new ReplyAwaitingStream(await Client.OpenWrite(path, FtpDataType.Binary, true, ct), Client);
+        // -1 = server has no SIZE command (homebrew servers): trust the offset, which came from the listing.
         var size = await Client.GetFileSize(path, -1, ct);
-        if (size != offset)
+        if (size >= 0 && size != offset)
             throw new IOException($"Cannot resume {path}: remote has {size} bytes, expected {offset}.");
-        return new ReplyAwaitingStream(await Client.OpenAppend(path, FtpDataType.Binary, true, ct), Client);
+        try
+        {
+            return new ReplyAwaitingStream(await Client.OpenAppend(path, FtpDataType.Binary, false, ct), Client);
+        }
+        catch (FtpCommandException e) when (e.CompletionCode is "500" or "502" or "504")
+        {
+            throw new ResumeNotSupportedException(path); // no APPE: the queue restarts from 0
+        }
     }
 
     public Task CreateDirectoryAsync(string path, CancellationToken ct) => Client.CreateDirectory(path, true, ct);

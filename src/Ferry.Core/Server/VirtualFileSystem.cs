@@ -10,10 +10,13 @@ public sealed class VirtualFileSystem
         OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
     private readonly string _root;
+    private readonly string _rootWithSeparator;
 
     public VirtualFileSystem(string rootPath)
     {
         _root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(rootPath));
+        // A drive root ("E:\") keeps its separator after trimming, so don't add a second one.
+        _rootWithSeparator = Path.EndsInDirectorySeparator(_root) ? _root : _root + Path.DirectorySeparatorChar;
     }
 
     /// <summary>Current directory as a virtual path; always starts with "/".</summary>
@@ -63,7 +66,7 @@ public sealed class VirtualFileSystem
 
     private bool IsInsideRoot(string fullPath) =>
         string.Equals(fullPath, _root, PathComparison)
-        || fullPath.StartsWith(_root + Path.DirectorySeparatorChar, PathComparison);
+        || fullPath.StartsWith(_rootWithSeparator, PathComparison);
 
     private bool LinksStayInside(List<string> segments)
     {

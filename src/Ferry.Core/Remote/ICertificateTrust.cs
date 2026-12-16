@@ -15,3 +15,7 @@ public sealed class FingerprintMismatchException(string host, string expected, s
     public string Expected { get; } = expected;
     public string Actual { get; } = actual;
 }
+
+/// <summary>The server cannot continue a partial upload (no APPE/REST): the transfer must restart from 0.</summary>
+public sealed class ResumeNotSupportedException(string path)
+    : IOException($"The server cannot resume {path}; restarting from the beginning.");

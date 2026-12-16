@@ -50,6 +50,8 @@ internal sealed class FtpSession
     public Guid Id { get; } = Guid.NewGuid();
     private DateTimeOffset Since { get; } = DateTimeOffset.UtcNow;
 
+    public IPAddress RemoteAddress => _remote.Address;
+
     public SessionInfo Info => new(Id, _remote, _user?.Name, _tls, _currentTransfer, Since);
 
     public void Close()
@@ -63,6 +65,16 @@ internal sealed class FtpSession
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(serverToken, _cts.Token);
         var ct = linked.Token;
+        _client.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true);
+
+        // Not logged in (including a stalled TLS handshake) within LoginTimeout: drop the connection.
+        using var loginTimer = new CancellationTokenSource(_server.Options.LoginTimeout);
+        using var loginWatch = loginTimer.Token.Register(() =>
+        {
+            if (_user != null) return;
+            _server.Log($"Closing {_remote}: no login within {_server.Options.LoginTimeout.TotalSeconds:0} s");
+            Close();
+        });
 
         if (_implicitTls) await StartTlsAsync(ct);
 
@@ -113,7 +125,7 @@ internal sealed class FtpSession
             await ReplyAsync(530, "Not logged in.", ct);
             return true;
         }
-        if (_server.Options.LegacyMode && cmd is "MLSD" or "MLST" or "EPSV")
+        if ((_server.Options.LegacyMode && cmd is "MLSD" or "MLST" or "EPSV") || _server.Options.DisabledCommands.Contains(cmd))
         {
             await ReplyAsync(502, "Command not implemented.", ct);
             return true;
@@ -245,6 +257,7 @@ internal sealed class FtpSession
     {
         var lines = new List<string> { "UTF8", "SIZE", "MDTM", "REST STREAM", "AUTH TLS", "PBSZ", "PROT" };
         if (!_server.Options.LegacyMode) lines.AddRange(["MLST type*;size*;modify*;", "EPSV"]);
+        lines.RemoveAll(l => _server.Options.DisabledCommands.Contains(l.Split(' ')[0]));
         var sb = new StringBuilder("211-Features:\r\n");
         foreach (var l in lines) sb.Append(' ').Append(l).Append("\r\n");
         sb.Append("211 End");
@@ -388,7 +401,9 @@ internal sealed class FtpSession
 
         if (extended) { await ReplyAsync(229, $"Entering Extended Passive Mode (|||{_pasvPort}|)", ct); return; }
         if (bindAddress.AddressFamily != AddressFamily.InterNetwork) { ClosePassive(); await ReplyAsync(522, "Use EPSV for IPv6.", ct); return; }
-        var b = bindAddress.GetAddressBytes();
+        // Behind router port-forwarding the PC only knows its LAN address; announce the public one to outsiders.
+        var advertised = _server.Options.PassiveAddress is { } pub && !_server.IsLan(_remote.Address) ? pub : bindAddress;
+        var b = advertised.GetAddressBytes();
         await ReplyAsync(227, $"Entering Passive Mode ({b[0]},{b[1]},{b[2]},{b[3]},{_pasvPort >> 8},{_pasvPort & 0xFF})", ct);
     }
 
@@ -451,15 +466,18 @@ internal sealed class FtpSession
                 _activeEndpoint = null;
             }
 
+            data.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true);
             Stream stream = data.GetStream();
             if (_protectData)
             {
                 var ssl = new SslStream(stream, leaveInnerStreamOpen: false);
+                using var handshake = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                handshake.CancelAfter(_server.Options.DataTimeout);
                 await ssl.AuthenticateAsServerAsync(new SslServerAuthenticationOptions
                 {
                     ServerCertificate = _server.Certificate,
                     EnabledSslProtocols = Protocols,
-                }, ct);
+                }, handshake.Token);
                 stream = ssl;
             }
             return new OwnedStream(stream, data);
@@ -579,13 +597,26 @@ internal sealed class FtpSession
         _currentTransfer = label;
         _server.Changed(this);
         var ok = true;
+        var buffer = new byte[BufferSize];
+        using var stall = CancellationTokenSource.CreateLinkedTokenSource(ct);
         try
         {
-            await from.CopyToAsync(to, BufferSize, ct);
+            // Each read/write must make progress within DataTimeout, or the peer is gone (dropped Wi-Fi):
+            // abort so the file handle is released and the client can resume on a new connection.
+            while (true)
+            {
+                stall.CancelAfter(_server.Options.DataTimeout);
+                var n = await from.ReadAsync(buffer, stall.Token);
+                if (n == 0) break;
+                stall.CancelAfter(_server.Options.DataTimeout);
+                await to.WriteAsync(buffer.AsMemory(0, n), stall.Token);
+            }
             await to.FlushAsync(ct);
         }
-        catch (Exception e) when (e is IOException or AuthenticationException)
+        catch (Exception e) when (e is IOException or AuthenticationException
+                                      || (e is OperationCanceledException && !ct.IsCancellationRequested))
         {
+            if (e is OperationCanceledException) _server.Log($"{_user!.Name}: {label} stalled, aborted");
             ok = false;
         }
         await CloseDataAsync(dataStream);

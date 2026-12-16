@@ -32,6 +32,8 @@ public sealed class RawFtp : IDisposable
         return await SendAsync("PASS " + pass);
     }
 
+    public Task<string> ReadAsync() => ReadReplyAsync();
+
     private async Task<string> ReadReplyAsync()
     {
         var first = await _reader.ReadLineAsync() ?? throw new IOException("connection closed");

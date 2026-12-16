@@ -180,4 +180,31 @@ public class FtpRemoteTests
         var r = RemoteFactory.Create(new ConnectionProfile("h", 22, Protocol.Sftp, "u"), new FakeTrust(true));
         Assert.IsType<SftpRemote>(r);
     }
+
+    [Fact]
+    public async Task Resume_works_when_server_has_no_SIZE()
+    {
+        await using var s = await TestServer.StartAsync(o => o.DisabledCommands.Add("SIZE"));
+        var data = RandomNumberGenerator.GetBytes(3000);
+        await using var r = await ConnectAsync(s);
+        await WriteAsync(r, "/n.bin", data[..1000]);
+        await WriteAsync(r, "/n.bin", data[1000..], offset: 1000);
+        Assert.Equal(data, File.ReadAllBytes(s.Root.Combine("n.bin")));
+    }
+
+    [Fact]
+    public async Task Server_without_APPE_reports_resume_not_supported()
+    {
+        await using var s = await TestServer.StartAsync(o => o.DisabledCommands.Add("APPE"));
+        await using var r = await ConnectAsync(s);
+        await WriteAsync(r, "/n.bin", [1, 2, 3]);
+        await Assert.ThrowsAsync<ResumeNotSupportedException>(() => r.OpenWriteAsync("/n.bin", 3, CancellationToken.None));
+        Assert.Equal(new byte[] { 4 }, await WriteThenRead(r));
+    }
+
+    private static async Task<byte[]> WriteThenRead(IRemoteFileSystem r)
+    {
+        await WriteAsync(r, "/after.bin", [4]); // connection still usable
+        return await ReadAllAsync(r, "/after.bin");
+    }
 }

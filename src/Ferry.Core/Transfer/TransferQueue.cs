@@ -8,7 +8,9 @@ namespace Ferry.Core.Transfer;
 /// <summary>
 /// Moves files between local disk and a remote, N at a time. Each worker owns one connection.
 /// Downloads go to "&lt;name&gt;.ferrypart" and are renamed when complete. Failed attempts are retried
-/// with backoff (1, 2, 4, 8 s) up to 5 attempts, always resuming where the data stopped.
+/// with backoff (1, 2, 4, 8 s) up to 5 attempts, resuming where the data stopped.
+/// Ferry only resumes data it wrote itself; a target that already existed is handled by the item's
+/// <see cref="ConflictAction"/> (default Ask → <see cref="TransferState.NeedsDecision"/>).
 /// </summary>
 public sealed class TransferQueue : IAsyncDisposable
 {
@@ -47,7 +49,7 @@ public sealed class TransferQueue : IAsyncDisposable
     }
 
     public TransferQueue(Func<IRemoteFileSystem> remoteFactory, int parallelism,
-        ConflictAction defaultConflict = ConflictAction.Resume, TimeProvider? time = null)
+        ConflictAction defaultConflict = ConflictAction.Ask, TimeProvider? time = null)
     {
         if (parallelism < 1) throw new ArgumentOutOfRangeException(nameof(parallelism));
         _remoteFactory = remoteFactory;
@@ -122,6 +124,18 @@ public sealed class TransferQueue : IAsyncDisposable
             item.State = TransferState.Cancelled;
             DeletePart(item);
         }
+    }
+
+    /// <summary>Answer for an item in <see cref="TransferState.NeedsDecision"/>: Overwrite, Skip or Rename.</summary>
+    public void Resolve(Guid id, ConflictAction action)
+    {
+        var item = Find(id);
+        if (item is not { State: TransferState.NeedsDecision }) return;
+        item.Conflict = action;
+        item.Attempts = 0;
+        item.Error = null;
+        item.State = TransferState.Queued;
+        _channel.Writer.TryWrite(item);
     }
 
     public void RetryFailed()
@@ -204,12 +218,12 @@ public sealed class TransferQueue : IAsyncDisposable
                         await fresh.ConnectAsync(ct);
                         remote = fresh;
                     }
-                    var skipped = item.Direction == TransferDirection.Download
+                    var outcome = item.Direction == TransferDirection.Download
                         ? await DownloadOnceAsync(remote, item, ct)
                         : await UploadOnceAsync(remote, item, ct);
                     item.BytesPerSecond = 0;
                     item.Eta = null;
-                    item.State = skipped ? TransferState.Skipped : TransferState.Completed;
+                    item.State = outcome;
                     return remote;
                 }
                 catch (Exception e) when (!ct.IsCancellationRequested)
@@ -217,6 +231,7 @@ public sealed class TransferQueue : IAsyncDisposable
                     // An interrupted FTP connection is in an unknown state: start a new one next time.
                     await SafeDisposeAsync(remote);
                     remote = null;
+                    if (e is ResumeNotSupportedException) item.ForceRestart = true;
                     if (IsPermanent(e) || item.Attempts >= MaxAttempts)
                     {
                         item.Error = e.Message;
@@ -253,38 +268,53 @@ public sealed class TransferQueue : IAsyncDisposable
 
     private static bool IsPermanent(Exception e) =>
         e is FileNotFoundException or DirectoryNotFoundException or UnauthorizedAccessException
-            or FingerprintMismatchException or System.Security.Authentication.AuthenticationException;
+            or FingerprintMismatchException or System.Security.Authentication.AuthenticationException
+            // Wrong password / TLS required: retrying only gets the IP blocked by the server.
+            or FluentFTP.Exceptions.FtpAuthenticationException or Renci.SshNet.Common.SshAuthenticationException
+        || e is FluentFTP.Exceptions.FtpCommandException { CompletionCode: "530" or "534" }
+        || (e.InnerException != null && IsPermanent(e.InnerException));
 
-    private async Task<bool> DownloadOnceAsync(IRemoteFileSystem remote, TransferItem item, CancellationToken ct)
+    /// <summary>Decision for a target that existed before Ferry touched it. Never resumes.</summary>
+    private static ConflictAction DecideExisting(TransferItem item) =>
+        item.Conflict is ConflictAction.Overwrite or ConflictAction.Skip or ConflictAction.Rename ? item.Conflict : ConflictAction.Ask;
+
+    private async Task<TransferState> DownloadOnceAsync(IRemoteFileSystem remote, TransferItem item, CancellationToken ct)
     {
         var src = await remote.StatAsync(item.RemotePath, ct) ?? throw new FileNotFoundException("Remote file not found.", item.RemotePath);
         if (src.IsDirectory) throw new FileNotFoundException("Remote path is a folder.", item.RemotePath);
         item.TotalBytes = src.Size;
 
         var part = item.LocalPath + PartSuffix;
-        if (!File.Exists(part) && File.Exists(item.LocalPath))
+        if (!File.Exists(part) && File.Exists(item.LocalPath) && !item.TargetStarted)
         {
-            var folder = Path.GetDirectoryName(Path.GetFullPath(item.LocalPath))!;
-            var d = ResumePlanner.Plan(src.Size, src.Modified, new FileInfo(item.LocalPath).Length, null,
-                item.Attempts > 1 ? ConflictAction.Resume : item.Conflict,
-                n => File.Exists(Path.Combine(folder, n)), Path.GetFileName(item.LocalPath));
-            if (d.Skip) return true;
-            if (d.NewTargetName != null) item.LocalPath = Path.Combine(folder, d.NewTargetName);
-            else if (d.StartOffset > 0) File.Move(item.LocalPath, item.LocalPath + PartSuffix);
-            part = item.LocalPath + PartSuffix;
+            switch (DecideExisting(item))
+            {
+                case ConflictAction.Ask: return TransferState.NeedsDecision;
+                case ConflictAction.Skip: return TransferState.Skipped;
+                case ConflictAction.Rename:
+                    var folder = Path.GetDirectoryName(Path.GetFullPath(item.LocalPath))!;
+                    var d = ResumePlanner.Plan(src.Size, src.Modified, 0, null, ConflictAction.Rename,
+                        n => File.Exists(Path.Combine(folder, n)), Path.GetFileName(item.LocalPath));
+                    item.LocalPath = Path.Combine(folder, d.NewTargetName!);
+                    part = item.LocalPath + PartSuffix;
+                    break;
+                // Overwrite: download into a fresh .ferrypart; the old file is replaced only when complete.
+            }
         }
 
         long offset = 0;
         if (File.Exists(part))
         {
+            // A .ferrypart is always Ferry's own partial download, so it may be resumed.
             var d = ResumePlanner.Plan(src.Size, src.Modified, new FileInfo(part).Length, null, ConflictAction.Resume, _ => false, "");
-            if (d.Skip) { File.Move(part, item.LocalPath, overwrite: true); return false; } // already complete
+            if (d.Skip) { File.Move(part, item.LocalPath, overwrite: true); return TransferState.Completed; }
             offset = d.StartOffset;
         }
 
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(part))!);
         await using (var file = new FileStream(part, FileMode.OpenOrCreate, FileAccess.Write, FileShare.Read, BufferSize, useAsync: true))
         {
+            item.TargetStarted = true;
             file.SetLength(offset);
             file.Seek(offset, SeekOrigin.Begin);
             await using var stream = await remote.OpenReadAsync(item.RemotePath, offset, ct);
@@ -294,10 +324,10 @@ public sealed class TransferQueue : IAsyncDisposable
         var got = new FileInfo(part).Length;
         if (got != src.Size) throw new IOException($"Size mismatch after download: got {got}, expected {src.Size}.");
         File.Move(part, item.LocalPath, overwrite: true);
-        return false;
+        return TransferState.Completed;
     }
 
-    private async Task<bool> UploadOnceAsync(IRemoteFileSystem remote, TransferItem item, CancellationToken ct)
+    private async Task<TransferState> UploadOnceAsync(IRemoteFileSystem remote, TransferItem item, CancellationToken ct)
     {
         var local = new FileInfo(item.LocalPath);
         if (!local.Exists) throw new FileNotFoundException("Local file not found.", item.LocalPath);
@@ -305,32 +335,44 @@ public sealed class TransferQueue : IAsyncDisposable
 
         long offset = 0;
         var dst = await remote.StatAsync(item.RemotePath, ct);
-        if (dst != null)
+        if (dst is { IsDirectory: true }) throw new IOException($"{item.RemotePath} is a folder on the server.");
+        if (dst != null && !item.TargetStarted)
         {
-            if (dst.IsDirectory) throw new IOException($"{item.RemotePath} is a folder on the server.");
-            var parent = RemoteParent(item.RemotePath);
-            HashSet<string>? names = null;
-            var action = item.Attempts > 1 ? ConflictAction.Resume : item.Conflict;
-            if (action == ConflictAction.Rename)
-                names = (await remote.ListAsync(parent, ct)).Select(e => e.Name).ToHashSet();
-            var d = ResumePlanner.Plan(local.Length, local.LastWriteTimeUtc, dst.Size, dst.Modified, action,
-                n => names?.Contains(n) == true, RemoteName(item.RemotePath));
-            if (d.Skip) return true;
-            if (d.NewTargetName != null) item.RemotePath = RemoteCombine(parent, d.NewTargetName);
-            offset = d.StartOffset;
+            switch (DecideExisting(item))
+            {
+                case ConflictAction.Ask: return TransferState.NeedsDecision;
+                case ConflictAction.Skip: return TransferState.Skipped;
+                case ConflictAction.Rename:
+                    var parent = RemoteParent(item.RemotePath);
+                    var names = (await remote.ListAsync(parent, ct)).Select(e => e.Name).ToHashSet();
+                    var d = ResumePlanner.Plan(local.Length, null, dst.Size, null, ConflictAction.Rename, names.Contains, RemoteName(item.RemotePath));
+                    item.RemotePath = RemoteCombine(parent, d.NewTargetName!);
+                    break;
+                // Overwrite: offset 0 truncates.
+            }
+        }
+        else if (dst != null && !item.ForceRestart)
+        {
+            // Partial data on the server was written by this item: continue it (or restart if it grew).
+            offset = ResumePlanner.Plan(local.Length, null, dst.Size, null, ConflictAction.Resume, _ => false, "") is { Skip: false } d
+                ? d.StartOffset
+                : local.Length;
         }
 
-        await using (var file = new FileStream(item.LocalPath, FileMode.Open, FileAccess.Read, FileShare.Read, BufferSize, useAsync: true))
+        if (offset < local.Length || local.Length == 0) // equal: an earlier attempt already wrote everything
         {
+            await using var file = new FileStream(item.LocalPath, FileMode.Open, FileAccess.Read, FileShare.Read, BufferSize, useAsync: true);
             file.Seek(offset, SeekOrigin.Begin);
             await using var stream = await remote.OpenWriteAsync(item.RemotePath, offset, ct);
+            item.TargetStarted = true;
+            item.ForceRestart = false;
             await CopyAsync(file, stream, item, offset, ct);
         }
 
         var after = await remote.StatAsync(item.RemotePath, ct);
         if (after?.Size != local.Length)
             throw new IOException($"Size mismatch after upload: server has {after?.Size}, expected {local.Length}.");
-        return false;
+        return TransferState.Completed;
     }
 
     private async Task CopyAsync(Stream from, Stream to, TransferItem item, long startOffset, CancellationToken ct)

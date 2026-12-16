@@ -243,10 +243,13 @@ public sealed class ScreenServer
         }
     }
 
-    private async Task RefuseBusyAsync(Stream ssl, string name, IPAddress ip)
+    private Task RefuseBusyAsync(Stream ssl, string name, IPAddress ip) =>
+        RefuseBusyAsync(name, ip, bye => ScreenCodec.WriteAsync(ssl, bye, CancellationToken.None).AsTask());
+
+    private async Task RefuseBusyAsync(string name, IPAddress ip, Func<ScreenMessage, Task> send)
     {
         Log($"Remote screen: {name} ({ip}) refused: busy (someone is already viewing)");
-        await ScreenCodec.WriteAsync(ssl, new Bye("busy"), CancellationToken.None);
+        await send(new Bye("busy"));
     }
 
     private bool EnterPending(IPAddress ip)
@@ -295,6 +298,8 @@ public sealed class ScreenServer
         private volatile string? _endReason;
         private volatile bool _aborted;
         private IScreenSource? _source;
+        /// <summary>Every write to the viewer goes through this (audio lane first).</summary>
+        private readonly SessionWriter _writer = new(ssl);
         private long _lastHeardTicks = Environment.TickCount64;
 
         // Flow control: at most _maxInFlight un-acked frames (about 250 ms of video, at least 2). When the window is
@@ -401,7 +406,7 @@ public sealed class ScreenServer
             signedIn();
             if (!server.TryClaim(this))
             {
-                await server.RefuseBusyAsync(ssl, name, ip);
+                await server.RefuseBusyAsync(name, ip, Send);
                 return;
             }
 
@@ -603,7 +608,7 @@ public sealed class ScreenServer
         private void Touch() => Interlocked.Exchange(ref _lastHeardTicks, Environment.TickCount64);
 
         /// <summary>Writes are not cancelled mid-message; a stuck write is ended by the watchdog closing the socket.</summary>
-        private Task Send(ScreenMessage m) => ScreenCodec.WriteAsync(ssl, m, CancellationToken.None).AsTask();
+        private Task Send(ScreenMessage m) => _writer.SendAsync(m);
 
         public async Task CleanupAsync()
         {
@@ -618,7 +623,8 @@ public sealed class ScreenServer
             {
                 try
                 {
-                    await ScreenCodec.WriteAsync(ssl, new Bye(reason), CancellationToken.None).AsTask().WaitAsync(TimeSpan.FromSeconds(2));
+                    await _writer.SendAsync(new Bye(reason)).WaitAsync(TimeSpan.FromSeconds(2));
+                    await _writer.CompleteAsync(TimeSpan.FromSeconds(1));
                     // Close our side cleanly and read off what the viewer already sent (acks): closing a socket with
                     // unread data resets it, and the viewer could lose the Bye.
                     await ssl.ShutdownAsync().WaitAsync(TimeSpan.FromSeconds(1));
@@ -628,6 +634,7 @@ public sealed class ScreenServer
                 }
                 catch { /* best effort */ }
             }
+            await _writer.DisposeAsync();
             if (Info != null) server.Log($"Remote screen: {name} ({ip}) ended — {reason ?? "ended"}");
         }
     }

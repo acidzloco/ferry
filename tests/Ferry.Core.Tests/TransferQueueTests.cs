@@ -1,0 +1,226 @@
+using System.Diagnostics;
+using System.Security.Cryptography;
+using Ferry.Core.Remote;
+using Ferry.Core.Transfer;
+using Ferry.Core.Tests.TestUtil;
+using Microsoft.Extensions.Time.Testing;
+
+namespace Ferry.Core.Tests;
+
+public class TransferQueueTests
+{
+    private static readonly CancellationToken Ct = CancellationToken.None;
+
+    /// <summary>Advances fake time (for retry backoff) until the queue is idle.</summary>
+    private static async Task DriveAsync(TransferQueue q, FakeTimeProvider time, int maxSeconds = 60)
+    {
+        var sw = Stopwatch.StartNew();
+        var idle = q.WhenIdleAsync(Ct);
+        while (!idle.IsCompleted)
+        {
+            if (sw.Elapsed > TimeSpan.FromSeconds(maxSeconds)) throw new TimeoutException("queue never went idle");
+            time.Advance(TimeSpan.FromSeconds(1));
+            await Task.WhenAny(idle, Task.Delay(10));
+        }
+        await idle;
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> cond, int ms = 10000)
+    {
+        var sw = Stopwatch.StartNew();
+        while (!cond()) { if (sw.ElapsedMilliseconds > ms) throw new TimeoutException(); await Task.Delay(5); }
+    }
+
+    [Fact]
+    public async Task Upload_and_download_roundtrip_against_real_server()
+    {
+        await using var s = await TestServer.StartAsync();
+        var data = RandomNumberGenerator.GetBytes(5 * 1024 * 1024);
+        var local = s.Data.Combine("five.bin");
+        File.WriteAllBytes(local, data);
+        var profile = new ConnectionProfile("127.0.0.1", s.Port, Protocol.Ftp, TestServer.User, TestServer.Pass);
+        await using var q = new TransferQueue(() => RemoteFactory.Create(profile, new FakeTrust(true)), 2);
+
+        var up = q.EnqueueUpload(local, "/five.bin");
+        await q.WhenIdleAsync(Ct);
+        Assert.Equal(TransferState.Completed, up.State);
+        Assert.Equal(data, File.ReadAllBytes(s.Root.Combine("five.bin")));
+        Assert.Equal(data.Length, up.TransferredBytes);
+
+        var back = s.Data.Combine("back.bin");
+        var down = q.EnqueueDownload("/five.bin", back);
+        await q.WhenIdleAsync(Ct);
+        Assert.Equal(TransferState.Completed, down.State);
+        Assert.Equal(data, File.ReadAllBytes(back));
+        Assert.False(File.Exists(back + ".ferrypart"));
+    }
+
+    [Fact]
+    public async Task Drop_mid_transfer_resumes_without_duplicates()
+    {
+        using var dir = new TempDir();
+        var server = new MemoryServer();
+        var data = RandomNumberGenerator.GetBytes(3 * 1024 * 1024);
+        server.Files["/big.bin"] = data;
+        server.FailReadAfterBytesOnce = 2 * 1024 * 1024;
+        var time = new FakeTimeProvider();
+        await using var q = new TransferQueue(server.Connect, 1, time: time);
+        var item = q.EnqueueDownload("/big.bin", dir.Combine("big.bin"));
+        await DriveAsync(q, time);
+        Assert.Equal(TransferState.Completed, item.State);
+        Assert.Equal(2, item.Attempts);
+        Assert.Equal(data, File.ReadAllBytes(dir.Combine("big.bin")));
+        Assert.Equal([0L, 2L * 1024 * 1024], server.ReadOffsets.ToArray());
+    }
+
+    [Fact]
+    public async Task Large_offset_resume()
+    {
+        using var dir = new TempDir();
+        var target = dir.Combine("game.pkg");
+        var part = target + ".ferrypart";
+        const long fiveGb = 5L * 1024 * 1024 * 1024;
+        const long partSize = 4_831_838_208; // 4.5 GiB
+        File.WriteAllBytes(part, []);
+        using (var p = Process.Start(new ProcessStartInfo("fsutil", $"sparse setflag \"{part}\"") { CreateNoWindow = true, UseShellExecute = false })!) p.WaitForExit();
+        using (var fs = new FileStream(part, FileMode.Open)) fs.SetLength(partSize);
+
+        var server = new MemoryServer();
+        server.Files["/game.pkg"] = [];
+        server.FakeSizes["/game.pkg"] = fiveGb;
+        server.FailEveryRead = 1000;
+        var time = new FakeTimeProvider();
+        await using var q = new TransferQueue(server.Connect, 1, time: time);
+        var item = q.EnqueueDownload("/game.pkg", target);
+        await WaitUntilAsync(() => !server.ReadOffsets.IsEmpty);
+        q.Cancel(item.Id);
+        Assert.Equal(partSize, server.ReadOffsets.First());
+        Assert.Equal(fiveGb, item.TotalBytes);
+    }
+
+    [Fact]
+    public async Task Pause_then_resume_completes()
+    {
+        using var dir = new TempDir();
+        var server = new MemoryServer { ChunkDelay = TimeSpan.FromMilliseconds(5) };
+        var data = RandomNumberGenerator.GetBytes(2 * 1024 * 1024);
+        server.Files["/p.bin"] = data;
+        await using var q = new TransferQueue(server.Connect, 1);
+        var item = q.EnqueueDownload("/p.bin", dir.Combine("p.bin"));
+        await WaitUntilAsync(() => item.TransferredBytes > 0);
+        q.Pause(item.Id);
+        await WaitUntilAsync(() => item.State == TransferState.Paused);
+        Assert.True(File.Exists(dir.Combine("p.bin.ferrypart")));
+        q.Resume(item.Id);
+        await q.WhenIdleAsync(Ct);
+        Assert.Equal(TransferState.Completed, item.State);
+        Assert.Equal(data, File.ReadAllBytes(dir.Combine("p.bin")));
+        Assert.True(server.ReadOffsets.Last() > 0, "resume should continue from the partial file");
+    }
+
+    [Fact]
+    public async Task Cancel_removes_partial_file()
+    {
+        using var dir = new TempDir();
+        var server = new MemoryServer { ChunkDelay = TimeSpan.FromMilliseconds(5) };
+        server.Files["/c.bin"] = new byte[2 * 1024 * 1024];
+        await using var q = new TransferQueue(server.Connect, 1);
+        var item = q.EnqueueDownload("/c.bin", dir.Combine("c.bin"));
+        await WaitUntilAsync(() => item.TransferredBytes > 0);
+        q.Cancel(item.Id);
+        await q.WhenIdleAsync(Ct);
+        Assert.Equal(TransferState.Cancelled, item.State);
+        Assert.False(File.Exists(dir.Combine("c.bin.ferrypart")));
+        Assert.False(File.Exists(dir.Combine("c.bin")));
+    }
+
+    [Fact]
+    public async Task Parallelism_one_runs_one_at_a_time()
+    {
+        using var dir = new TempDir();
+        var server = new MemoryServer { ChunkDelay = TimeSpan.FromMilliseconds(1) };
+        for (var i = 0; i < 4; i++) server.Files[$"/f{i}.bin"] = new byte[300_000];
+        await using var q = new TransferQueue(server.Connect, 1);
+        var maxRunning = 0;
+        var items = Enumerable.Range(0, 4).Select(i => q.EnqueueDownload($"/f{i}.bin", dir.Combine($"f{i}.bin"))).ToList();
+        foreach (var it in items)
+            it.PropertyChanged += (_, _) => { var r = q.Items.Count(x => x.State == TransferState.Running); if (r > maxRunning) maxRunning = r; };
+        await q.WhenIdleAsync(Ct);
+        Assert.All(items, i => Assert.Equal(TransferState.Completed, i.State));
+        Assert.Equal(1, maxRunning);
+    }
+
+    [Fact]
+    public async Task Folder_upload_and_download_mirror_the_tree()
+    {
+        await using var s = await TestServer.StartAsync();
+        var src = s.Data.Combine("src");
+        var files = new[] { "a.txt", "b.bin", "x/c.txt", "x/y/d.txt", "x/y/lagu raya.mp3", "x/y/e.txt", "x/f.txt", "g.txt", "x/y/h.txt", "x/i.txt" };
+        foreach (var f in files)
+        {
+            var p = Path.Combine(src, f);
+            Directory.CreateDirectory(Path.GetDirectoryName(p)!);
+            File.WriteAllBytes(p, RandomNumberGenerator.GetBytes(1000 + f.Length));
+        }
+        var profile = new ConnectionProfile("127.0.0.1", s.Port, Protocol.Ftp, TestServer.User, TestServer.Pass);
+        await using var q = new TransferQueue(() => RemoteFactory.Create(profile, new FakeTrust(true)), 2);
+        await q.EnqueueFolderUploadAsync(src, "/up", Ct);
+        await q.WhenIdleAsync(Ct);
+        foreach (var f in files) Assert.Equal(File.ReadAllBytes(Path.Combine(src, f)), File.ReadAllBytes(s.Root.Combine("up", f)));
+
+        var dst = s.Data.Combine("dst");
+        await q.EnqueueFolderDownloadAsync("/up", dst, Ct);
+        await q.WhenIdleAsync(Ct);
+        foreach (var f in files) Assert.Equal(File.ReadAllBytes(Path.Combine(src, f)), File.ReadAllBytes(Path.Combine(dst, f)));
+        Assert.All(q.Items, i => Assert.Equal(TransferState.Completed, i.State));
+    }
+
+    [Fact]
+    public async Task Five_failures_mark_failed_then_retry_requeues()
+    {
+        using var dir = new TempDir();
+        var server = new MemoryServer { FailEveryRead = 5 };
+        server.Files["/x.bin"] = [1, 2, 3];
+        var time = new FakeTimeProvider();
+        await using var q = new TransferQueue(server.Connect, 1, time: time);
+        var item = q.EnqueueDownload("/x.bin", dir.Combine("x.bin"));
+        await DriveAsync(q, time);
+        Assert.Equal(TransferState.Failed, item.State);
+        Assert.Equal(5, item.Attempts);
+        Assert.Contains("unreachable", item.Error);
+
+        q.RetryFailed();
+        await DriveAsync(q, time);
+        Assert.Equal(TransferState.Completed, item.State);
+        Assert.Equal(new byte[] { 1, 2, 3 }, File.ReadAllBytes(dir.Combine("x.bin")));
+    }
+
+    [Fact]
+    public async Task Existing_complete_file_is_skipped_on_resume()
+    {
+        using var dir = new TempDir();
+        var server = new MemoryServer();
+        server.Files["/same.bin"] = [1, 2, 3, 4];
+        File.WriteAllBytes(dir.Combine("same.bin"), [1, 2, 3, 4]);
+        await using var q = new TransferQueue(server.Connect, 1);
+        var item = q.EnqueueDownload("/same.bin", dir.Combine("same.bin"));
+        await q.WhenIdleAsync(Ct);
+        Assert.Equal(TransferState.Skipped, item.State);
+        Assert.Empty(server.ReadOffsets);
+    }
+
+    [Fact]
+    public async Task Upload_resumes_from_remote_partial()
+    {
+        using var dir = new TempDir();
+        var server = new MemoryServer();
+        var data = RandomNumberGenerator.GetBytes(10_000);
+        server.Files["/u.bin"] = data[..4000];
+        File.WriteAllBytes(dir.Combine("u.bin"), data);
+        await using var q = new TransferQueue(server.Connect, 1);
+        var item = q.EnqueueUpload(dir.Combine("u.bin"), "/u.bin");
+        await q.WhenIdleAsync(Ct);
+        Assert.Equal(TransferState.Completed, item.State);
+        Assert.Equal(data, server.Files["/u.bin"]);
+    }
+}

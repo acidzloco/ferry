@@ -1,0 +1,100 @@
+namespace Ferry.Screen.Viewer;
+
+/// <summary>
+/// When to play each sound packet so it lines up with the picture (owner: sync wins). All times are ms on the viewer's
+/// own clock; pts are the host's wire timeline. The viewer has no host clock, so it measures:
+/// <list type="bullet">
+/// <item>netMin — the smallest (arrival − pts) seen, i.e. the network's best case (clock offset included);</item>
+/// <item>video lag — how much later than that the picture is actually shown (smoothed);</item>
+/// <item>stall — how far the picture has fallen behind when frames stop coming (dropped, not decoded).</item>
+/// </list>
+/// Delay after a packet arrives = max(video lag, stall) + jitter margin (60–100 ms), clamped 0…400 ms: sound never waits
+/// longer than that, even if the picture is later still (then it runs ahead, see <see cref="OverCap"/>).
+/// </summary>
+public sealed class AvSync
+{
+    public const int MarginMinMs = 60, MarginMaxMs = 100, MaxDelayMs = 400;
+    /// <summary>A picture this much older than the sound counts as stalled (normal frame spacing stays under it).</summary>
+    public const int StallGraceMs = 100;
+    /// <summary>Re-anchor a continuous run when the wanted play time moves this far from the anchored one.</summary>
+    public const int ReanchorMs = 25;
+    /// <summary>A pts jump bigger than this (silence on the host) starts a new run.</summary>
+    public const int GapMs = 200;
+    private const double LagSmoothing = 0.1;
+    private const int DecayAfterMs = 10_000;
+
+    private long? _netMin;
+    private double? _videoLag;
+    private (long Pts, long Local)? _lastShown;
+    private long? _anchor, _lastAudioPts;
+    private long _lastUnderrun;
+
+    public int MarginMs { get; private set; } = MarginMinMs;
+    /// <summary>How far the sound is behind the picture (+) or ahead of it (−), for the last packet.</summary>
+    public int OffsetMs { get; private set; }
+    /// <summary>The picture is later than the 400 ms cap: sound is ahead of it by more than the margin.</summary>
+    public bool OverCap { get; private set; }
+
+    public void VideoArrived(long pts, long arrivalMs) => SeeNetwork(arrivalMs - pts);
+
+    public void VideoShown(long pts, long localMs)
+    {
+        _lastShown = (pts, localMs);
+        if (_netMin is not { } net) return;
+        var sample = localMs - pts - net;
+        _videoLag = _videoLag is { } lag ? lag + LagSmoothing * (sample - lag) : sample;
+    }
+
+    /// <summary>Wanted delay (ms after arrival) for a packet; updates <see cref="OffsetMs"/>/<see cref="OverCap"/>.</summary>
+    public long DelayFor(long audioPts, long arrivalMs)
+    {
+        SeeNetwork(arrivalMs - audioPts);
+        if (MarginMs > MarginMinMs && arrivalMs - _lastUnderrun >= DecayAfterMs)
+        {
+            MarginMs = Math.Max(MarginMinMs, MarginMs - 10);
+            _lastUnderrun = arrivalMs;
+        }
+        var videoLag = Math.Max(0, (long)Math.Round(_videoLag ?? 0));
+        var stall = _lastShown is { } shown ? Math.Max(0, arrivalMs - _netMin!.Value - shown.Pts - StallGraceMs) : 0;
+        var effective = Math.Max(videoLag, stall);
+        var raw = effective + MarginMs;
+        OverCap = raw > MaxDelayMs;
+        var delay = Math.Clamp(raw, 0, MaxDelayMs);
+        OffsetMs = (int)(delay - effective);
+        return delay;
+    }
+
+    /// <summary>Local time to play a packet. A continuous run keeps one anchor (pts → time), so packets don't wobble
+    /// with network jitter; a new run starts after a gap, a reset, or when the wanted time drifts past <see cref="ReanchorMs"/>.</summary>
+    public long PlayAt(long audioPts, long arrivalMs)
+    {
+        var wanted = arrivalMs + DelayFor(audioPts, arrivalMs);
+        var newRun = _anchor is not { } anchor || _lastAudioPts is not { } last || Math.Abs(audioPts - last) > GapMs
+            || Math.Abs(wanted - (audioPts + anchor)) > ReanchorMs;
+        if (newRun) _anchor = wanted - audioPts;
+        _lastAudioPts = Math.Max(audioPts, newRun ? audioPts : _lastAudioPts!.Value);
+        return audioPts + _anchor!.Value;
+    }
+
+    /// <summary>The buffer cut its queue: move the anchor earlier by the same amount.</summary>
+    public void ShiftAnchor(long ms) { if (_anchor != null) _anchor -= ms; }
+
+    /// <summary>The output ran dry: allow more jitter.</summary>
+    public void Underrun(long nowMs)
+    {
+        MarginMs = Math.Min(MarginMaxMs, MarginMs + 20);
+        _lastUnderrun = nowMs;
+    }
+
+    /// <summary>New timing (monitor switch, picture back after a pause, resync): measure again from scratch.</summary>
+    public void Reset()
+    {
+        _netMin = null;
+        _videoLag = null;
+        _lastShown = null;
+        _anchor = null;
+        _lastAudioPts = null;
+    }
+
+    private void SeeNetwork(long delay) => _netMin = _netMin is { } m ? Math.Min(m, delay) : delay;
+}

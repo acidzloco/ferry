@@ -57,6 +57,9 @@ public sealed class ScreenServer
     /// <summary>The streaming session, if any (sessions still logging in or awaiting approval are not "active").</summary>
     public ScreenSessionInfo? Active { get { lock (_gate) return _session?.Info; } }
 
+    /// <summary>Counters of the streaming session, or null.</summary>
+    public ScreenStats? Stats { get { lock (_gate) return _session is { Streamed: true } s ? s.Stats : null; } }
+
     public Task StartAsync(CancellationToken ct)
     {
         lock (_gate)
@@ -234,6 +237,17 @@ public sealed class ScreenServer
         private IScreenSource? _source;
         private long _lastHeardTicks = Environment.TickCount64;
 
+        // Flow control: at most MaxInFlight un-acked frames; beyond that frames are dropped (never queued) and the
+        // stream resumes at the next keyframe.
+        private const int MaxInFlight = 2;
+        private readonly Lock _flow = new();
+        private readonly Queue<(long Pts, long Ticks)> _inFlight = new();
+        private readonly AdaptiveRate _rate = new(1_000_000, server._options.MaxBitrate);
+        private long _sent, _acked, _dropped, _ptsBase, _lastPts;
+        private bool _needKey, _keyRequested;
+
+        public ScreenStats Stats => new(Interlocked.Read(ref _sent), Interlocked.Read(ref _acked), Interlocked.Read(ref _dropped), _rate.Current);
+
         public string DeviceKey { get; } = Convert.ToBase64String(key);
         public ScreenSessionInfo? Info { get; private set; }
         public bool Streamed => Info != null;
@@ -344,7 +358,7 @@ public sealed class ScreenServer
             // Approved: only now does anything get captured.
             PendingScope = null;
             _source = server._sourceFactory();
-            var config = _source.Start(o.Scope, o.MaxBitrate);
+            var config = _source.Start(o.Scope, _rate.Current);
             await Send(new AuthResult(true, null));
             await Send(config);
             Info = new ScreenSessionInfo(Guid.NewGuid(), name, ip, DateTime.UtcNow);
@@ -362,18 +376,81 @@ public sealed class ScreenServer
                         PendingScope = null;
                         _source.Stop();
                         _source = server._sourceFactory();
-                        await Send(_source.Start(next, o.MaxBitrate));
+                        await Send(_source.Start(next, _rate.Current));
                         _source.RequestKeyframe();
+                        lock (_flow) { _inFlight.Clear(); _ptsBase = _lastPts + 1; _needKey = true; }
                     }
                     var frame = await _source.NextAsync(ct);
                     if (frame == null) continue;
-                    await Send(new Frame(frame.PtsMs, frame.Key, frame.Data));
+                    if (Admit(frame) is not { } wirePts) continue;
+                    await Send(new Frame(wirePts, frame.Key, frame.Data));
                 }
             }
             catch (OperationCanceledException) { }
             catch (Exception e) when (e is IOException or ObjectDisposedException or SocketException) { End("connection lost"); }
             _loop.Cancel();
             try { await reader; } catch { }
+        }
+
+        /// <summary>Decides whether a frame goes out; if so records it in flight and returns its (monotonic) wire pts.</summary>
+        private long? Admit(EncodedFrame frame)
+        {
+            int? newRate = null;
+            var requestKey = false;
+            long? admit;
+            lock (_flow)
+            {
+                if (_inFlight.Count >= MaxInFlight)
+                {
+                    _dropped++;
+                    _needKey = true;
+                    if (frame.Key) _keyRequested = false; // that keyframe is lost: a new one is needed
+                    var before = _rate.Current;
+                    if (_rate.OnSample(TimeSpan.Zero, dropped: true) != before) newRate = _rate.Current;
+                    admit = null;
+                }
+                else if (_needKey && !frame.Key)
+                {
+                    // The viewer has room again: ask for a keyframe (once) and skip frames it couldn't decode.
+                    _dropped++;
+                    requestKey = !_keyRequested;
+                    _keyRequested = true;
+                    admit = null;
+                }
+                else
+                {
+                    if (frame.Key) _keyRequested = false;
+                    _needKey = false;
+                    _lastPts = Math.Max(_lastPts + 1, frame.PtsMs + _ptsBase);
+                    _inFlight.Enqueue((_lastPts, Environment.TickCount64));
+                    _sent++;
+                    admit = _lastPts;
+                }
+            }
+            if (requestKey) _source?.RequestKeyframe();
+            if (newRate is { } r) _source?.SetBitrate(r);
+            return admit;
+        }
+
+        private void OnAck(long pts)
+        {
+            if (pts < 0) return; // heartbeat
+            int? newRate = null;
+            lock (_flow)
+            {
+                long? sentTicks = null;
+                while (_inFlight.Count > 0 && _inFlight.Peek().Pts <= pts)
+                {
+                    sentTicks = _inFlight.Dequeue().Ticks;
+                    _acked++;
+                }
+                if (sentTicks is { } t)
+                {
+                    var before = _rate.Current;
+                    if (_rate.OnSample(TimeSpan.FromMilliseconds(Environment.TickCount64 - t), dropped: false) != before) newRate = _rate.Current;
+                }
+            }
+            if (newRate is { } r) _source?.SetBitrate(r);
         }
 
         private async Task ReadLoopAsync(CancellationToken ct)
@@ -386,6 +463,7 @@ public sealed class ScreenServer
                     Touch();
                     switch (m)
                     {
+                        case Ack a: OnAck(a.PtsMs); break;
                         case RequestKeyframe: _source?.RequestKeyframe(); break;
                         case Bye: End("viewer disconnected"); return;
                     }
@@ -411,7 +489,16 @@ public sealed class ScreenServer
             var reason = _endReason;
             if (reason != null && !_aborted && reason is not ("viewer disconnected" or "connection lost"))
             {
-                try { await ScreenCodec.WriteAsync(ssl, new Bye(reason), CancellationToken.None).AsTask().WaitAsync(TimeSpan.FromSeconds(2)); }
+                try
+                {
+                    await ScreenCodec.WriteAsync(ssl, new Bye(reason), CancellationToken.None).AsTask().WaitAsync(TimeSpan.FromSeconds(2));
+                    // Close our side cleanly and read off what the viewer already sent (acks): closing a socket with
+                    // unread data resets it, and the viewer could lose the Bye.
+                    await ssl.ShutdownAsync().WaitAsync(TimeSpan.FromSeconds(1));
+                    using var drain = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+                    var buffer = new byte[4096];
+                    while (await ssl.ReadAsync(buffer, drain.Token) > 0) { }
+                }
                 catch { /* best effort */ }
             }
             if (Info != null) server.Log($"Remote screen: {name} ({ip}) ended — {reason ?? "ended"}");

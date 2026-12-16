@@ -34,6 +34,10 @@ public interface IScreenApprover
     Task<Approval> AskAsync(string deviceName, IPAddress ip, CancellationToken ct);
 }
 
+/// <param name="Sent">Frames sent.</param><param name="Acked">Frames the viewer confirmed.</param>
+/// <param name="Dropped">Frames skipped because the viewer was behind.</param>
+public sealed record ScreenStats(long Sent, long Acked, long Dropped, int Bitrate);
+
 public sealed record ScreenSessionInfo(Guid Id, string Device, IPAddress Ip, DateTime SinceUtc);
 
 public sealed class ScreenServerOptions

@@ -1,0 +1,187 @@
+using System.Net.Security;
+using System.Net.Sockets;
+using System.Runtime.CompilerServices;
+using System.Security.Authentication;
+using Ferry.Core.Remote;
+using Ferry.Core.Server;
+using Ferry.Screen.Auth;
+using Ferry.Screen.Host;
+using Ferry.Screen.Protocol;
+
+namespace Ferry.Screen.Viewer;
+
+/// <param name="Code">A 6-digit share code from the host.</param>
+public sealed record ScreenCredentials(string? User, string? Password, string? Code)
+{
+    public static readonly ScreenCredentials None = new(null, null, null);
+}
+
+/// <summary>The host is not pairing this device and no password/code was given: ask the user, then connect again.</summary>
+public sealed class ScreenCredentialsRequiredException() : Exception("Enter the host's Ferry user and password, or a share code.");
+
+/// <summary>The host refused (login failed, declined, busy, too many attempts).</summary>
+public sealed class ScreenRefusedException(string reason) : Exception(reason);
+
+/// <summary>The stream ended from the host's side (stopped, revoked, turned off).</summary>
+public sealed class ScreenEndedException(string reason) : IOException($"Screen sharing ended: {reason}.")
+{
+    public string Reason { get; } = reason;
+}
+
+/// <summary>
+/// The viewer side. TLS pinned like FtpRemote (unknown → ask, mismatch → refuse before any login bytes); key login
+/// first when the host offers it; acks every frame after the consumer has taken it, plus a heartbeat every 2 s.
+/// </summary>
+public sealed class ScreenClient(string host, int port, string? pinnedFingerprint, ICertificateTrust trust,
+    DeviceIdentity identity, string deviceName) : IAsyncDisposable
+{
+    private static readonly TimeSpan Heartbeat = TimeSpan.FromSeconds(2);
+    private readonly SemaphoreSlim _write = new(1, 1);
+    private readonly CancellationTokenSource _life = new();
+    private TcpClient? _tcp;
+    private SslStream? _ssl;
+    private Task? _heartbeat;
+
+    /// <summary>The fingerprint the user accepted on first contact (save it as the site's pin); null if it was already pinned.</summary>
+    public string? AcceptedFingerprint { get; private set; }
+
+    public VideoConfig? Config { get; private set; }
+
+    /// <summary>Raised (on the reading thread) when the host changes resolution / shared monitor.</summary>
+    public event Action<VideoConfig>? ConfigChanged;
+
+    public async Task<VideoConfig> ConnectAsync(ScreenCredentials credentials, IProgress<string>? status, CancellationToken ct)
+    {
+        status?.Report("Connecting…");
+        _tcp = new TcpClient();
+        await _tcp.ConnectAsync(host, port, ct);
+        string? seen = null;
+        _ssl = new SslStream(_tcp.GetStream(), false);
+        try
+        {
+            await _ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
+            {
+                TargetHost = host,
+                EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13,
+                RemoteCertificateValidationCallback = (_, cert, _, _) =>
+                {
+                    if (cert == null) return false;
+                    seen = ChannelBinding.HostFingerprint(cert);
+                    return pinnedFingerprint == null || string.Equals(seen, pinnedFingerprint, StringComparison.OrdinalIgnoreCase);
+                },
+            }, ct);
+        }
+        catch (AuthenticationException) when (pinnedFingerprint != null && seen != null)
+        {
+            throw new FingerprintMismatchException(host, pinnedFingerprint, seen);
+        }
+        if (seen == null) throw new AuthenticationException($"{host} sent no certificate.");
+        if (pinnedFingerprint == null)
+        {
+            if (!await trust.ConfirmUnknownAsync(host, seen)) throw new AuthenticationException($"Certificate of {host} was not trusted.");
+            AcceptedFingerprint = seen;
+        }
+
+        await SendAsync(new Hello(ScreenProtocol.Version, deviceName, identity.PublicKey), ct);
+        var first = await ScreenCodec.ReadAsync(_ssl, ct);
+        var challenge = first switch
+        {
+            AuthChallenge c => c,
+            Bye b => throw new ScreenRefusedException(b.Reason == "busy" ? "Someone else is already viewing this screen." : b.Reason),
+            AuthResult r => throw new ScreenRefusedException(r.Reason ?? "Refused."),
+            _ => throw new ScreenProtocolException($"Unexpected {first.GetType().Name}."),
+        };
+        if (challenge.Nonce is not { Length: 32 }) throw new ScreenProtocolException("Bad challenge.");
+
+        var signature = identity.Sign(challenge.Nonce, seen);
+        AuthResponse response;
+        if (challenge.Methods.Contains("key")) response = new AuthResponse("key", null, null, signature);
+        else if (!string.IsNullOrEmpty(credentials.Code)) response = new AuthResponse("code", null, credentials.Code, signature);
+        else if (credentials.User != null && credentials.Password != null) response = new AuthResponse("password", credentials.User, credentials.Password, signature);
+        else throw new ScreenCredentialsRequiredException();
+        await SendAsync(response, ct);
+
+        while (true)
+        {
+            var m = await ScreenCodec.ReadAsync(_ssl, ct);
+            switch (m)
+            {
+                case Waiting:
+                    status?.Report("Waiting for the host to allow…");
+                    continue;
+                case AuthResult { Ok: false } r:
+                    throw new ScreenRefusedException(r.Reason ?? "Refused.");
+                case AuthResult:
+                    continue;
+                case VideoConfig cfg:
+                    Config = cfg;
+                    status?.Report("Streaming");
+                    _heartbeat = HeartbeatAsync(_life.Token);
+                    return cfg;
+                case Bye b:
+                    throw new ScreenRefusedException(b.Reason);
+                default:
+                    throw new ScreenProtocolException($"Unexpected {m.GetType().Name}.");
+            }
+        }
+    }
+
+    /// <summary>Frames in order. Each is acked when the consumer asks for the next one. Ends with ScreenEndedException.</summary>
+    public async IAsyncEnumerable<EncodedFrame> FramesAsync([EnumeratorCancellation] CancellationToken ct)
+    {
+        var ssl = _ssl ?? throw new InvalidOperationException("Not connected.");
+        while (true)
+        {
+            var m = await ScreenCodec.ReadAsync(ssl, ct);
+            switch (m)
+            {
+                case Frame f:
+                    yield return new EncodedFrame(f.PtsMs, f.Key, f.Data);
+                    await SendAsync(new Ack(f.PtsMs), ct);
+                    break;
+                case VideoConfig cfg:
+                    Config = cfg;
+                    ConfigChanged?.Invoke(cfg);
+                    break;
+                case Bye b:
+                    throw new ScreenEndedException(b.Reason);
+            }
+        }
+    }
+
+    public Task RequestKeyframeAsync(CancellationToken ct) => SendAsync(new RequestKeyframe(), ct);
+
+    private async Task HeartbeatAsync(CancellationToken ct)
+    {
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                await Task.Delay(Heartbeat, ct);
+                await SendAsync(new Ack(-1), ct);
+            }
+        }
+        catch (Exception) { /* connection gone; the reader reports it */ }
+    }
+
+    private async Task SendAsync(ScreenMessage m, CancellationToken ct)
+    {
+        var ssl = _ssl ?? throw new InvalidOperationException("Not connected.");
+        await _write.WaitAsync(ct);
+        try { await ScreenCodec.WriteAsync(ssl, m, CancellationToken.None); }
+        finally { _write.Release(); }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _life.Cancel();
+        if (_ssl != null && Config != null)
+        {
+            try { await SendAsync(new Bye("viewer closed"), CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(1)); }
+            catch { /* closing anyway */ }
+        }
+        if (_heartbeat != null) try { await _heartbeat; } catch { }
+        if (_ssl != null) try { await _ssl.DisposeAsync(); } catch { }
+        _tcp?.Dispose();
+    }
+}

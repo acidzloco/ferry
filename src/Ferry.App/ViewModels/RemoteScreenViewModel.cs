@@ -340,7 +340,7 @@ public sealed partial class RemoteScreenViewModel : ObservableObject, IAsyncDisp
     /// <summary>Asks on the UI thread; a host that doesn't answer (or switches off) denies.</summary>
     private sealed class DialogApprover(IUiDispatcher ui, IDialogService dialogs) : IScreenApprover
     {
-        public Task<Approval> AskAsync(string deviceName, IPAddress ip, CancellationToken ct)
+        public Task<Approval> AskAsync(string deviceName, IPAddress ip, bool withSound, CancellationToken ct)
         {
             var answer = new TaskCompletionSource<Approval>(TaskCreationOptions.RunContinuationsAsynchronously);
             var registration = ct.Register(() => answer.TrySetResult(Approval.Deny));

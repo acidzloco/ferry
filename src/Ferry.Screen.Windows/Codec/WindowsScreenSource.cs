@@ -23,13 +23,15 @@ public sealed class WindowsScreenSource : IScreenSource
     private DateTimeOffset _due, _started;
     private volatile bool _keyRequested;
     private int? _pendingBitrate;
+    private readonly Func<bool> _userDesktopShowing;
 
     public WindowsScreenSource(int fps = 30, int maxLongEdge = 1920, EncoderChoice choice = EncoderChoice.Auto)
         : this(fps, scope => new DesktopDuplicationCapture(scope, maxLongEdge), choice, null) { }
 
     internal WindowsScreenSource(int fps, Func<ScreenScope, IFrameProvider> providerFactory, EncoderChoice choice = EncoderChoice.Auto,
-        TimeProvider? time = null)
+        TimeProvider? time = null, Func<bool>? userDesktopShowing = null)
     {
+        _userDesktopShowing = userDesktopShowing ?? new SecureScreenCheck().UserDesktopShowing;
         _fps = fps;
         _providerFactory = providerFactory;
         _choice = choice;
@@ -92,6 +94,9 @@ public sealed class WindowsScreenSource : IScreenSource
     }
 
     public void RequestKeyframe() => _keyRequested = true;
+
+    /// <summary>Locked, UAC or sign-in screen: the same check the capture uses before showing anything.</summary>
+    public bool ScreenLocked => !_userDesktopShowing();
 
     public void SetBitrate(int bps) => _pendingBitrate = bps;
 

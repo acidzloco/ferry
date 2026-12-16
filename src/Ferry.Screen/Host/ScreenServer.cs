@@ -28,6 +28,7 @@ public sealed class ScreenServer
     private readonly LoginThrottle _throttle;
     /// <summary>The session clock that stamps the wire timeline (video and sound). Injected in tests.</summary>
     private readonly TimeProvider _time;
+    private readonly Func<IAudioSource>? _audioFactory;
     private readonly Lock _gate = new();
     private TcpListener? _listener;
     private CancellationTokenSource? _listening;
@@ -38,8 +39,9 @@ public sealed class ScreenServer
 
     public ScreenServer(ScreenServerOptions options, UserStore users, X509Certificate2 certificate, AllowedDevices allowed,
         ShareCodes codes, Func<IScreenSource> sourceFactory, IScreenApprover approver, LoginThrottle? throttle = null,
-        TimeProvider? time = null)
+        TimeProvider? time = null, Func<IAudioSource>? audioFactory = null)
     {
+        _audioFactory = audioFactory;
         _time = time ?? TimeProvider.System;
         _options = options;
         _users = users;
@@ -429,7 +431,7 @@ public sealed class ScreenServer
                 using (var ask = CancellationTokenSource.CreateLinkedTokenSource(ct))
                 {
                     ask.CancelAfter(o.ApprovalTimeout);
-                    try { answer = await server._approver.AskAsync(name, ip, ask.Token); }
+                    try { answer = await server._approver.AskAsync(name, ip, false, ask.Token); }
                     catch (OperationCanceledException) when (!ct.IsCancellationRequested) { answer = Approval.Deny; }
                     finally { AwaitingHost = false; Touch(); }
                 }

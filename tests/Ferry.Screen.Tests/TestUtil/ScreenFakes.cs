@@ -64,9 +64,12 @@ public sealed class FakeApprover : IScreenApprover
     public Func<string, Task<Approval>> Answer { get; set; } = _ => Task.FromResult(Approval.AllowOnce);
     public ConcurrentQueue<string> Asked { get; } = new();
 
-    public async Task<Approval> AskAsync(string deviceName, IPAddress ip, CancellationToken ct)
+    public ConcurrentQueue<bool> WithSound { get; } = new();
+
+    public async Task<Approval> AskAsync(string deviceName, IPAddress ip, bool withSound, CancellationToken ct)
     {
         Asked.Enqueue(deviceName);
+        WithSound.Enqueue(withSound);
         return await Answer(deviceName).WaitAsync(ct);
     }
 }
@@ -194,4 +197,40 @@ public sealed class RawViewer : IAsyncDisposable
         try { await Ssl.DisposeAsync(); } catch { }
         _tcp.Dispose();
     }
+}
+
+/// <summary>Synthetic sound: a 5-byte "packet" every 20 ms (pacing only — tests assert order and counts, not time).</summary>
+public sealed class FakeAudioSource(FakeAudioLog log) : IAudioSource
+{
+    private long _started, _pts = -20;
+    public event Action<string>? DeviceChanged;
+    public event Action<string>? Unavailable;
+
+    public void Start()
+    {
+        Interlocked.Increment(ref log.Starts);
+        log.Current = this;
+        if (log.Clock is { } clock) _started = clock.GetTimestamp();
+        if (log.UnavailableReason is { } r) Unavailable?.Invoke(r);
+    }
+
+    public async ValueTask<EncodedAudio> NextAsync(CancellationToken ct)
+    {
+        await Task.Delay(20, ct);
+        _pts = log.Clock is { } clock ? (long)clock.GetElapsedTime(_started).TotalMilliseconds : _pts + 20;
+        return new EncodedAudio(_pts, new byte[] { 1, 2, 3, 4, 5 });
+    }
+
+    public void Stop() => Interlocked.Increment(ref log.Stops);
+    public void RaiseDeviceChanged(string name) => DeviceChanged?.Invoke(name);
+    public void RaiseUnavailable(string reason) => Unavailable?.Invoke(reason);
+}
+
+public sealed class FakeAudioLog
+{
+    public int Starts, Stops;
+    public volatile FakeAudioSource? Current;
+    public Microsoft.Extensions.Time.Testing.FakeTimeProvider? Clock;
+    /// <summary>Raised from Start, e.g. "no output device".</summary>
+    public volatile string? UnavailableReason;
 }

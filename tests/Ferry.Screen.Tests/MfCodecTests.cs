@@ -256,3 +256,24 @@ public class WindowsScreenSourceTests
         source.Stop();
     }
 }
+
+public class ScreenLockSignalTests
+{
+    [Fact]
+    public void Windows_source_reports_lock_from_the_secure_screen_check()
+    {
+        var showing = true;
+        IScreenSource source = new Ferry.Screen.Windows.Codec.WindowsScreenSource(fps: 10,
+            providerFactory: _ => throw new InvalidOperationException("not started"), userDesktopShowing: () => showing);
+        Assert.False(source.ScreenLocked);
+        showing = false;
+        Assert.True(source.ScreenLocked);
+    }
+
+    [Fact]
+    public void A_source_that_cannot_tell_is_never_locked()
+    {
+        IScreenSource source = new Ferry.Screen.Tests.TestUtil.FakeScreenSource(new Ferry.Screen.Tests.TestUtil.FakeSourceLog());
+        Assert.False(source.ScreenLocked);
+    }
+}

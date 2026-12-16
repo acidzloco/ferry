@@ -35,7 +35,7 @@ public sealed class DesktopDuplicationCapture : IFrameProvider
         _scope = scope;
         _factory = factory;
         _time = time ?? TimeProvider.System;
-        _onUserDesktop = onUserDesktop ?? InputDesktop.IsUserDesktop;
+        _onUserDesktop = onUserDesktop ?? new SecureScreenCheck().UserDesktopShowing;
         _set = factory(scope, maxLongEdge, maxLongEdge); // throws if no monitor can be found at all
         Width = _set.Layout.Width;
         Height = _set.Layout.Height;

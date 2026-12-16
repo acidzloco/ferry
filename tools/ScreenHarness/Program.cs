@@ -3,6 +3,7 @@
 //   --pattern [seconds]            Synthetic test pattern through NV12 → H.264 → decode, hardware and software encoders,
 //                                  with timings. Never touches the screen.
 //   --monitors                     Lists monitors (names, positions, adapters). Reads no pixels.
+//   --lockprobe <seconds>          Prints the lock signals every 0.5 s (input desktop, session lock, LogonUI). Reads no pixels.
 //   --capture <seconds> <out.bmp>  CAPTURES THE REAL SCREEN. For the owner to run on their own machine only;
 //                                  never run by tests, CI or automation. Saves the last frame as a BMP.
 using System.Diagnostics;
@@ -15,6 +16,19 @@ switch (args[0])
 {
     case "--pattern":
         return Pattern(args.Length > 1 ? double.Parse(args[1]) : 3);
+    case "--lockprobe" when args.Length >= 2 && int.TryParse(args[1], out var probeSeconds):
+    {
+        var check = new SecureScreenCheck();
+        var until = DateTime.Now.AddSeconds(probeSeconds);
+        while (DateTime.Now < until)
+        {
+            Console.WriteLine($"{DateTime.Now:HH:mm:ss.f} desktop={(InputDesktop.IsUserDesktop() ? "Default" : "secure")} " +
+                $"locked={SessionLock.IsLocked()?.ToString() ?? "unknown"} logonui={SecureScreenCheck.LogonUiRunning()} " +
+                $"=> showing={check.UserDesktopShowing()}");
+            Thread.Sleep(500);
+        }
+        return 0;
+    }
     case "--monitors":
         foreach (var m in DxgiDuplicationSet.ListMonitors())
             Console.WriteLine($"Monitor {m.Index + 1}: {m.Rect.Width}x{m.Rect.Height} at ({m.Rect.X},{m.Rect.Y}) {m.Rotation} on {m.Adapter}");

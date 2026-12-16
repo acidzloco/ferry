@@ -480,6 +480,8 @@ public sealed class ScreenServer
                     {
                         // Locked, UAC / sign-in screen, monitor gone: tell the viewer rather than freeze if it lasts.
                         var now = Environment.TickCount64;
+                        if (unavailableSince == null)
+                            server.Log($"Remote screen: picture paused for {name} — the screen is locked or can't be shown");
                         unavailableSince ??= now;
                         if (now - unavailableSince.Value > (long)o.UnavailableTimeout.TotalMilliseconds)
                         {
@@ -488,6 +490,7 @@ public sealed class ScreenServer
                         }
                         continue;
                     }
+                    if (unavailableSince != null) server.Log($"Remote screen: picture back for {name}");
                     unavailableSince = null;
                     if (Admit(frame) is not { } wirePts) continue;
                     await Send(new Frame(wirePts, frame.Key, frame.Data));

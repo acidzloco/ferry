@@ -391,10 +391,13 @@ public class ScreenServerTests
         await v.ExpectStreamingAsync(await v.LoginAsync("password", ScreenHost.User, ScreenHost.Pass));
         await v.NextFrameAsync();
         h.Log.Unavailable = true;
-        await Task.Delay(500);
+        await WaitUntil(() => h.Activity.Any(a => a.Contains("picture paused")));
+        await Task.Delay(300);
         h.Log.Unavailable = false;
         await v.NextFrameAsync();
         Assert.NotNull(h.Server.Active);
+        await WaitUntil(() => h.Activity.Any(a => a.Contains("picture back")));
+        Assert.Single(h.Activity.ToList(), a => a.Contains("picture paused")); // once per pause, not per frame
     }
 
     [Fact]

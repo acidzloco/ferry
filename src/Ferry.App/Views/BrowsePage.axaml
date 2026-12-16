@@ -1,0 +1,61 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="using:FluentAvalonia.UI.Controls"
+             xmlns:vm="using:Ferry.App.ViewModels"
+             xmlns:v="using:Ferry.App.Views"
+             x:Class="Ferry.App.Views.BrowsePage"
+             x:DataType="vm:BrowseViewModel">
+  <Grid RowDefinitions="Auto,Auto,*,6,220" Margin="16">
+    <!-- Quick connect -->
+    <Border CornerRadius="8" Padding="10" BorderThickness="1"
+            Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+      <Grid ColumnDefinitions="2*,80,150,*,*,Auto,Auto" ColumnSpacing="8">
+        <TextBox x:Name="QuickConnectHost" Text="{Binding Host}" PlaceholderText="Host or IP (e.g. 192.168.1.50)" />
+        <TextBox Grid.Column="1" Text="{Binding Port}" PlaceholderText="Port" />
+        <ComboBox Grid.Column="2" ItemsSource="{Binding Protocols}" SelectedItem="{Binding Protocol}" HorizontalAlignment="Stretch" />
+        <TextBox Grid.Column="3" Text="{Binding User}" PlaceholderText="User (blank = anonymous)" />
+        <TextBox Grid.Column="4" Text="{Binding Password}" PasswordChar="•" PlaceholderText="Password" />
+        <Button Grid.Column="5" Classes="accent" Content="Connect" Command="{Binding QuickConnectCommand}"
+                IsVisible="{Binding !Connection.IsConnected}" />
+        <Button Grid.Column="5" Content="Disconnect" Command="{Binding DisconnectCommand}"
+                IsVisible="{Binding Connection.IsConnected}" />
+        <StackPanel Grid.Column="6" Orientation="Horizontal" VerticalAlignment="Center" Spacing="6">
+          <Ellipse Width="10" Height="10" Fill="#22C55E" IsVisible="{Binding Connection.IsConnected}" />
+          <Ellipse Width="10" Height="10" Fill="#6B7280" IsVisible="{Binding !Connection.IsConnected}" />
+          <TextBlock Text="{Binding Connection.Title}" VerticalAlignment="Center" Opacity="0.8" />
+        </StackPanel>
+      </Grid>
+    </Border>
+    <TextBlock Grid.Row="1" Text="{Binding Error}" Foreground="#F87171" Margin="4,6,0,0" TextWrapping="Wrap"
+               IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+
+    <!-- Panes -->
+    <Grid Grid.Row="2" ColumnDefinitions="*,Auto,*" Margin="0,10,0,0">
+      <v:FilePaneView x:Name="LocalPane" Title="This PC" DataContext="{Binding Local}" />
+      <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="10" Margin="10,0">
+        <Button Classes="accent" Command="{Binding UploadCommand}" ToolTip.Tip="Upload selected to the server" Padding="10">
+          <ui:FASymbolIcon Symbol="Upload" />
+        </Button>
+        <Button Command="{Binding DownloadCommand}" ToolTip.Tip="Download selected to this PC" Padding="10">
+          <ui:FASymbolIcon Symbol="Download" />
+        </Button>
+      </StackPanel>
+      <Panel Grid.Column="2">
+        <v:FilePaneView x:Name="RemotePane" Title="Server" DataContext="{Binding Remote}" />
+        <Border Background="#CC111827" CornerRadius="8" IsVisible="{Binding Remote.IsDisconnected}">
+          <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="10">
+            <TextBlock Text="Disconnected" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center" />
+            <TextBlock Text="{Binding Remote.Error}" TextWrapping="Wrap" MaxWidth="360" Opacity="0.8" HorizontalAlignment="Center" />
+            <Button Classes="accent" Content="Reconnect" Command="{Binding Remote.ReconnectCommand}" HorizontalAlignment="Center" />
+          </StackPanel>
+        </Border>
+        <TextBlock Text="Not connected — enter a host above or pick a site" Opacity="0.6"
+                   HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !Connection.IsConnected}" />
+      </Panel>
+    </Grid>
+
+    <GridSplitter Grid.Row="3" Background="Transparent" ResizeDirection="Rows" />
+    <v:QueueView Grid.Row="4" DataContext="{Binding Queue}" />
+  </Grid>
+</UserControl>

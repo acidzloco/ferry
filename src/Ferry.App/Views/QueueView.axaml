@@ -1,0 +1,51 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="using:FluentAvalonia.UI.Controls"
+             xmlns:vm="using:Ferry.App.ViewModels"
+             x:Class="Ferry.App.Views.QueueView"
+             x:DataType="vm:QueueViewModel">
+  <Border CornerRadius="8" Padding="8" BorderThickness="1"
+          Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+          BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+    <DockPanel>
+      <Grid DockPanel.Dock="Top" ColumnDefinitions="Auto,*,Auto,Auto" Margin="4,0,0,6">
+        <TextBlock Text="Transfers" FontWeight="SemiBold" VerticalAlignment="Center" />
+        <TextBlock Grid.Column="1" Text="{Binding Summary}" Margin="12,0" VerticalAlignment="Center" Opacity="0.7" />
+        <Button Grid.Column="2" Content="Retry failed" Command="{Binding RetryFailedCommand}" Margin="0,0,6,0" />
+        <Button Grid.Column="3" Content="Clear finished" Command="{Binding ClearFinishedCommand}" />
+      </Grid>
+      <ListBox x:Name="QueueGrid" ItemsSource="{Binding Rows}" Background="Transparent">
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="vm:TransferRowViewModel">
+            <Grid ColumnDefinitions="28,2*,3*,90,60,2*,Auto">
+              <ui:FASymbolIcon Symbol="Upload" Foreground="#14B8A6" IsVisible="{Binding IsUpload}" />
+              <ui:FASymbolIcon Symbol="Download" Foreground="#60A5FA" IsVisible="{Binding !IsUpload}" />
+              <TextBlock Grid.Column="1" Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip.Tip="{Binding Name}" />
+              <StackPanel Grid.Column="2" Margin="12,0" VerticalAlignment="Center">
+                <ProgressBar Value="{Binding Percent}" Maximum="100" Height="6" />
+                <TextBlock Text="{Binding ProgressText}" FontSize="11" Opacity="0.7" />
+              </StackPanel>
+              <TextBlock Grid.Column="3" Text="{Binding SpeedText}" VerticalAlignment="Center" HorizontalAlignment="Right" />
+              <TextBlock Grid.Column="4" Text="{Binding EtaText}" VerticalAlignment="Center" HorizontalAlignment="Right" Opacity="0.7" />
+              <TextBlock Grid.Column="5" Text="{Binding StateText}" Margin="12,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding StateText}" />
+              <StackPanel Grid.Column="6" Orientation="Horizontal" Spacing="2">
+                <Button Padding="4" ToolTip.Tip="Pause" IsVisible="{Binding CanPause}" CommandParameter="{Binding}"
+                        Command="{Binding $parent[UserControl].((vm:QueueViewModel)DataContext).PauseCommand}">
+                  <ui:FASymbolIcon Symbol="Pause" />
+                </Button>
+                <Button Padding="4" ToolTip.Tip="Resume" IsVisible="{Binding CanResume}" CommandParameter="{Binding}"
+                        Command="{Binding $parent[UserControl].((vm:QueueViewModel)DataContext).ResumeCommand}">
+                  <ui:FASymbolIcon Symbol="Play" />
+                </Button>
+                <Button Padding="4" ToolTip.Tip="Cancel" IsVisible="{Binding CanCancel}" CommandParameter="{Binding}"
+                        Command="{Binding $parent[UserControl].((vm:QueueViewModel)DataContext).CancelCommand}">
+                  <ui:FASymbolIcon Symbol="Dismiss" />
+                </Button>
+              </StackPanel>
+            </Grid>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+    </DockPanel>
+  </Border>
+</UserControl>

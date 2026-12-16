@@ -7,6 +7,26 @@ public sealed record NavItem(string Key, string Title, string Icon);
 
 public sealed partial class MainViewModel : ObservableObject
 {
+    public MainViewModel(BrowseViewModel? browse = null, ServerViewModel? server = null, SitesViewModel? sites = null, SettingsViewModel? settings = null)
+    {
+        Browse = browse;
+        Server = server;
+        Sites = sites;
+        Settings = settings;
+        SelectedPage = Pages[0];
+        if (sites != null && browse != null)
+            sites.ConnectRequested += async site =>
+            {
+                SelectedPage = Pages[0];
+                await browse.ConnectSiteAsync(site);
+            };
+    }
+
+    public BrowseViewModel? Browse { get; }
+    public ServerViewModel? Server { get; }
+    public SitesViewModel? Sites { get; }
+    public SettingsViewModel? Settings { get; }
+
     public ObservableCollection<NavItem> Pages { get; } =
     [
         new("browse", "Browse", "Folder"),
@@ -18,5 +38,13 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty]
     public partial NavItem SelectedPage { get; set; }
 
-    public MainViewModel() => SelectedPage = Pages[0];
+    /// <summary>The view model shown for a page key.</summary>
+    public object? PageViewModel(string key) => key switch
+    {
+        "browse" => Browse,
+        "server" => Server,
+        "sites" => Sites,
+        "settings" => Settings,
+        _ => null,
+    };
 }

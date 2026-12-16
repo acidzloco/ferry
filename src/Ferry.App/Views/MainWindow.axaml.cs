@@ -7,6 +7,16 @@ namespace Ferry.App.Views;
 public partial class MainWindow : Window
 {
     private bool _syncing;
+    private readonly Dictionary<string, Control> _pages = [];
+
+    private static Control? CreatePage(string key, object? viewModel) => viewModel == null ? null : key switch
+    {
+        "browse" => new BrowsePage { DataContext = viewModel },
+        "server" => new ServerPage { DataContext = viewModel },
+        "sites" => new SitesPage { DataContext = viewModel },
+        "settings" => new SettingsPage { DataContext = viewModel },
+        _ => null,
+    };
 
     public MainWindow()
     {
@@ -22,6 +32,7 @@ public partial class MainWindow : Window
     {
         base.OnDataContextChanged(e);
         if (DataContext is not MainViewModel vm) return;
+        _pages.Clear();
         Nav.MenuItems.Clear();
         foreach (var p in vm.Pages)
             Nav.MenuItems.Add(new FANavigationViewItem
@@ -38,7 +49,13 @@ public partial class MainWindow : Window
     {
         _syncing = true;
         Nav.SelectedItem = Nav.MenuItems.OfType<FANavigationViewItem>().First(i => (string?)i.Tag == vm.SelectedPage.Key);
-        PageHost.Content = PageFactory?.Invoke(vm.SelectedPage.Key);
+        var key = vm.SelectedPage.Key;
+        if (!_pages.TryGetValue(key, out var page))
+        {
+            page = PageFactory?.Invoke(key) ?? CreatePage(key, vm.PageViewModel(key));
+            if (page != null) _pages[key] = page;
+        }
+        PageHost.Content = page;
         _syncing = false;
     }
 

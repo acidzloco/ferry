@@ -11,6 +11,7 @@ public sealed partial class TransferRowViewModel(Guid id) : ObservableObject
 
     [ObservableProperty] public partial string Name { get; set; } = "";
     [ObservableProperty] public partial string DirectionIcon { get; set; } = "Upload";
+    [ObservableProperty] public partial bool IsUpload { get; set; } = true;
     [ObservableProperty] public partial double Percent { get; set; }
     [ObservableProperty] public partial string ProgressText { get; set; } = "";
     [ObservableProperty] public partial string SpeedText { get; set; } = "";
@@ -29,7 +30,8 @@ public sealed partial class TransferRowViewModel(Guid id) : ObservableObject
         TimeSpan? eta, TransferState state, string? error)
     {
         Name = name;
-        DirectionIcon = direction == TransferDirection.Upload ? "Upload" : "Download";
+        IsUpload = direction == TransferDirection.Upload;
+        DirectionIcon = IsUpload ? "Upload" : "Download";
         Percent = total > 0 ? Math.Min(100, done * 100.0 / total) : state == TransferState.Completed ? 100 : 0;
         ProgressText = $"{Format.Bytes(done)} / {Format.Bytes(total)}";
         var running = state == TransferState.Running;

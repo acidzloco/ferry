@@ -5,6 +5,5 @@
              RequestedThemeVariant="Dark">
   <Application.Styles>
     <sty:FluentAvaloniaTheme PreferSystemTheme="False" PreferUserAccentColor="False" CustomAccentColor="#14B8A6" />
-    <StyleInclude Source="avares://Avalonia.Controls.DataGrid/Themes/Fluent.xaml" />
   </Application.Styles>
 </Application>

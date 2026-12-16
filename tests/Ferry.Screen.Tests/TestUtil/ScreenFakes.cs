@@ -16,11 +16,17 @@ namespace Ferry.Screen.Tests.TestUtil;
 public sealed class FakeScreenSource(FakeSourceLog log) : IScreenSource
 {
     private long _pts;
+    private long _started;
     private volatile bool _key = true;
 
     public VideoConfig Start(ScreenScope scope, int maxBitrate)
     {
         if (log.FailStart) throw new InvalidOperationException("no such monitor");
+        if (log.Clock is { } clock)
+        {
+            if (!log.Starts.IsEmpty) clock.Advance(log.RestartDelay); // restarting capture takes time
+            _started = clock.GetTimestamp();
+        }
         log.Starts.Enqueue(scope);
         return new VideoConfig("h264", scope.MonitorIndex is { } i ? 1000 + i : 1920, 1080, 20, maxBitrate);
     }
@@ -31,7 +37,7 @@ public sealed class FakeScreenSource(FakeSourceLog log) : IScreenSource
         if (log.Unavailable) return null; // locked / monitor gone
         var key = _key;
         _key = false;
-        _pts += 50;
+        _pts = log.Clock is { } clock ? (long)clock.GetElapsedTime(_started).TotalMilliseconds : _pts + 50;
         return new EncodedFrame(_pts, key, new byte[] { 0, 0, 0, 1, (byte)(key ? 0x65 : 0x41) });
     }
 
@@ -47,6 +53,10 @@ public sealed class FakeSourceLog
     public int Stops;
     public volatile bool Unavailable;
     public volatile bool FailStart;
+    /// <summary>When set, frames are stamped from this clock (ms since this source's Start), like the real source.</summary>
+    public Microsoft.Extensions.Time.Testing.FakeTimeProvider? Clock;
+    /// <summary>How far a restart (second and later Start) moves <see cref="Clock"/> on.</summary>
+    public TimeSpan RestartDelay;
 }
 
 public sealed class FakeApprover : IScreenApprover
@@ -74,7 +84,7 @@ public sealed class ScreenHost : IAsyncDisposable
     public ConcurrentQueue<string> Activity { get; } = new();
     public string Fingerprint { get; }
 
-    public ScreenHost(Action<ScreenServerOptions>? configure = null)
+    public ScreenHost(Action<ScreenServerOptions>? configure = null, TimeProvider? time = null)
     {
         var users = new UserStore(Dir.Combine("users.json"));
         users.AddOrUpdate(User, Pass, Dir.Path, false);
@@ -87,13 +97,13 @@ public sealed class ScreenHost : IAsyncDisposable
             ApprovalTimeout = TimeSpan.FromSeconds(5), IdleTimeout = TimeSpan.FromSeconds(2),
         };
         configure?.Invoke(options);
-        Server = new ScreenServer(options, users, cert, Allowed, Codes, () => new FakeScreenSource(Log), Approver);
+        Server = new ScreenServer(options, users, cert, Allowed, Codes, () => new FakeScreenSource(Log), Approver, time: time);
         Server.Activity += m => Activity.Enqueue(m);
     }
 
-    public static async Task<ScreenHost> StartAsync(Action<ScreenServerOptions>? configure = null)
+    public static async Task<ScreenHost> StartAsync(Action<ScreenServerOptions>? configure = null, TimeProvider? time = null)
     {
-        var h = new ScreenHost(configure);
+        var h = new ScreenHost(configure, time);
         await h.Server.StartAsync(CancellationToken.None);
         return h;
     }

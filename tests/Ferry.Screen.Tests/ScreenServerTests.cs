@@ -294,6 +294,33 @@ public class ScreenServerTests
     }
 
     [Fact]
+    public async Task Wire_pts_after_a_monitor_switch_keeps_real_time()
+    {
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        await using var h = await ScreenHost.StartAsync(time: clock);
+        h.Log.Clock = clock;
+        h.Log.RestartDelay = TimeSpan.FromMilliseconds(300);
+        await using var v = await RawViewer.ConnectAsync(h.Server.Port);
+        await v.ExpectStreamingAsync(await v.LoginAsync("password", ScreenHost.User, ScreenHost.Pass));
+        var before = await v.NextFrameAsync();
+        h.Server.SetScope(new ScreenScope(1));
+        Frame? last = before, after = null;
+        var switched = false;
+        while (after == null)
+        {
+            var m = await v.Read();
+            if (m is VideoConfig) switched = true;
+            else if (m is Frame f)
+            {
+                await v.Send(new Ack(f.PtsMs));
+                if (switched) after = f; else last = f;
+            }
+        }
+        // 300 ms passed while the capture restarted: the picture's timeline must show it (audio shares this timeline).
+        Assert.True(after.PtsMs - last.PtsMs >= 280, $"{last.PtsMs} -> {after.PtsMs}");
+    }
+
+    [Fact]
     public async Task A_silent_peer_after_hello_does_not_hold_the_slot()
     {
         await using var h = await ScreenHost.StartAsync();

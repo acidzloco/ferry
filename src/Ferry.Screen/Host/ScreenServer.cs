@@ -26,6 +26,8 @@ public sealed class ScreenServer
     private readonly Func<IScreenSource> _sourceFactory;
     private readonly IScreenApprover _approver;
     private readonly LoginThrottle _throttle;
+    /// <summary>The session clock that stamps the wire timeline (video and sound). Injected in tests.</summary>
+    private readonly TimeProvider _time;
     private readonly Lock _gate = new();
     private TcpListener? _listener;
     private CancellationTokenSource? _listening;
@@ -35,8 +37,10 @@ public sealed class ScreenServer
     private int _trustErrorLogged;
 
     public ScreenServer(ScreenServerOptions options, UserStore users, X509Certificate2 certificate, AllowedDevices allowed,
-        ShareCodes codes, Func<IScreenSource> sourceFactory, IScreenApprover approver, LoginThrottle? throttle = null)
+        ShareCodes codes, Func<IScreenSource> sourceFactory, IScreenApprover approver, LoginThrottle? throttle = null,
+        TimeProvider? time = null)
     {
+        _time = time ?? TimeProvider.System;
         _options = options;
         _users = users;
         _certificate = certificate;
@@ -311,6 +315,11 @@ public sealed class ScreenServer
         private readonly Queue<(long Pts, long Ticks)> _inFlight = new();
         private readonly AdaptiveRate _rate = new(1_000_000, server._options.MaxBitrate);
         private long _sent, _acked, _dropped, _ptsBase, _lastPts;
+        private long _clockStart;
+
+        /// <summary>Ms since streaming started: the one wire timeline for video and sound. A source's own pts count
+        /// from its Start, so each Start maps onto this clock at the moment it returned.</summary>
+        private long SessionMs => (long)server._time.GetElapsedTime(_clockStart).TotalMilliseconds;
         private bool _needKey, _keyRequested;
 
         public ScreenStats Stats => new(Interlocked.Read(ref _sent), Interlocked.Read(ref _acked), Interlocked.Read(ref _dropped), _rate.Current);
@@ -442,6 +451,7 @@ public sealed class ScreenServer
             {
                 _source = server._sourceFactory();
                 config = _source.Start(o.Scope, _rate.Current);
+                _clockStart = server._time.GetTimestamp(); // SessionMs = 0 = the first source's own pts 0
             }
             catch (Exception e) when (e is not OperationCanceledException)
             {
@@ -477,10 +487,13 @@ public sealed class ScreenServer
                             End("screen unavailable");
                             break;
                         }
+                        var startedAt = SessionMs;
                         SetWindow(changed);
                         await Send(changed);
                         _source.RequestKeyframe();
-                        lock (_flow) { _inFlight.Clear(); _ptsBase = _lastPts + 1; _needKey = true; }
+                        // The new source counts from 0 again: map it to now on the session clock, so time spent
+                        // restarting the capture shows on the timeline (and stays in step with sound).
+                        lock (_flow) { _inFlight.Clear(); _ptsBase = startedAt; _needKey = true; }
                     }
                     if (WindowFull)
                     {

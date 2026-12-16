@@ -114,8 +114,15 @@ public sealed class FtpServer : IAsyncDisposable
             return client.Client.LocalEndPoint is IPEndPoint local && client.Client.RemoteEndPoint is IPEndPoint remote
                 && IsTrusted(local.Address, remote.Address);
         }
-        catch (Exception e) when (e is SocketException or ObjectDisposedException) { return false; }
+        catch (Exception e)
+        {
+            // Fail closed, and never let a classification error stop the accept loop.
+            if (Interlocked.Exchange(ref _trustErrorLogged, 1) == 0) Log($"Could not check which network a client came from: {e.Message}");
+            return false;
+        }
     }
+
+    private int _trustErrorLogged;
 
     private Task RejectAsync(TcpClient client) => RejectAsync(client, "too many connections", "421 Too many connections.");
 

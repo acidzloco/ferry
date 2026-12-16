@@ -55,22 +55,6 @@ internal static class WindowsNetworkProfiles
         return result;
     }
 
-    /// <summary>A lookup for SystemAdapterLookup: one Snapshot per adapter rebuild.</summary>
-    public static Func<string, NetworkProfile> Provider()
-    {
-        Dictionary<string, NetworkProfile>? snapshot = null;
-        var taken = DateTime.MinValue;
-        return id =>
-        {
-            if (snapshot == null || DateTime.UtcNow - taken > TimeSpan.FromSeconds(5))
-            {
-                snapshot = Snapshot();
-                taken = DateTime.UtcNow;
-            }
-            return snapshot.GetValueOrDefault(id, NetworkProfile.Unknown);
-        };
-    }
-
     // ---- Network List Manager COM interfaces (netlistmgr.h); methods in vtable order, HRESULTs returned.
 
     [ComImport, Guid("DCB00000-570F-4A9B-8D69-199FDBA5723B"), InterfaceType(ComInterfaceType.InterfaceIsDual)]

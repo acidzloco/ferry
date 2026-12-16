@@ -25,7 +25,8 @@ public sealed class LocalDiskFileSystem : IFileSystem
 
     public Stream OpenRead(string path, long offset = 0)
     {
-        var s = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, BufferSize, useAsync: true);
+        // FileShare.Read: other readers are fine, but nobody may truncate, overwrite or delete a file while it is being read.
+        var s = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, BufferSize, useAsync: true);
         if (offset > 0) s.Seek(offset, SeekOrigin.Begin);
         return s;
     }

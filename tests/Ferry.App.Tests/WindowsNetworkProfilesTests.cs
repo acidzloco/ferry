@@ -22,6 +22,6 @@ public class WindowsNetworkProfilesTests
     [Fact]
     public void Unknown_adapter_is_unknown()
     {
-        Assert.Equal(NetworkProfile.Unknown, WindowsNetworkProfiles.Provider()("{00000000-0000-0000-0000-000000000001}"));
+        Assert.False(WindowsNetworkProfiles.Snapshot().ContainsKey("{00000000-0000-0000-0000-000000000001}"));
     }
 }

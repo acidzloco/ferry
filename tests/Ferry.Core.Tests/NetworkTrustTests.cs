@@ -41,7 +41,7 @@ public class NetworkTrustTests
     [Fact]
     public void System_lookup_finds_loopback_free_adapters_and_classifies_this_pc()
     {
-        using var lookup = new SystemAdapterLookup(_ => NetworkProfile.Private);
+        using var lookup = new SystemAdapterLookup(null);
         var any = System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()
             .Where(n => n.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up)
             .SelectMany(n => n.GetIPProperties().UnicastAddresses)
@@ -89,4 +89,58 @@ public class NetworkTrustTests
 
     [Fact]
     public void Default_is_trusted_only() => Assert.Equal(AcceptFrom.Trusted, new FtpServerOptions().AcceptFrom);
+
+    private static System.Net.IPAddress? AnyLocalIpv4() => System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()
+        .Where(n => n.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up)
+        .SelectMany(n => n.GetIPProperties().UnicastAddresses).Select(a => a.Address)
+        .FirstOrDefault(a => a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork && !IPAddress.IsLoopback(a));
+
+    [Fact]
+    public void Profiles_are_read_fresh_on_every_rebuild_and_rebuilt_within_five_seconds()
+    {
+        if (AnyLocalIpv4() is not { } ip) return;
+        var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        var profile = NetworkProfile.Private;
+        var snapshots = 0;
+        using var lookup = new SystemAdapterLookup(() => { snapshots++; return new AllAdapters(profile); }, time);
+        Assert.Equal(NetworkProfile.Private, lookup.AdapterFor(ip)!.Profile);
+        Assert.Equal(1, snapshots); // one snapshot for the whole rebuild
+
+        profile = NetworkProfile.Public;  // café Wi-Fi joined
+        lookup.Invalidate();              // what the address-change event does
+        Assert.Equal(NetworkProfile.Public, lookup.AdapterFor(ip)!.Profile);
+
+        profile = NetworkProfile.Private; // profile flipped without an address change
+        time.Advance(TimeSpan.FromSeconds(6));
+        Assert.Equal(NetworkProfile.Private, lookup.AdapterFor(ip)!.Profile);
+    }
+
+    private sealed class AllAdapters(NetworkProfile p) : IReadOnlyDictionary<string, NetworkProfile>
+    {
+        public NetworkProfile this[string key] => p;
+        public IEnumerable<string> Keys => [];
+        public IEnumerable<NetworkProfile> Values => [];
+        public int Count => 0;
+        public bool ContainsKey(string key) => true;
+        public bool TryGetValue(string key, out NetworkProfile value) { value = p; return true; }
+        public IEnumerator<KeyValuePair<string, NetworkProfile>> GetEnumerator() => Enumerable.Empty<KeyValuePair<string, NetworkProfile>>().GetEnumerator();
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    private sealed class ThrowingAdapters : IAdapterLookup
+    {
+        public AdapterInfo? AdapterFor(IPAddress local) => throw new InvalidOperationException("adapter vanished");
+    }
+
+    [Fact]
+    public async Task A_failing_trust_check_refuses_the_client_and_keeps_the_server_accepting()
+    {
+        await using var s = await TestServer.StartAsync(o => o.Trust = new NetworkTrust(new ThrowingAdapters()) { TreatLoopbackAsLocal = false });
+        for (var i = 0; i < 2; i++)
+        {
+            var (c, greeting) = await RawFtp.ConnectAsync(s.Port).WaitAsync(TimeSpan.FromSeconds(5));
+            using var _ = c;
+            Assert.StartsWith("421", greeting);
+        }
+    }
 }

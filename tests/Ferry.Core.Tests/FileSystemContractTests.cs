@@ -153,6 +153,19 @@ public sealed class LocalDiskFileSystemTests : FileSystemContractTests
     public override void Dispose() => _dir.Dispose();
 
     [Fact]
+    public void A_file_being_read_cannot_be_truncated_or_deleted_underneath()
+    {
+        var path = _dir.Combine("big.pkg");
+        File.WriteAllBytes(path, new byte[1000]);
+        using var reader = Fs.OpenRead(path);
+        Assert.ThrowsAny<IOException>(() => Fs.OpenWriteAt(path, 0).Dispose());
+        Assert.ThrowsAny<IOException>(() => Fs.OpenWrite(path, FsWriteMode.Truncate).Dispose());
+        Assert.ThrowsAny<IOException>(() => Fs.DeleteFile(path));
+        Assert.Equal(1000, new FileInfo(path).Length);
+        using var second = Fs.OpenRead(path); // two downloads of the same file are fine
+    }
+
+    [Fact]
     public void Junction_is_a_link_with_a_target()
     {
         Directory.CreateDirectory(_dir.Combine("target"));

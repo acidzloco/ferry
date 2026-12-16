@@ -49,24 +49,34 @@ public sealed class NetworkTrust(IAdapterLookup adapters)
 
 /// <summary>
 /// Adapters from System.Net.NetworkInformation. Tailscale = the adapter named/described "Tailscale". Cached; rebuilt when
-/// addresses change and at most every 30 s (a network's profile can change without an address change).
+/// addresses or availability change and at most every 5 s (a network's profile can change without an address change,
+/// and Windows may still be "identifying" a new network when its address appears).
 /// </summary>
 public sealed class SystemAdapterLookup : IAdapterLookup, IDisposable
 {
-    private static readonly TimeSpan MaxAge = TimeSpan.FromSeconds(30);
-    private readonly Func<string, NetworkProfile> _profile;
+    private static readonly TimeSpan MaxAge = TimeSpan.FromSeconds(5);
+    private readonly Func<IReadOnlyDictionary<string, NetworkProfile>>? _profiles;
+    private readonly TimeProvider _time;
     private readonly Lock _gate = new();
     private Dictionary<IPAddress, AdapterInfo>? _byAddress;
-    private DateTime _builtUtc;
+    private long _builtAt;
 
-    /// <param name="profileOf">Profile for an adapter id; null = Private for every adapter (platforms without a provider).</param>
-    public SystemAdapterLookup(Func<string, NetworkProfile>? profileOf)
+    /// <param name="profiles">Snapshot of adapter id → profile, taken once per rebuild; an adapter missing from it is
+    /// Unknown. Null = Private for every adapter (platforms without a provider).</param>
+    public SystemAdapterLookup(Func<IReadOnlyDictionary<string, NetworkProfile>>? profiles, TimeProvider? time = null)
     {
-        _profile = profileOf ?? (_ => NetworkProfile.Private);
+        _profiles = profiles;
+        _time = time ?? TimeProvider.System;
         NetworkChange.NetworkAddressChanged += OnChanged;
+        NetworkChange.NetworkAvailabilityChanged += OnAvailability;
     }
 
-    private void OnChanged(object? sender, EventArgs e)
+    private void OnAvailability(object? sender, NetworkAvailabilityEventArgs e) => Invalidate();
+
+    private void OnChanged(object? sender, EventArgs e) => Invalidate();
+
+    /// <summary>Forget the cached adapters; the next lookup reads them (and their profiles) again.</summary>
+    public void Invalidate()
     {
         lock (_gate) _byAddress = null;
     }
@@ -76,10 +86,10 @@ public sealed class SystemAdapterLookup : IAdapterLookup, IDisposable
         local = NetworkClassifier.Normalize(local);
         lock (_gate)
         {
-            if (_byAddress == null || DateTime.UtcNow - _builtUtc > MaxAge)
+            if (_byAddress == null || _time.GetElapsedTime(_builtAt) > MaxAge)
             {
                 _byAddress = Build();
-                _builtUtc = DateTime.UtcNow;
+                _builtAt = _time.GetTimestamp();
             }
             return _byAddress.GetValueOrDefault(local);
         }
@@ -91,21 +101,35 @@ public sealed class SystemAdapterLookup : IAdapterLookup, IDisposable
         NetworkInterface[] nics;
         try { nics = NetworkInterface.GetAllNetworkInterfaces(); }
         catch (NetworkInformationException) { return map; }
+        IReadOnlyDictionary<string, NetworkProfile>? profiles = null;
+        if (_profiles != null)
+        {
+            try { profiles = _profiles(); }
+            catch (Exception) { profiles = new Dictionary<string, NetworkProfile>(); } // fail closed
+        }
         foreach (var nic in nics)
         {
-            if (nic.OperationalStatus != OperationalStatus.Up || nic.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
-            var isTailscale = nic.Name.Contains("Tailscale", StringComparison.OrdinalIgnoreCase)
-                || nic.Description.Contains("Tailscale", StringComparison.OrdinalIgnoreCase);
-            NetworkProfile profile;
-            try { profile = _profile(nic.Id); }
-            catch (Exception) { profile = NetworkProfile.Unknown; } // fail closed
-            var info = new AdapterInfo(nic.Id, nic.Name, isTailscale, profile);
-            foreach (var a in nic.GetIPProperties().UnicastAddresses)
-                if (a.Address.AddressFamily is AddressFamily.InterNetwork or AddressFamily.InterNetworkV6)
-                    map[NetworkClassifier.Normalize(a.Address)] = info;
+            try { Add(map, nic, profiles); }
+            catch (Exception) { /* adapter vanished mid-read: leave it out (its addresses stay untrusted) */ }
         }
         return map;
     }
 
-    public void Dispose() => NetworkChange.NetworkAddressChanged -= OnChanged;
+    private static void Add(Dictionary<IPAddress, AdapterInfo> map, NetworkInterface nic, IReadOnlyDictionary<string, NetworkProfile>? profiles)
+    {
+        if (nic.OperationalStatus != OperationalStatus.Up || nic.NetworkInterfaceType == NetworkInterfaceType.Loopback) return;
+        var isTailscale = nic.Name.Contains("Tailscale", StringComparison.OrdinalIgnoreCase)
+            || nic.Description.Contains("Tailscale", StringComparison.OrdinalIgnoreCase);
+        var profile = profiles == null ? NetworkProfile.Private : profiles.GetValueOrDefault(nic.Id, NetworkProfile.Unknown);
+        var info = new AdapterInfo(nic.Id, nic.Name, isTailscale, profile);
+        foreach (var a in nic.GetIPProperties().UnicastAddresses)
+            if (a.Address.AddressFamily is AddressFamily.InterNetwork or AddressFamily.InterNetworkV6)
+                map[NetworkClassifier.Normalize(a.Address)] = info;
+    }
+
+    public void Dispose()
+    {
+        NetworkChange.NetworkAddressChanged -= OnChanged;
+        NetworkChange.NetworkAvailabilityChanged -= OnAvailability;
+    }
 }

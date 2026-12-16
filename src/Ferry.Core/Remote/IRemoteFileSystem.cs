@@ -5,6 +5,8 @@ public interface IRemoteFileSystem : IAsyncDisposable
 {
     Task ConnectAsync(CancellationToken ct);
     bool IsConnected { get; }
+    /// <summary>SHA-256 fingerprint of the server's TLS certificate / SSH host key once connected (null for plain FTP).</summary>
+    string? Fingerprint { get; }
     Task<IReadOnlyList<RemoteEntry>> ListAsync(string path, CancellationToken ct);
     /// <returns>null when the path does not exist.</returns>
     Task<RemoteEntry?> StatAsync(string path, CancellationToken ct);

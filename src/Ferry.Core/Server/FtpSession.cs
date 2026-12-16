@@ -532,14 +532,16 @@ internal sealed class FtpSession
         try { file = new FileStream(p, FileMode.Open, FileAccess.Read, FileShare.Read, BufferSize, useAsync: true); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { await ReplyAsync(550, "Cannot open file.", ct); return; }
 
+        bool? ok = null;
         await using (file)
         {
             if (offset > file.Length) { await ReplyAsync(554, "Restart offset beyond end of file.", ct); return; }
             file.Seek(offset, SeekOrigin.Begin);
             var data = await OpenDataAsync(arg, ct);
             if (data == null) return;
-            await TransferAsync($"⬇ {arg}", file, data, ct);
+            ok = await TransferAsync($"⬇ {arg}", file, data, ct);
         }
+        await ReplyTransferResultAsync(ok.Value, ct); // only after the file handle is closed
     }
 
     private async Task StoreAsync(string arg, bool append, CancellationToken ct)
@@ -553,6 +555,7 @@ internal sealed class FtpSession
         try { file = new FileStream(p, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None, BufferSize, useAsync: true); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { await ReplyAsync(550, "Cannot open file for writing.", ct); return; }
 
+        bool? ok = null;
         await using (file)
         {
             if (append) file.Seek(0, SeekOrigin.End);
@@ -564,15 +567,18 @@ internal sealed class FtpSession
             }
             var data = await OpenDataAsync(arg, ct);
             if (data == null) return;
-            await TransferAsync($"⬆ {arg}", data, file, ct);
+            ok = await TransferAsync($"⬆ {arg}", data, file, ct);
         }
+        await ReplyTransferResultAsync(ok.Value, ct); // only after the file handle is closed
     }
 
-    private async Task TransferAsync(string label, Stream from, Stream to, CancellationToken ct)
+    /// <summary>Copies between file and data connection and closes the data connection. Caller replies.</summary>
+    private async Task<bool> TransferAsync(string label, Stream from, Stream to, CancellationToken ct)
     {
         var dataStream = from is OwnedStream ? from : to;
         _currentTransfer = label;
         _server.Changed(this);
+        var ok = true;
         try
         {
             await from.CopyToAsync(to, BufferSize, ct);
@@ -580,18 +586,18 @@ internal sealed class FtpSession
         }
         catch (Exception e) when (e is IOException or AuthenticationException)
         {
-            await CloseDataAsync(dataStream);
-            _currentTransfer = null;
-            _server.Changed(this);
-            await ReplyAsync(426, "Connection closed; transfer aborted.", ct);
-            return;
+            ok = false;
         }
         await CloseDataAsync(dataStream);
         _currentTransfer = null;
-        _server.Log($"{_user!.Name}: {label} done");
+        if (ok) _server.Log($"{_user!.Name}: {label} done");
         _server.Changed(this);
-        await ReplyAsync(226, "Transfer complete.", ct);
+        return ok;
     }
+
+    private Task ReplyTransferResultAsync(bool ok, CancellationToken ct) => ok
+        ? ReplyAsync(226, "Transfer complete.", ct)
+        : ReplyAsync(426, "Connection closed; transfer aborted.", ct);
 
     private long TakeRestOffset()
     {

@@ -92,7 +92,8 @@ public sealed class ScreenHost : IAsyncDisposable
     public ConcurrentQueue<string> Activity { get; } = new();
     public string Fingerprint { get; }
 
-    public ScreenHost(Action<ScreenServerOptions>? configure = null, TimeProvider? time = null)
+    public ScreenHost(Action<ScreenServerOptions>? configure = null, TimeProvider? time = null,
+        Func<IScreenSource>? source = null, Func<IAudioSource>? audio = null)
     {
         var users = new UserStore(Dir.Combine("users.json"));
         users.AddOrUpdate(User, Pass, Dir.Path, false);
@@ -106,14 +107,15 @@ public sealed class ScreenHost : IAsyncDisposable
         };
         configure?.Invoke(options);
         Options = options;
-        Server = new ScreenServer(options, users, cert, Allowed, Codes, () => new FakeScreenSource(Log), Approver, time: time,
-            audioFactory: () => new FakeAudioSource(AudioLog));
+        Server = new ScreenServer(options, users, cert, Allowed, Codes, source ?? (() => new FakeScreenSource(Log)), Approver, time: time,
+            audioFactory: audio ?? (() => new FakeAudioSource(AudioLog)));
         Server.Activity += m => Activity.Enqueue(m);
     }
 
-    public static async Task<ScreenHost> StartAsync(Action<ScreenServerOptions>? configure = null, TimeProvider? time = null)
+    public static async Task<ScreenHost> StartAsync(Action<ScreenServerOptions>? configure = null, TimeProvider? time = null,
+        Func<IScreenSource>? source = null, Func<IAudioSource>? audio = null)
     {
-        var h = new ScreenHost(configure, time);
+        var h = new ScreenHost(configure, time, source, audio);
         await h.Server.StartAsync(CancellationToken.None);
         return h;
     }

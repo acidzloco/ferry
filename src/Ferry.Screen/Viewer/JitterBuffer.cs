@@ -35,6 +35,17 @@ public sealed class JitterBuffer
         return (int)Math.Max(current, _frames.Values[^1].PlayAt + FrameMs - nowMs + current);
     }
 
+    /// <summary>Moves every queued frame's play time by <paramref name="ms"/> (the run was re-anchored). Frames whose
+    /// time has now passed are skipped on the next <see cref="Read"/>: sync wins over playing every sample.</summary>
+    public void Shift(long ms)
+    {
+        for (var i = 0; i < _frames.Count; i++)
+        {
+            var (pcm, at) = _frames.Values[i];
+            _frames[_frames.Keys[i]] = (pcm, at + ms);
+        }
+    }
+
     /// <summary>Drops the oldest frames until at most <paramref name="targetMs"/> remain, and brings the rest forward so
     /// the first is due now. Returns how far they moved (ms), so the anchor can follow.</summary>
     public long Trim(long nowMs, int targetMs)
@@ -84,7 +95,8 @@ public sealed class JitterBuffer
             if (_playing && _concealRun < MaxConceal && conceal?.Invoke() is { } filler)
             {
                 (_current, _position) = (filler, 0);
-                if (_concealRun++ == 0) _underrun = true;
+                // Only "nothing arrived" is an underrun; a queued frame that isn't due yet is a planned gap (re-anchor).
+                if (_concealRun++ == 0 && _frames.Count == 0) _underrun = true;
                 Concealed++;
                 continue;
             }
@@ -96,7 +108,7 @@ public sealed class JitterBuffer
         }
     }
 
-    /// <summary>True once after the output ran dry while playing.</summary>
+    /// <summary>True once after the output ran dry while playing because nothing had arrived (not for a planned gap).</summary>
     public bool TakeUnderrun()
     {
         var u = _underrun;

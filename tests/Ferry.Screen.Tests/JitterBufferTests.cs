@@ -36,6 +36,42 @@ public class JitterBufferTests
     }
 
     [Fact]
+    public void Moving_the_queue_earlier_skips_what_is_now_late()
+    {
+        var b = new JitterBuffer();
+        for (short i = 0; i < 5; i++) b.Add(i * 20, Mark((short)(i + 1)), 100 + i * 20); // 1..5 due at 100..180
+        b.Shift(-40); // the picture got 40 ms quicker: sound follows at once
+        Assert.Equal([3, 4, 5], Play(b, 100, 60)); // 1 and 2 are skipped, not played late
+    }
+
+    [Fact]
+    public void A_planned_gap_is_not_an_underrun()
+    {
+        var b = new JitterBuffer();
+        b.Add(0, Mark(1), 100);
+        b.Add(20, Mark(2), 160); // re-anchored 40 ms later: the packet is here, just not due yet
+        Play(b, 100, 80, () => Mark(9));
+        Assert.False(b.TakeUnderrun()); // nothing was missing: the jitter margin must not grow
+        b.Add(40, Mark(3), 180);
+        Play(b, 180, 20);
+        Play(b, 200, 40, () => Mark(9)); // now nothing arrived in time
+        Assert.True(b.TakeUnderrun());
+    }
+
+    [Fact]
+    public void Picture_getting_quicker_brings_queued_sound_forward()
+    {
+        var s = new AvSync();
+        s.VideoArrived(0, 1000);
+        s.VideoShown(0, 1150); // picture 150 ms late
+        var first = s.PlayAt(0, 1000);
+        Assert.Equal(0, s.AnchorMovedMs);
+        for (var i = 0; i < 60; i++) s.VideoShown(20 * i, 1000 + 20 * i); // now shown at once
+        s.PlayAt(20, 1020);
+        Assert.True(s.AnchorMovedMs < -25, $"anchor moved {s.AnchorMovedMs} ms (from {first})");
+    }
+
+    [Fact]
     public void Late_packet_is_dropped()
     {
         var b = new JitterBuffer();

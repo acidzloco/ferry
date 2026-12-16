@@ -18,6 +18,18 @@ public class AvSyncTests
     }
 
     [Fact]
+    public void A_sound_block_sent_after_it_played_still_lines_up_with_its_picture()
+    {
+        var s = new AvSync();
+        s.VideoArrived(1000, 5000); // picture pts 1000 arrives at 5000 and shows at once
+        s.VideoShown(1000, 5000);
+        // Its sound can only be sent once it has played: it arrives 20 ms after the picture of the same moment.
+        var at = s.PlayAt(1000, 5020);
+        Assert.Equal(5000 + s.MarginMs, at); // the picture's time + margin, not the late arrival + margin
+        Assert.Equal(5300, s.PlayAt(1020, 5300)); // a packet far later than its slot plays when it arrives, never before
+    }
+
+    [Fact]
     public void Video_lag_0_gives_60_to_100_ms_delay()
     {
         var d = WithVideoLag(0).DelayFor(1000, 1010);

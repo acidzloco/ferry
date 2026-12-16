@@ -8,8 +8,9 @@ namespace Ferry.Screen.Viewer;
 /// <item>video lag — how much later than that the picture is actually shown (smoothed);</item>
 /// <item>stall — how far the picture has fallen behind when frames stop coming (dropped, not decoded).</item>
 /// </list>
-/// Delay after a packet arrives = max(video lag, stall) + jitter margin (60–100 ms), clamped 0…400 ms: sound never waits
-/// longer than that, even if the picture is later still (then it runs ahead, see <see cref="OverCap"/>).
+/// Delay = max(video lag, stall) + jitter margin (60–100 ms), clamped 0…400 ms, counted on the host's timeline (pts +
+/// netMin), never before the packet arrives: sound never waits longer than that after arriving, even if the picture is
+/// later still (then it runs ahead, see <see cref="OverCap"/>).
 /// </summary>
 public sealed class AvSync
 {
@@ -34,6 +35,9 @@ public sealed class AvSync
     public int OffsetMs { get; private set; }
     /// <summary>The picture is later than the 400 ms cap: sound is ahead of it by more than the margin.</summary>
     public bool OverCap { get; private set; }
+    /// <summary>How far the last <see cref="PlayAt"/> moved a continuing run's anchor (− = earlier, + = later, 0 = kept or
+    /// a fresh run). Sound already queued must move with it, or it stays behind until it drains.</summary>
+    public long AnchorMovedMs { get; private set; }
 
     public void VideoArrived(long pts, long arrivalMs) => SeeNetwork(arrivalMs - pts);
 
@@ -64,13 +68,19 @@ public sealed class AvSync
         return delay;
     }
 
-    /// <summary>Local time to play a packet. A continuous run keeps one anchor (pts → time), so packets don't wobble
-    /// with network jitter; a new run starts after a gap, a reset, or when the wanted time drifts past <see cref="ReanchorMs"/>.</summary>
+    /// <summary>Local time to play a packet: on the host's timeline (pts + the network's best case), as late as its
+    /// picture plus the margin — so a sound block, which can only be sent after it has played, is not later than its
+    /// picture by that capture time — but never before it arrived. A continuous run keeps one anchor (pts → time), so
+    /// packets don't wobble with network jitter; a new run starts after a gap, a reset, or when the wanted time drifts
+    /// past <see cref="ReanchorMs"/>.</summary>
     public long PlayAt(long audioPts, long arrivalMs)
     {
-        var wanted = arrivalMs + DelayFor(audioPts, arrivalMs);
+        var delay = DelayFor(audioPts, arrivalMs);
+        var wanted = Math.Max(audioPts + _netMin!.Value + delay, arrivalMs);
         var newRun = _anchor is not { } anchor || _lastAudioPts is not { } last || Math.Abs(audioPts - last) > GapMs
             || Math.Abs(wanted - (audioPts + anchor)) > ReanchorMs;
+        var continuing = _anchor != null && _lastAudioPts is { } prev && Math.Abs(audioPts - prev) <= GapMs;
+        AnchorMovedMs = newRun && continuing ? wanted - audioPts - _anchor!.Value : 0;
         if (newRun) _anchor = wanted - audioPts;
         _lastAudioPts = Math.Max(audioPts, newRun ? audioPts : _lastAudioPts!.Value);
         return audioPts + _anchor!.Value;

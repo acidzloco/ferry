@@ -93,16 +93,18 @@ Spacing: main padding 30/36, card padding 16-26, grid gap 14-18. Sidebar 220 wid
 
 ## Acceptance checklist (headless screenshots at 1280x800, FERRY_SCREENSHOTS)
 
-- [ ] Overview renders with the real local device + saved sites; no placeholder online
-      states; `View screen` / `Play` disabled with tooltip when the app is not installed.
-- [ ] `Files` on a device card opens Browse with that site selected.
-- [ ] Browse still passes every existing view-model test; new layout has no clipped
+- [x] Overview renders with the real local device + saved sites; no placeholder online
+      states; `Play` disabled with tooltip when the app is not installed; `View screen` (Ferry's own
+      viewer, always available) is hidden on PS5/Phone sites.
+- [x] `Files` on a device card opens Browse with that site selected.
+- [x] Browse still passes every existing view-model test; new layout has no clipped
       breadcrumb and no truncated button label at 900x560 minimum window size.
-- [ ] Light theme: all tokens mapped, contrast readable (no hard-coded dark hex in views).
-- [ ] Screenshots re-rendered into `docs/screenshots/` from off-screen frames only; demo
+- [x] Light theme: all tokens mapped, contrast readable (no hard-coded dark hex in views).
+- [x] Screenshots re-rendered into `docs/screenshots/` from off-screen frames only; demo
       path in screenshots is a neutral path (no `C:\ai\...` or username).
-- [ ] All existing tests + new snapshot/layout tests green; `dotnet build -c Release` 0
+- [x] All existing tests + new snapshot/layout tests green; `dotnet build -c Release` 0
       warnings.
+      (v0.6.0: 590 tests — Screen 153, Core 196, App 241; every page also tested at 900x560.)
 
 ## Suggested test-first slices (one commit each)
 

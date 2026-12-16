@@ -28,7 +28,10 @@ public sealed partial class SettingsViewModel : ObservableObject
     public IReadOnlyList<string> Themes { get; } = ["Dark", "Light"];
     public IReadOnlyList<int> ParallelismChoices { get; } = [1, 2, 3, 4];
     public IReadOnlyList<ConflictAction> ConflictChoices { get; } = [ConflictAction.Ask, ConflictAction.Overwrite, ConflictAction.Skip, ConflictAction.Rename];
-    public string Version { get; } = "Ferry " + (typeof(SettingsViewModel).Assembly.GetName().Version?.ToString(3) ?? "1.0.0");
+    public string Version => AppVersionText;
+
+    /// <summary>"Ferry 0.6.0" (from Directory.Build.props, shared by every Ferry assembly).</summary>
+    public static string AppVersionText { get; } = "Ferry " + (typeof(SettingsViewModel).Assembly.GetName().Version?.ToString(3) ?? "?");
 
     [ObservableProperty] public partial string Theme { get; set; } = "Dark";
     [ObservableProperty] public partial int Parallelism { get; set; }

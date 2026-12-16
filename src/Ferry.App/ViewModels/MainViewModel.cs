@@ -28,8 +28,10 @@ public sealed partial class MainViewModel : ObservableObject
     public OverviewViewModel? Overview { get; }
 
     /// <summary>The running app's version for the sidebar.</summary>
-    public string VersionText { get; } = "v" + ((System.Reflection.Assembly.GetEntryAssembly() ?? typeof(MainViewModel).Assembly)
-        .GetName().Version?.ToString(3) ?? "?");
+    public string VersionText => AppVersionText;
+
+    /// <summary>"v0.6.0" — every Ferry assembly carries the version from Directory.Build.props.</summary>
+    public static string AppVersionText { get; } = "v" + (typeof(MainViewModel).Assembly.GetName().Version?.ToString(3) ?? "?");
 
     /// <summary>The page with this key.</summary>
     public NavItem Page(string key) => Pages.First(p => p.Key == key);

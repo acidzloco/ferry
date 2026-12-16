@@ -1,0 +1,86 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Ferry.Core.Remote;
+
+namespace Ferry.Core.Sites;
+
+/// <summary>Saved sites as JSON; passwords go to <see cref="ISecretStore"/> under "site:&lt;id&gt;".</summary>
+public sealed class SiteStore
+{
+    private static readonly JsonSerializerOptions Json = new()
+    {
+        WriteIndented = true,
+        Converters = { new JsonStringEnumConverter() },
+    };
+
+    private readonly string _jsonPath;
+    private readonly ISecretStore _secrets;
+    private readonly Lock _lock = new();
+    private List<Site> _sites;
+
+    public SiteStore(string jsonPath, ISecretStore secrets)
+    {
+        _jsonPath = jsonPath;
+        _secrets = secrets;
+        _sites = File.Exists(jsonPath) ? JsonSerializer.Deserialize<List<Site>>(File.ReadAllText(jsonPath), Json) ?? [] : [];
+    }
+
+    public IReadOnlyList<Site> Sites { get { lock (_lock) return _sites.ToList(); } }
+
+    /// <summary>Adds a site, or replaces the one with <paramref name="id"/>.</summary>
+    public Site Save(string name, ConnectionProfile profile, string? folder = null, Guid? id = null)
+    {
+        lock (_lock)
+        {
+            var existing = id is { } g ? _sites.FirstOrDefault(s => s.Id == g) : null;
+            var site = new Site(existing?.Id ?? Guid.NewGuid(), name, profile with { Password = null }, folder,
+                existing?.LastRemotePath, existing?.LastLocalPath);
+            if (string.IsNullOrEmpty(profile.Password)) _secrets.Remove(Key(site.Id));
+            else _secrets.Set(Key(site.Id), profile.Password);
+            if (existing != null) _sites[_sites.IndexOf(existing)] = site; else _sites.Add(site);
+            Persist();
+            return site;
+        }
+    }
+
+    public void Delete(Guid id)
+    {
+        lock (_lock)
+        {
+            if (_sites.RemoveAll(s => s.Id == id) == 0) return;
+            _secrets.Remove(Key(id));
+            Persist();
+        }
+    }
+
+    /// <summary>The profile ready to connect, with its password re-attached.</summary>
+    public ConnectionProfile Resolve(Site site) => site.ProfileWithoutSecret with { Password = _secrets.Get(Key(site.Id)) };
+
+    public void UpdatePin(Guid id, string fingerprint) =>
+        Update(id, s => s with { ProfileWithoutSecret = s.ProfileWithoutSecret with { PinnedFingerprint = fingerprint } });
+
+    public void UpdateLastPaths(Guid id, string? remote, string? local) =>
+        Update(id, s => s with { LastRemotePath = remote, LastLocalPath = local });
+
+    private void Update(Guid id, Func<Site, Site> change)
+    {
+        lock (_lock)
+        {
+            var i = _sites.FindIndex(s => s.Id == id);
+            if (i < 0) return;
+            _sites[i] = change(_sites[i]);
+            Persist();
+        }
+    }
+
+    private static string Key(Guid id) => $"site:{id}";
+
+    private void Persist()
+    {
+        var dir = Path.GetDirectoryName(Path.GetFullPath(_jsonPath));
+        if (dir != null) Directory.CreateDirectory(dir);
+        var tmp = _jsonPath + ".tmp";
+        File.WriteAllText(tmp, JsonSerializer.Serialize(_sites, Json));
+        File.Move(tmp, _jsonPath, overwrite: true);
+    }
+}

@@ -370,6 +370,22 @@ public class ScreenServerTests
     }
 
     [Fact]
+    public async Task Turning_remote_screen_off_always_tells_the_viewer_why()
+    {
+        // Stop used to cancel the session before giving the reason: sometimes the viewer saw the connection just end.
+        for (var i = 0; i < 25; i++)
+        {
+            await using var h = await ScreenHost.StartAsync();
+            await using var v = await RawViewer.ConnectAsync(h.Server.Port);
+            await v.ExpectStreamingAsync(await v.LoginAsync("password", ScreenHost.User, ScreenHost.Pass));
+            await v.NextFrameAsync();
+            await h.Server.StopAsync();
+            var e = await Assert.ThrowsAnyAsync<Exception>(async () => { while (true) await v.NextFrameAsync(); });
+            Assert.Equal($"bye: remote screen turned off (round {i})", $"{e.Message} (round {i})");
+        }
+    }
+
+    [Fact]
     public async Task A_screen_that_stays_unavailable_ends_the_session_with_a_reason()
     {
         await using var h = await ScreenHost.StartAsync(o => o.UnavailableTimeout = TimeSpan.FromMilliseconds(500));
@@ -381,6 +397,21 @@ public class ScreenServerTests
         Assert.Equal("bye: screen unavailable", e.Message);
         await WaitUntil(() => h.Server.Active == null && h.Log.Stops == 1);
         Assert.Contains(h.Activity, a => a.Contains("screen unavailable"));
+    }
+
+    [Fact]
+    public async Task No_first_picture_yet_is_not_logged_as_a_pause()
+    {
+        // A fresh capture has no frame for a moment at start: that is not the screen being locked.
+        await using var h = await ScreenHost.StartAsync(o => o.UnavailableTimeout = TimeSpan.FromSeconds(5));
+        h.Log.Unavailable = true;
+        await using var v = await RawViewer.ConnectAsync(h.Server.Port);
+        await v.ExpectStreamingAsync(await v.LoginAsync("password", ScreenHost.User, ScreenHost.Pass));
+        await Task.Delay(300);
+        h.Log.Unavailable = false;
+        await v.NextFrameAsync();
+        await Task.Delay(100);
+        Assert.DoesNotContain(h.Activity.ToList(), a => a.Contains("picture paused") || a.Contains("picture back"));
     }
 
     [Fact]

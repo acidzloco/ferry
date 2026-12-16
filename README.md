@@ -40,6 +40,37 @@ Windows account).
 - Logs: `%AppData%\Ferry\logs\ferry.log` (rotated at 1 MB, 5 files, passwords and tokens masked).
 - Start with Windows runs after you sign in, not before (no Windows service yet).
 
+## Remote screen (view only)
+
+Watch another PC's screen from Ferry, PC to PC. **View only: no mouse or keyboard control yet** (that is v2).
+Built in, nothing else to install: Windows' own screen capture (DXGI) and H.264 (Media Foundation; the GPU
+encoder when there is one).
+
+**On the PC to be viewed (host): Remote screen page**
+
+- **Mode**: *Off* (default; nothing listens) · *Ask every time* (every viewer signs in, then you click
+  Allow once / Always allow this device / Deny) · *Only my allowed devices* (devices you chose "Always allow"
+  for come straight in; anyone else still has to be allowed by you). No answer within 30 s = Deny.
+- **Who can sign in**: a Ferry user of this PC (the same users as the FTP server), or a **share code**.
+- **Share code**: *New share code* gives 6 digits for a guest without a Ferry user. One use, 5 minutes,
+  burnt after 3 wrong tries, cancelled when you switch Off; you still allow the guest. Codes are never saved or logged.
+- **Allowed devices**: the devices you chose to always allow. *Remove* makes one ask again (and cuts it off
+  if it is watching); *Rename* changes how it is listed.
+- While someone watches, an orange card shows who, from where and since when, with **Stop sharing**;
+  the tray menu has *Stop screen sharing* too. One viewer at a time.
+- **Share**: all monitors (side by side, as Windows arranges them) or one monitor. **Port** 2122 (FTP uses 2121).
+- **Trusted networks only**: this PC, your home network and Tailscale can ask; anything else is refused,
+  even if the FTP server is set to accept from anywhere. From outside, use Tailscale (section below).
+- Locked screen, UAC prompts and the sign-in screen are not shown; the viewer sees "unavailable" until you
+  are back on the desktop.
+
+**On the viewing PC: Sites → View screen**
+
+Save the host as a site (its FTP login is reused), then **View screen**. The first time, check the
+certificate fingerprint against the host's Server page; it is remembered for that site. If the host doesn't
+know this device yet you sign in (Ferry user or share code), then wait for the host to allow. The window
+shows fps, Mbit/s and lag; *Refresh* asks for a fresh full picture; closing it ends the session.
+
 ## Outside the house: phone → PC / 4090 → PS5 (Tailscale)
 
 1. Install Tailscale on the PC that stays home (e.g. the 4090 rig) and on the phone/laptop, same account.
@@ -55,7 +86,10 @@ Windows account).
 |---|---|
 | `src/Ferry.Core` | Everything except UI (below). |
 | `src/Ferry.App` | Avalonia 12 UI shared by all platforms: view models (MVVM, no Avalonia types except in `Services/`), pages, dialogs. |
-| `src/Ferry.Desktop` | Windows head: `Program.cs`, DPAPI secret store. |
+| `src/Ferry.Screen` | Remote screen, portable (no Windows or Avalonia types; the Android viewer reuses it): TLS + length-prefixed protocol, device keys (ECDSA P-256 signing a fresh 32-byte nonce bound to the host certificate fingerprint), share codes, allowed devices, `ScreenServer` (host) and `ScreenClient` (viewer). |
+| `src/Ferry.Screen.Windows` | Windows capture and codecs (Vortice, MIT): DXGI Desktop Duplication per adapter/output, cursor, scaling, NV12, Media Foundation H.264 encode (GPU first, software fallback) and decode. |
+| `src/Ferry.Desktop` | Windows head: `Program.cs`, DPAPI secret store, plugs the Windows screen capture/decoder into the app. |
+| `tools/ScreenHarness` | Manual tool: `--monitors`, `--pattern` (encoder benchmark on a synthetic picture), `--capture` (real screen, owner only, prints a warning). Never run by tests. |
 
 Ferry.Core:
 
@@ -69,8 +103,11 @@ Ferry.Core:
 
 ## Run the tests
 
-`dotnet test Ferry.sln` runs Ferry.Core.Tests and Ferry.App.Tests (view models against a real local server, plus
-headless UI tests). `FERRY_SCREENSHOTS=<folder>` also renders the four pages into PNGs.
+`dotnet test Ferry.sln` runs Ferry.Core.Tests, Ferry.Screen.Tests and Ferry.App.Tests (view models against a real local
+server, plus headless UI tests). `FERRY_SCREENSHOTS=<folder>` also renders the pages into PNGs.
+Remote screen tests use synthetic pictures only; they never capture the desktop. The codec tests run on the GPU
+encoder when there is one, and always on the software one. `FERRY_SOAK=1` adds a 5-minute loopback soak
+(`FERRY_SOAK_MINUTES` to change it): viewers connect, stream and leave over and over; handles and memory must stay flat.
 
 
 ```
@@ -130,3 +167,18 @@ Just a normal FTP site: host = PS5 IP, port **2121**, protocol FTP, max connecti
 - [ ] Move Ferry.exe to another folder, run it once → sign out/in → it still starts (Run entry repaired).
 - [ ] Sign out of Windows while Ferry runs (with a transfer going) → sign-out is not blocked.
 - [ ] Open Ferry twice → the second opens the first window instead of a new copy.
+
+### Remote screen (real hardware)
+
+- [ ] Harness, on the host, by you: `dotnet run --project tools/ScreenHarness -- --monitors`, then
+      `-- --capture 10 shot.bmp` (prints a warning, waits 5 s, captures YOUR screen; delete the file after).
+- [ ] 4090 → laptop on the LAN: host *Ask every time*, laptop Sites → View screen → fingerprint matches the
+      host's Server page → sign in → Allow once → picture within ~2 s; check the fps / Mbit/s / lag line.
+- [ ] All monitors vs one monitor (change *Share* while watching → the picture switches).
+- [ ] Win+L on the host → viewer shows unavailable → unlock → picture comes back by itself.
+- [ ] Unplug (or turn off) a monitor on the host while watching → picture keeps going / recovers.
+- [ ] Deny → viewer says "The host declined." Do nothing for 30 s → the same (timeout = Deny).
+- [ ] Always allow this device → reconnect → no prompt in *Only my allowed devices*. Remove it mid-stream → viewer is cut off.
+- [ ] Share code on a second device: wrong code 3 times → code is burnt; new code works once only.
+- [ ] Stop sharing from the page and from the tray; turn mode Off mid-stream → viewer told, nothing listens on 2122.
+- [ ] Tailscale from outside (phone hotspot): laptop → 4090's `100.x.y.z` works; the same from a non-Tailscale address is refused.

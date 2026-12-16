@@ -370,6 +370,13 @@ public class ScreenServerTests
     }
 
     [Fact]
+    public void A_lock_and_unlock_fits_inside_the_unavailable_timeout()
+    {
+        // Win+L, then PIN: Windows reports the lock for well over 10 s (owner's test, 2026-12-16).
+        Assert.Equal(TimeSpan.FromSeconds(30), new ScreenServerOptions().UnavailableTimeout);
+    }
+
+    [Fact]
     public async Task Turning_remote_screen_off_always_tells_the_viewer_why()
     {
         // Stop used to cancel the session before giving the reason: sometimes the viewer saw the connection just end.

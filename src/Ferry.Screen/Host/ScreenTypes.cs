@@ -58,5 +58,5 @@ public sealed class ScreenServerOptions
     /// <summary>Connections from all addresses that have not signed in yet.</summary>
     public int MaxPending { get; set; } = 8;
     /// <summary>A screen that can't be captured this long (locked, sign-in screen, monitor gone) ends the session.</summary>
-    public TimeSpan UnavailableTimeout { get; set; } = TimeSpan.FromSeconds(10);
+    public TimeSpan UnavailableTimeout { get; set; } = TimeSpan.FromSeconds(30);
 }

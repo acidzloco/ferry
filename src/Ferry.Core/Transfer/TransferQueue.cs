@@ -1,3 +1,4 @@
+using Ferry.Core.Storage;
 using System.Collections.Concurrent;
 using System.Collections.ObjectModel;
 using System.Threading.Channels;
@@ -28,6 +29,7 @@ public sealed class TransferQueue : IAsyncDisposable
     private readonly ConcurrentDictionary<Guid, Control> _running = new();
     private readonly Task[] _workers;
     private readonly Lock _itemsLock = new();
+    private readonly IFileSystem _local;
 
     private enum StopReason { None, Pause, Cancel }
 
@@ -49,8 +51,9 @@ public sealed class TransferQueue : IAsyncDisposable
     }
 
     public TransferQueue(Func<IRemoteFileSystem> remoteFactory, int parallelism,
-        ConflictAction defaultConflict = ConflictAction.Ask, TimeProvider? time = null)
+        ConflictAction defaultConflict = ConflictAction.Ask, TimeProvider? time = null, IFileSystem? local = null)
     {
+        _local = local ?? LocalDiskFileSystem.Instance;
         if (parallelism < 1) throw new ArgumentOutOfRangeException(nameof(parallelism));
         _remoteFactory = remoteFactory;
         _defaultConflict = defaultConflict;
@@ -70,12 +73,24 @@ public sealed class TransferQueue : IAsyncDisposable
     {
         await using var remote = _remoteFactory();
         await remote.ConnectAsync(ct);
-        var root = Path.GetFullPath(localDir);
         await remote.CreateDirectoryAsync(remoteDir, ct);
-        foreach (var dir in Directory.EnumerateDirectories(root, "*", SearchOption.AllDirectories))
-            await remote.CreateDirectoryAsync(RemoteCombine(remoteDir, Path.GetRelativePath(root, dir)), ct);
-        foreach (var file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
-            EnqueueUpload(file, RemoteCombine(remoteDir, Path.GetRelativePath(root, file)));
+        var pending = new Stack<(string Local, string Remote)>();
+        pending.Push((localDir, remoteDir));
+        while (pending.Count > 0)
+        {
+            var (l, r) = pending.Pop();
+            foreach (var e in _local.List(l))
+            {
+                if (e.IsProtected) continue;
+                var target = RemoteCombine(r, e.Name);
+                if (e.IsFolder)
+                {
+                    await remote.CreateDirectoryAsync(target, ct);
+                    pending.Push((e.Path, target));
+                }
+                else EnqueueUpload(e.Path, target);
+            }
+        }
     }
 
     public async Task EnqueueFolderDownloadAsync(string remoteDir, string localDir, CancellationToken ct)
@@ -87,11 +102,11 @@ public sealed class TransferQueue : IAsyncDisposable
         while (pending.Count > 0)
         {
             var (r, l) = pending.Pop();
-            Directory.CreateDirectory(l);
+            _local.CreateFolder(l);
             foreach (var e in await remote.ListAsync(r, ct))
             {
                 if (e.Name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) continue; // cannot exist on this disk
-                var local = Path.Combine(l, e.Name);
+                var local = _local.Combine(l, e.Name);
                 if (e.IsDirectory) pending.Push((RemoteCombine(r, e.Name), local));
                 else EnqueueDownload(RemoteCombine(r, e.Name), local);
             }
@@ -298,17 +313,17 @@ public sealed class TransferQueue : IAsyncDisposable
         item.TotalBytes = src.Size;
 
         var part = item.LocalPath + PartSuffix;
-        if (!File.Exists(part) && File.Exists(item.LocalPath) && !item.TargetStarted)
+        if (_local.Stat(part) == null && _local.Stat(item.LocalPath) != null && !item.TargetStarted)
         {
             switch (DecideExisting(item))
             {
                 case ConflictAction.Ask: return TransferState.NeedsDecision;
                 case ConflictAction.Skip: return TransferState.Skipped;
                 case ConflictAction.Rename:
-                    var folder = Path.GetDirectoryName(Path.GetFullPath(item.LocalPath))!;
+                    var folder = _local.Parent(item.LocalPath)!;
                     var d = ResumePlanner.Plan(src.Size, src.Modified, 0, null, ConflictAction.Rename,
-                        n => File.Exists(Path.Combine(folder, n)), Path.GetFileName(item.LocalPath));
-                    item.LocalPath = Path.Combine(folder, d.NewTargetName!);
+                        n => _local.Stat(_local.Combine(folder, n)) != null, _local.FileName(item.LocalPath));
+                    item.LocalPath = _local.Combine(folder, d.NewTargetName!);
                     part = item.LocalPath + PartSuffix;
                     break;
                 // Overwrite: download into a fresh .ferrypart; the old file is replaced only when complete.
@@ -316,35 +331,33 @@ public sealed class TransferQueue : IAsyncDisposable
         }
 
         long offset = 0;
-        if (File.Exists(part))
+        if (_local.Stat(part) is { } partial)
         {
             // A .ferrypart is always Ferry's own partial download, so it may be resumed.
-            var d = ResumePlanner.Plan(src.Size, src.Modified, new FileInfo(part).Length, null, ConflictAction.Resume, _ => false, "");
-            if (d.Skip) { File.Move(part, item.LocalPath, overwrite: true); return TransferState.Completed; }
+            var d = ResumePlanner.Plan(src.Size, src.Modified, partial.Size, null, ConflictAction.Resume, _ => false, "");
+            if (d.Skip) { _local.Move(part, item.LocalPath, overwrite: true); return TransferState.Completed; }
             offset = d.StartOffset;
         }
 
-        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(part))!);
-        await using (var file = new FileStream(part, FileMode.OpenOrCreate, FileAccess.Write, FileShare.Read, BufferSize, useAsync: true))
+        if (_local.Parent(part) is { } dir) _local.CreateFolder(dir);
+        await using (var file = _local.OpenWriteAt(part, offset))
         {
             item.TargetStarted = true;
-            file.SetLength(offset);
-            file.Seek(offset, SeekOrigin.Begin);
             await using var stream = await remote.OpenReadAsync(item.RemotePath, offset, ct);
             await CopyAsync(stream, file, item, offset, ct);
         }
 
-        var got = new FileInfo(part).Length;
+        var got = _local.Stat(part)?.Size ?? -1;
         if (got != src.Size) throw new IOException($"Size mismatch after download: got {got}, expected {src.Size}.");
-        File.Move(part, item.LocalPath, overwrite: true);
+        _local.Move(part, item.LocalPath, overwrite: true);
         return TransferState.Completed;
     }
 
     private async Task<TransferState> UploadOnceAsync(IRemoteFileSystem remote, TransferItem item, CancellationToken ct)
     {
-        var local = new FileInfo(item.LocalPath);
-        if (!local.Exists) throw new FileNotFoundException("Local file not found.", item.LocalPath);
-        item.TotalBytes = local.Length;
+        var local = _local.Stat(item.LocalPath);
+        if (local is not { IsFolder: false }) throw new FileNotFoundException("Local file not found.", item.LocalPath);
+        item.TotalBytes = local.Size;
 
         long offset = 0;
         var dst = await remote.StatAsync(item.RemotePath, ct);
@@ -358,7 +371,7 @@ public sealed class TransferQueue : IAsyncDisposable
                 case ConflictAction.Rename:
                     var parent = RemoteParent(item.RemotePath);
                     var names = (await remote.ListAsync(parent, ct)).Select(e => e.Name).ToHashSet();
-                    var d = ResumePlanner.Plan(local.Length, null, dst.Size, null, ConflictAction.Rename, names.Contains, RemoteName(item.RemotePath));
+                    var d = ResumePlanner.Plan(local.Size, null, dst.Size, null, ConflictAction.Rename, names.Contains, RemoteName(item.RemotePath));
                     item.RemotePath = RemoteCombine(parent, d.NewTargetName!);
                     break;
                 // Overwrite: offset 0 truncates.
@@ -367,15 +380,14 @@ public sealed class TransferQueue : IAsyncDisposable
         else if (dst != null && !item.ForceRestart)
         {
             // Partial data on the server was written by this item: continue it (or restart if it grew).
-            offset = ResumePlanner.Plan(local.Length, null, dst.Size, null, ConflictAction.Resume, _ => false, "") is { Skip: false } d
+            offset = ResumePlanner.Plan(local.Size, null, dst.Size, null, ConflictAction.Resume, _ => false, "") is { Skip: false } d
                 ? d.StartOffset
-                : local.Length;
+                : local.Size;
         }
 
-        if (offset < local.Length || local.Length == 0) // equal: an earlier attempt already wrote everything
+        if (offset < local.Size || local.Size == 0) // equal: an earlier attempt already wrote everything
         {
-            await using var file = new FileStream(item.LocalPath, FileMode.Open, FileAccess.Read, FileShare.Read, BufferSize, useAsync: true);
-            file.Seek(offset, SeekOrigin.Begin);
+            await using var file = _local.OpenRead(item.LocalPath, offset);
             await using var stream = await remote.OpenWriteAsync(item.RemotePath, offset, ct);
             item.TargetStarted = true;
             item.ForceRestart = false;
@@ -383,8 +395,8 @@ public sealed class TransferQueue : IAsyncDisposable
         }
 
         var after = await remote.StatAsync(item.RemotePath, ct);
-        if (after?.Size != local.Length)
-            throw new IOException($"Size mismatch after upload: server has {after?.Size}, expected {local.Length}.");
+        if (after?.Size != local.Size)
+            throw new IOException($"Size mismatch after upload: server has {after?.Size}, expected {local.Size}.");
         return TransferState.Completed;
     }
 
@@ -419,10 +431,10 @@ public sealed class TransferQueue : IAsyncDisposable
         item.TransferredBytes = done;
     }
 
-    private static void DeletePart(TransferItem item)
+    private void DeletePart(TransferItem item)
     {
         if (item.Direction != TransferDirection.Download) return;
-        try { File.Delete(item.LocalPath + PartSuffix); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        try { _local.DeleteFile(item.LocalPath + PartSuffix); } catch (IOException) { } catch (UnauthorizedAccessException) { }
     }
 
     private static async Task SafeDisposeAsync(IRemoteFileSystem? remote)

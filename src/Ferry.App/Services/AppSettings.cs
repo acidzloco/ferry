@@ -1,0 +1,36 @@
+using System.Net;
+using Ferry.Core.Server;
+using Ferry.Core.Transfer;
+
+namespace Ferry.App.Services;
+
+public sealed class AppSettings
+{
+    public int Parallelism { get; set; } = 2;
+    public ConflictAction DefaultConflict { get; set; } = ConflictAction.Ask;
+    public string Theme { get; set; } = "Dark";
+    public string? LastLocalPath { get; set; }
+    public ServerSettings Server { get; set; } = new();
+}
+
+public sealed class ServerSettings
+{
+    public int Port { get; set; } = 2121;
+    public int PassiveFirst { get; set; } = 40000;
+    public int PassiveLast { get; set; } = 40100;
+    /// <summary>Public IP for PASV when using router port-forwarding (optional).</summary>
+    public string? PassiveAddress { get; set; }
+    public bool RequireTlsForNonLan { get; set; } = true;
+    public bool StartWithApp { get; set; }
+    /// <summary>Default folder for new server users.</summary>
+    public string? ShareFolder { get; set; }
+
+    public FtpServerOptions ToOptions() => new()
+    {
+        Port = Port,
+        PassiveFirst = PassiveFirst,
+        PassiveLast = PassiveLast,
+        PassiveAddress = IPAddress.TryParse(PassiveAddress, out var ip) ? ip : null,
+        RequireTlsForNonLan = RequireTlsForNonLan,
+    };
+}

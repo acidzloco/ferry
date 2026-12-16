@@ -5,8 +5,9 @@ namespace Ferry.Core.Server;
 public sealed class FtpServerOptions
 {
     public int Port { get; set; } = 2121;
-    public int PassiveFirst { get; set; } = 50000;
-    public int PassiveLast { get; set; } = 50100;
+    // Below the dynamic range (49152+) where Windows/Hyper-V reserve ports.
+    public int PassiveFirst { get; set; } = 40000;
+    public int PassiveLast { get; set; } = 40100;
     /// <summary>Clients outside LAN/Tailscale must use TLS before logging in.</summary>
     public bool RequireTlsForNonLan { get; set; } = true;
     public bool AllowImplicitTls { get; set; }

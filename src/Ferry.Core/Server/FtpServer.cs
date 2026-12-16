@@ -1,0 +1,122 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Sockets;
+using System.Security.Cryptography.X509Certificates;
+
+namespace Ferry.Core.Server;
+
+public sealed record SessionInfo(Guid Id, IPEndPoint Remote, string? User, bool Tls, string? CurrentTransfer, DateTimeOffset Since);
+
+/// <summary>Ferry's own FTP/FTPS server. One <see cref="FtpSession"/> per control connection.</summary>
+public sealed class FtpServer : IAsyncDisposable
+{
+    private readonly ConcurrentDictionary<Guid, FtpSession> _sessions = new();
+    private readonly List<TcpListener> _listeners = [];
+    private CancellationTokenSource? _cts;
+    private readonly List<Task> _acceptLoops = [];
+
+    public FtpServer(FtpServerOptions options, UserStore users, X509Certificate2 certificate)
+        : this(options, users, certificate, NetworkClassifier.IsLan) { }
+
+    internal FtpServer(FtpServerOptions options, UserStore users, X509Certificate2 certificate, Func<IPAddress, bool> isLan)
+    {
+        Options = options;
+        Users = users;
+        Certificate = certificate;
+        IsLan = isLan;
+        Throttle = new LoginThrottle();
+        PassivePorts = new PassivePortPool(options.PassiveFirst, options.PassiveLast);
+    }
+
+    internal FtpServerOptions Options { get; }
+    internal UserStore Users { get; }
+    internal X509Certificate2 Certificate { get; }
+    internal Func<IPAddress, bool> IsLan { get; }
+    internal LoginThrottle Throttle { get; }
+    internal PassivePortPool PassivePorts { get; }
+
+    public bool IsRunning => _cts is { IsCancellationRequested: false };
+
+    /// <summary>The control port actually bound (useful when Options.Port is 0).</summary>
+    public int Port { get; private set; }
+
+    public IReadOnlyCollection<SessionInfo> Sessions => _sessions.Values.Select(s => s.Info).ToList();
+
+    public event Action<SessionInfo>? SessionChanged;
+    public event Action<string>? Activity;
+
+    public Task StartAsync(CancellationToken ct)
+    {
+        if (IsRunning) return Task.CompletedTask;
+        _cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var main = new TcpListener(Options.BindAddress, Options.Port);
+        main.Start();
+        Port = ((IPEndPoint)main.LocalEndpoint).Port;
+        _listeners.Add(main);
+        _acceptLoops.Add(AcceptLoopAsync(main, implicitTls: false, _cts.Token));
+        if (Options.AllowImplicitTls)
+        {
+            var tls = new TcpListener(Options.BindAddress, Options.ImplicitTlsPort);
+            tls.Start();
+            _listeners.Add(tls);
+            _acceptLoops.Add(AcceptLoopAsync(tls, implicitTls: true, _cts.Token));
+        }
+        Log($"Server started on port {Port}");
+        return Task.CompletedTask;
+    }
+
+    public async Task StopAsync()
+    {
+        if (_cts == null) return;
+        await _cts.CancelAsync();
+        foreach (var l in _listeners) l.Stop();
+        _listeners.Clear();
+        foreach (var s in _sessions.Values) s.Close();
+        try { await Task.WhenAll(_acceptLoops).WaitAsync(TimeSpan.FromSeconds(5)); } catch { /* loops end with cancellation */ }
+        _acceptLoops.Clear();
+        _cts.Dispose();
+        _cts = null;
+        Log("Server stopped");
+    }
+
+    public void Kick(Guid sessionId)
+    {
+        if (_sessions.TryGetValue(sessionId, out var s))
+        {
+            Log($"Kicked {s.Info.User ?? "?"} from {s.Info.Remote}");
+            s.Close();
+        }
+    }
+
+    public async ValueTask DisposeAsync() => await StopAsync();
+
+    internal void Log(string message) => Activity?.Invoke(message);
+
+    internal void Changed(FtpSession s) => SessionChanged?.Invoke(s.Info);
+
+    private async Task AcceptLoopAsync(TcpListener listener, bool implicitTls, CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            TcpClient client;
+            try { client = await listener.AcceptTcpClientAsync(ct); }
+            catch (Exception) when (ct.IsCancellationRequested) { return; }
+            catch (SocketException) { continue; }
+            catch (ObjectDisposedException) { return; }
+
+            var session = new FtpSession(this, client, implicitTls);
+            _sessions[session.Id] = session;
+            _ = Task.Run(async () =>
+            {
+                try { await session.RunAsync(ct); }
+                catch (Exception e) { Log($"Session error {session.Info.Remote}: {e.Message}"); }
+                finally
+                {
+                    _sessions.TryRemove(session.Id, out _);
+                    session.Close();
+                    Changed(session);
+                }
+            }, CancellationToken.None);
+        }
+    }
+}

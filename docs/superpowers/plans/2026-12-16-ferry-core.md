@@ -14,7 +14,7 @@
 
 - Target `net10.0` only. **No Windows-only APIs in Ferry.Core** (no DPAPI, no registry, no WinForms) — macOS head comes later.
 - Client and server are one app: Core exposes both; nothing here may assume only one is running.
-- Server defaults: control port **2121**, passive range **50000–50100**, no anonymous login, "require TLS for non-LAN clients" **ON**.
+- Server defaults: control port **2121**, passive range **40000–40100** (was 50000–50100; changed — see ledger), no anonymous login, "require TLS for non-LAN clients" **ON**.
 - Passwords stored as **PBKDF2-SHA256, 100 000 iterations, 16-byte salt, 32-byte hash**. Never plain text in any JSON.
 - PS5 (user decision 2026-12-16): just a normal FTP site on port **2121**; no payload sender / LAN scan in v1. Client must auto-fall back to LIST when a server has no MLSD, and every site has `MaxConnections` (user sets 1 for PS5).
 - Transfer queue default parallelism **2**; a site's `MaxConnections` caps it.

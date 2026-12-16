@@ -60,8 +60,8 @@ public class UserStoreTests
     {
         var o = new FtpServerOptions();
         Assert.Equal(2121, o.Port);
-        Assert.Equal(50000, o.PassiveFirst);
-        Assert.Equal(50100, o.PassiveLast);
+        Assert.Equal(40000, o.PassiveFirst);
+        Assert.Equal(40100, o.PassiveLast);
         Assert.True(o.RequireTlsForNonLan);
         Assert.False(o.LegacyMode);
     }

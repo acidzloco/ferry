@@ -109,7 +109,7 @@ ferry_ftp/
 - Users: username + PBKDF2-hashed password, per-user root folder, read-only flag.
   No anonymous by default.
 - Configurable control port (default 2121 to avoid admin rights / conflicts) and
-  passive port range (default 50000–50100) — shown in UI for port-forward setup.
+  passive port range (default 40000–40100 — below Windows' reserved dynamic range) — shown in UI for port-forward setup.
 - TLS: self-signed cert auto-generated on first run, fingerprint shown in UI so
   the client can pin it.
 - Shows connection info: LAN IP, Tailscale IP (if 100.x.x.x present), port.

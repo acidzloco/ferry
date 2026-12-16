@@ -16,14 +16,18 @@ public sealed class FtpServer : IAsyncDisposable
     private readonly List<Task> _acceptLoops = [];
 
     public FtpServer(FtpServerOptions options, UserStore users, X509Certificate2 certificate)
-        : this(options, users, certificate, NetworkClassifier.IsLan) { }
+        : this(options, users, certificate, options.Trust.IsTrusted) { }
 
+    /// <summary>Test aid: decide trust from the remote address only.</summary>
     internal FtpServer(FtpServerOptions options, UserStore users, X509Certificate2 certificate, Func<IPAddress, bool> isLan)
+        : this(options, users, certificate, (_, remote) => isLan(remote)) { }
+
+    private FtpServer(FtpServerOptions options, UserStore users, X509Certificate2 certificate, Func<IPAddress, IPAddress, bool> isTrusted)
     {
         Options = options;
         Users = users;
         Certificate = certificate;
-        IsLan = isLan;
+        IsTrusted = isTrusted;
         Throttle = new LoginThrottle();
         PassivePorts = new PassivePortPool(options.PassiveFirst, options.PassiveLast);
     }
@@ -31,7 +35,8 @@ public sealed class FtpServer : IAsyncDisposable
     internal FtpServerOptions Options { get; }
     internal UserStore Users { get; }
     internal X509Certificate2 Certificate { get; }
-    internal Func<IPAddress, bool> IsLan { get; }
+    /// <summary>(local address the client reached, client address) → may log in without TLS.</summary>
+    internal Func<IPAddress, IPAddress, bool> IsTrusted { get; }
     internal LoginThrottle Throttle { get; }
     internal PassivePortPool PassivePorts { get; }
 

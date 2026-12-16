@@ -1,0 +1,64 @@
+using System.Net;
+using Ferry.Core.Server;
+using Ferry.Core.Tests.TestUtil;
+using FluentFTP;
+using FluentFTP.Exceptions;
+
+namespace Ferry.Core.Tests;
+
+public class NetworkTrustTests
+{
+    private sealed class FakeAdapters(Dictionary<string, AdapterInfo> byLocalIp) : IAdapterLookup
+    {
+        public AdapterInfo? AdapterFor(IPAddress local) => byLocalIp.GetValueOrDefault(local.ToString());
+    }
+
+    private static readonly NetworkTrust Trust = new(new FakeAdapters(new()
+    {
+        ["192.168.1.10"] = new("eth", "Ethernet", IsTailscale: false, NetworkProfile.Private),
+        ["10.0.0.5"] = new("wifi", "WiFi", IsTailscale: false, NetworkProfile.Public),
+        ["172.16.0.2"] = new("corp", "Corp", IsTailscale: false, NetworkProfile.Domain),
+        ["192.168.50.2"] = new("odd", "Odd", IsTailscale: false, NetworkProfile.Unknown),
+        ["100.101.102.103"] = new("ts", "Tailscale", IsTailscale: true, NetworkProfile.Unknown),
+        ["100.70.0.9"] = new("cgnat", "Mobile hotspot", IsTailscale: false, NetworkProfile.Private),
+    }));
+
+    private static Trust C(string local, string remote) => Trust.Classify(IPAddress.Parse(local), IPAddress.Parse(remote));
+
+    [Fact] public void Loopback_is_local() => Assert.Equal(Server.Trust.Local, C("127.0.0.1", "127.0.0.1"));
+    [Fact] public void Ipv6_loopback_is_local() => Assert.Equal(Server.Trust.Local, C("::1", "::1"));
+    [Fact] public void Tailnet_peer_on_tailscale_adapter() => Assert.Equal(Server.Trust.Tailscale, C("100.101.102.103", "100.64.5.6"));
+    [Fact] public void Cgnat_peer_on_another_adapter_is_untrusted() => Assert.Equal(Server.Trust.Untrusted, C("100.70.0.9", "100.70.0.1"));
+    [Fact] public void Non_tailnet_peer_on_tailscale_adapter_is_untrusted() => Assert.Equal(Server.Trust.Untrusted, C("100.101.102.103", "8.8.8.8"));
+    [Fact] public void Home_peer_on_private_network() => Assert.Equal(Server.Trust.HomeLan, C("192.168.1.10", "192.168.1.20"));
+    [Fact] public void Office_peer_on_domain_network() => Assert.Equal(Server.Trust.HomeLan, C("172.16.0.2", "172.16.0.9"));
+    [Fact] public void Cafe_peer_on_public_network_is_untrusted() => Assert.Equal(Server.Trust.Untrusted, C("10.0.0.5", "10.0.0.7"));
+    [Fact] public void Unknown_profile_fails_closed() => Assert.Equal(Server.Trust.Untrusted, C("192.168.50.2", "192.168.50.3"));
+    [Fact] public void Internet_peer_through_port_forward_is_untrusted() => Assert.Equal(Server.Trust.Untrusted, C("192.168.1.10", "203.0.113.7"));
+    [Fact] public void Unknown_adapter_is_untrusted() => Assert.Equal(Server.Trust.Untrusted, C("192.168.99.1", "192.168.99.2"));
+    [Fact] public void Ipv4_mapped_addresses_are_normalised() => Assert.Equal(Server.Trust.HomeLan, C("::ffff:192.168.1.10", "::ffff:192.168.1.20"));
+
+    [Fact]
+    public void System_lookup_finds_loopback_free_adapters_and_classifies_this_pc()
+    {
+        using var lookup = new SystemAdapterLookup(_ => NetworkProfile.Private);
+        var any = System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()
+            .Where(n => n.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up)
+            .SelectMany(n => n.GetIPProperties().UnicastAddresses)
+            .Select(a => a.Address)
+            .FirstOrDefault(a => a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork && !IPAddress.IsLoopback(a));
+        if (any == null) return; // no network on this machine
+        var adapter = lookup.AdapterFor(any);
+        Assert.NotNull(adapter);
+        Assert.Equal(NetworkProfile.Private, adapter.Profile);
+    }
+
+    [Fact]
+    public async Task Untrusted_plain_ftp_login_is_refused_when_tls_required()
+    {
+        await using var s = await TestServer.StartAsync(o => o.Trust = new NetworkTrust(new FakeAdapters([])) { TreatLoopbackAsLocal = false });
+        await using var c = new AsyncFtpClient("127.0.0.1", TestServer.User, TestServer.Pass, s.Port);
+        c.Config.EncryptionMode = FtpEncryptionMode.None;
+        await Assert.ThrowsAnyAsync<FtpException>(() => c.Connect());
+    }
+}

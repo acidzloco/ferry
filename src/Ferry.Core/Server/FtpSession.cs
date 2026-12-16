@@ -184,7 +184,7 @@ internal sealed class FtpSession
 
     private async Task UserAsync(string name, CancellationToken ct)
     {
-        if (_server.Options.RequireTlsForNonLan && !_tls && !_server.IsLan(_remote.Address))
+        if (_server.Options.RequireTlsForNonLan && !_tls && !_server.IsTrusted(_local.Address, _remote.Address))
         {
             await ReplyAsync(534, "TLS required for connections from outside the local network. Use FTPS.", ct);
             return;
@@ -408,7 +408,7 @@ internal sealed class FtpSession
         if (extended) { await ReplyAsync(229, $"Entering Extended Passive Mode (|||{_pasvPort}|)", ct); return; }
         if (bindAddress.AddressFamily != AddressFamily.InterNetwork) { ClosePassive(); await ReplyAsync(522, "Use EPSV for IPv6.", ct); return; }
         // Behind router port-forwarding the PC only knows its LAN address; announce the public one to outsiders.
-        var advertised = _server.Options.PassiveAddress is { } pub && !_server.IsLan(_remote.Address) ? pub : bindAddress;
+        var advertised = _server.Options.PassiveAddress is { } pub && !_server.IsTrusted(_local.Address, _remote.Address) ? pub : bindAddress;
         var b = advertised.GetAddressBytes();
         await ReplyAsync(227, $"Entering Passive Mode ({b[0]},{b[1]},{b[2]},{b[3]},{_pasvPort >> 8},{_pasvPort & 0xFF})", ct);
     }

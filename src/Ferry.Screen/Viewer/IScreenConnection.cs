@@ -14,6 +14,12 @@ public interface IScreenConnection : IAsyncDisposable
     /// <summary>The host's screen is locked or can't be shown (true), or is back (false). Raised while reading frames.</summary>
     event Action<bool>? PausedChanged;
 
+    /// <summary>The host starts/stops sending sound. Raised on the network reader as it arrives (not behind video decoding).</summary>
+    event Action<AudioState>? AudioStateChanged;
+
+    /// <summary>One Opus packet. Raised on the network reader as it arrives.</summary>
+    event Action<Audio>? AudioReceived;
+
     /// <summary>TLS (pinned), sign-in and the host's approval. Throws ScreenCredentialsRequiredException,
     /// ScreenRefusedException, FingerprintMismatchException, AuthenticationException or IOException.</summary>
     Task<VideoConfig> ConnectAsync(ScreenCredentials credentials, IProgress<string>? status, CancellationToken ct);

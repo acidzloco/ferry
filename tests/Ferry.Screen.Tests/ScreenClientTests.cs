@@ -16,8 +16,64 @@ public class ScreenClientTests
         public Task<bool> ConfirmUnknownAsync(string host, string fingerprintSha256) { Asked++; return Task.FromResult(answer); }
     }
 
-    private static ScreenClient Client(ScreenHost h, string? pinned, ICertificateTrust trust, DeviceIdentity? id = null) =>
-        new("127.0.0.1", h.Server.Port, pinned, trust, id ?? DeviceIdentity.LoadOrCreate(new InMemorySecretStore()), "Laptop");
+    private static ScreenClient Client(ScreenHost h, string? pinned, ICertificateTrust trust, DeviceIdentity? id = null, bool wantAudio = false) =>
+        new("127.0.0.1", h.Server.Port, pinned, trust, id ?? DeviceIdentity.LoadOrCreate(new InMemorySecretStore()), "Laptop", wantAudio);
+
+    [Fact]
+    public async Task Audio_arrives_while_the_consumer_is_still_decoding()
+    {
+        await using var h = await ScreenHost.StartAsync(o => o.ShareSound = true);
+        await using var c = Client(h, h.Fingerprint, new Trust(true), wantAudio: true);
+        var audio = new System.Collections.Concurrent.ConcurrentQueue<Ferry.Screen.Protocol.Audio>();
+        var states = new List<bool>();
+        c.AudioReceived += audio.Enqueue;
+        c.AudioStateChanged += s => states.Add(s.On);
+        await c.ConnectAsync(Password, null, CancellationToken.None);
+        await using var frames = c.FramesAsync(CancellationToken.None).GetAsyncEnumerator();
+        Assert.True(await frames.MoveNextAsync()); // "decoding" frame 1: frame 2 is never asked for
+        await WaitUntil(() => audio.Count >= 5);   // ordering, not timing: sound came in while video was held
+        Assert.Equal([true], states);
+    }
+
+    [Fact]
+    public async Task Frames_are_still_acked_only_after_the_consumer_takes_them()
+    {
+        await using var h = await ScreenHost.StartAsync();
+        await using var c = Client(h, h.Fingerprint, new Trust(true), wantAudio: true);
+        await c.ConnectAsync(Password, null, CancellationToken.None);
+        await using var frames = c.FramesAsync(CancellationToken.None).GetAsyncEnumerator();
+        Assert.True(await frames.MoveNextAsync());
+        await WaitUntil(() => h.Server.Stats?.Sent >= 3); // more frames have arrived and are waiting
+        Assert.Equal(0, h.Server.Stats!.Acked);
+        Assert.True(await frames.MoveNextAsync());
+        await WaitUntil(() => h.Server.Stats?.Acked >= 1);
+    }
+
+    [Fact]
+    public async Task New_viewer_with_an_old_host_streams_without_sound()
+    {
+        await using var h = await ScreenHost.StartAsync(o => { o.ShareSound = true; o.SendAudio = false; });
+        await using var c = Client(h, h.Fingerprint, new Trust(true), wantAudio: true);
+        var heard = 0;
+        c.AudioReceived += _ => Interlocked.Increment(ref heard);
+        c.AudioStateChanged += _ => Interlocked.Increment(ref heard);
+        await c.ConnectAsync(Password, null, CancellationToken.None);
+        var n = 0;
+        await foreach (var _ in c.FramesAsync(CancellationToken.None)) if (++n == 15) break;
+        Assert.Equal(0, heard);
+    }
+
+    [Fact]
+    public async Task Hello_advertises_audio_only_when_asked()
+    {
+        await using var h = await ScreenHost.StartAsync(o => o.ShareSound = true);
+        await using (var quiet = Client(h, h.Fingerprint, new Trust(true)))
+            await quiet.ConnectAsync(Password, null, CancellationToken.None);
+        await WaitUntil(() => h.Server.Active == null);
+        await using (var loud = Client(h, h.Fingerprint, new Trust(true), wantAudio: true))
+            await loud.ConnectAsync(Password, null, CancellationToken.None);
+        Assert.Equal([false, true], h.Approver.WithSound.ToArray());
+    }
 
     private static readonly ScreenCredentials Password = new(ScreenHost.User, ScreenHost.Pass, null);
 

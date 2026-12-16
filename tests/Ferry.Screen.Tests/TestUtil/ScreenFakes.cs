@@ -42,6 +42,7 @@ public sealed class FakeScreenSource(FakeSourceLog log) : IScreenSource
     }
 
     public void RequestKeyframe() => _key = true;
+    public bool ScreenLocked => log.Locked;
     public void SetBitrate(int bps) => log.Bitrates.Enqueue(bps);
     public void Stop() => Interlocked.Increment(ref log.Stops);
 }
@@ -53,6 +54,8 @@ public sealed class FakeSourceLog
     public int Stops;
     public volatile bool Unavailable;
     public volatile bool FailStart;
+    /// <summary>The desktop isn't showing (lock/UAC). Set together with <see cref="Unavailable"/> for a real lock.</summary>
+    public volatile bool Locked;
     /// <summary>When set, frames are stamped from this clock (ms since this source's Start), like the real source.</summary>
     public Microsoft.Extensions.Time.Testing.FakeTimeProvider? Clock;
     /// <summary>How far a restart (second and later Start) moves <see cref="Clock"/> on.</summary>
@@ -80,6 +83,8 @@ public sealed class ScreenHost : IAsyncDisposable
     public const string User = "ali", Pass = "rahsia123";
     public TempDir Dir { get; } = new();
     public FakeSourceLog Log { get; } = new();
+    public FakeAudioLog AudioLog { get; } = new();
+    public ScreenServerOptions Options { get; }
     public FakeApprover Approver { get; } = new();
     public AllowedDevices Allowed { get; }
     public ShareCodes Codes { get; } = new();
@@ -100,7 +105,9 @@ public sealed class ScreenHost : IAsyncDisposable
             ApprovalTimeout = TimeSpan.FromSeconds(5), IdleTimeout = TimeSpan.FromSeconds(2),
         };
         configure?.Invoke(options);
-        Server = new ScreenServer(options, users, cert, Allowed, Codes, () => new FakeScreenSource(Log), Approver, time: time);
+        Options = options;
+        Server = new ScreenServer(options, users, cert, Allowed, Codes, () => new FakeScreenSource(Log), Approver, time: time,
+            audioFactory: () => new FakeAudioSource(AudioLog));
         Server.Activity += m => Activity.Enqueue(m);
     }
 

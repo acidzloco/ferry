@@ -66,6 +66,9 @@ public sealed class ScreenServer
     /// <summary>The streaming session, if any (sessions still logging in or awaiting approval are not "active").</summary>
     public ScreenSessionInfo? Active { get { lock (_gate) return _session?.Info; } }
 
+    /// <summary>The viewing session is getting this PC's sound right now.</summary>
+    public bool ActiveHasSound { get { lock (_gate) return _session?.HasSound == true; } }
+
     /// <summary>Counters of the streaming session, or null.</summary>
     public ScreenStats? Stats { get { lock (_gate) return _session is { Streamed: true } s ? s.Stats : null; } }
 
@@ -210,6 +213,7 @@ public sealed class ScreenServer
             session = new Session(this, ssl, name, ip, hello.DevicePublicKey, serverCt, () => client.Close(), LeavePending)
             {
                 WantsPaused = _options.SendPaused && hello.Features?.Contains(ScreenProtocol.FeaturePaused) == true,
+                WantsAudio = _options.SendAudio && hello.Features?.Contains(ScreenProtocol.FeatureAudio) == true,
             };
             await session.RunAsync();
         }
@@ -332,6 +336,21 @@ public sealed class ScreenServer
 
         /// <summary>The viewer said it understands <see cref="Paused"/>.</summary>
         public bool WantsPaused { get; init; }
+
+        /// <summary>The viewer said it plays sound (<see cref="ScreenProtocol.FeatureAudio"/>).</summary>
+        public bool WantsAudio { get; init; }
+
+        // Sound: one capture at a time, started only while the picture flows and the desktop shows.
+        private IAudioSource? _audio;
+        private Task? _audioPump;
+        private CancellationTokenSource? _audioStop;
+        private volatile bool _soundBroken;
+        private int _soundUnavailableLogged;
+
+        public bool HasSound => _audio != null;
+
+        /// <summary>Sound would be sent to this viewer (switch on and the viewer plays it).</summary>
+        private bool SoundOffered => WantsAudio && server._options.ShareSound && server._audioFactory != null;
         public volatile ScreenScope? PendingScope;
 
         public void End(string reason)
@@ -431,7 +450,7 @@ public sealed class ScreenServer
                 using (var ask = CancellationTokenSource.CreateLinkedTokenSource(ct))
                 {
                     ask.CancelAfter(o.ApprovalTimeout);
-                    try { answer = await server._approver.AskAsync(name, ip, false, ask.Token); }
+                    try { answer = await server._approver.AskAsync(name, ip, SoundOffered, ask.Token); }
                     catch (OperationCanceledException) when (!ct.IsCancellationRequested) { answer = Approval.Deny; }
                     finally { AwaitingHost = false; Touch(); }
                 }
@@ -501,6 +520,7 @@ public sealed class ScreenServer
                     {
                         // The viewer is behind (slow link): wait for an ack instead of capturing a frame to throw away.
                         await _room.WaitAsync(50, ct);
+                        await UpdateSoundAsync(frameSent: false);
                         continue;
                     }
                     var frame = await _source.NextAsync(ct);
@@ -514,6 +534,7 @@ public sealed class ScreenServer
                             if (WantsPaused) await Send(new Paused(true));
                         }
                         unavailableSince ??= now;
+                        await UpdateSoundAsync(frameSent: false);
                         if (now - unavailableSince.Value > (long)o.UnavailableTimeout.TotalMilliseconds)
                         {
                             End("screen unavailable");
@@ -528,8 +549,9 @@ public sealed class ScreenServer
                     }
                     sentAny = true;
                     unavailableSince = null;
-                    if (Admit(frame) is not { } wirePts) continue;
+                    if (Admit(frame) is not { } wirePts) { await UpdateSoundAsync(frameSent: false); continue; }
                     await Send(new Frame(wirePts, frame.Key, frame.Data));
+                    await UpdateSoundAsync(frameSent: true);
                 }
             }
             catch (OperationCanceledException) { }
@@ -620,6 +642,87 @@ public sealed class ScreenServer
             catch (Exception) { }
         }
 
+        /// <summary>Starts sound only right after a frame went out (so never before the first picture, nor before the
+        /// picture is back after a pause); stops it when the switch goes off, the desktop isn't showing (lock, UAC,
+        /// sign-in) or sound broke. A missing frame alone (encoder hiccup) does not stop it.</summary>
+        private async Task UpdateSoundAsync(bool frameSent)
+        {
+            if (_audio == null && !frameSent) return;
+            var can = SoundOffered && !_soundBroken && !_loop.IsCancellationRequested && _source is { ScreenLocked: false };
+            if (_audio == null && can) StartSound();
+            else if (_audio != null && !can) await StopSoundAsync(sendState: true);
+        }
+
+        private void StartSound()
+        {
+            var source = server._audioFactory!();
+            source.Unavailable += OnSoundUnavailable;
+            source.DeviceChanged += OnSoundDeviceChanged;
+            try { source.Start(); }
+            catch (Exception e) when (e is not OperationCanceledException) { OnSoundUnavailable(e.Message); }
+            if (_soundBroken)
+            {
+                Release(source);
+                return;
+            }
+            var basePts = SessionMs; // the source counts from its Start: map that onto the session timeline
+            _audio = source;
+            _writer.QueueAudio(new AudioState(true));
+            _audioStop = CancellationTokenSource.CreateLinkedTokenSource(_loop.Token);
+            var stop = _audioStop.Token;
+            _audioPump = Task.Run(async () =>
+            {
+                try
+                {
+                    while (!stop.IsCancellationRequested)
+                    {
+                        var p = await source.NextAsync(stop);
+                        if (stop.IsCancellationRequested) break;
+                        _writer.QueueAudio(new Audio(p.PtsMs + basePts, p.Data));
+                    }
+                }
+                catch (OperationCanceledException) { }
+                catch (Exception e) { OnSoundUnavailable(e.Message); }
+            }, CancellationToken.None);
+            server.Log($"Remote screen: sound on for {name}");
+            server.ActiveChanged?.Invoke();
+        }
+
+        private async Task StopSoundAsync(bool sendState)
+        {
+            if (_audio is not { } source) return;
+            _audio = null;
+            _audioStop?.Cancel();
+            if (_audioPump != null)
+            {
+                try { await _audioPump.WaitAsync(TimeSpan.FromSeconds(1)); } catch { /* stopping anyway */ }
+            }
+            _audioStop?.Dispose();
+            (_audioStop, _audioPump) = (null, null);
+            Release(source);
+            if (sendState)
+            {
+                _writer.QueueAudio(new AudioState(false));
+                server.Log($"Remote screen: sound off for {name}");
+            }
+            server.ActiveChanged?.Invoke();
+        }
+
+        private void Release(IAudioSource source)
+        {
+            source.Unavailable -= OnSoundUnavailable;
+            source.DeviceChanged -= OnSoundDeviceChanged;
+            try { source.Stop(); } catch { /* best effort */ }
+        }
+
+        private void OnSoundUnavailable(string reason)
+        {
+            _soundBroken = true; // the picture goes on; sound stays off for this session
+            if (Interlocked.Exchange(ref _soundUnavailableLogged, 1) == 0) server.Log($"Remote screen: sound unavailable: {reason}");
+        }
+
+        private void OnSoundDeviceChanged(string device) => server.Log("Remote screen: sound device changed");
+
         private void Touch() => Interlocked.Exchange(ref _lastHeardTicks, Environment.TickCount64);
 
         /// <summary>Writes are not cancelled mid-message; a stuck write is ended by the watchdog closing the socket.</summary>
@@ -628,6 +731,7 @@ public sealed class ScreenServer
         public async Task CleanupAsync()
         {
             _loop.Cancel();
+            await StopSoundAsync(sendState: false);
             if (_source != null)
             {
                 try { _source.Stop(); } catch { /* best effort */ }

@@ -101,6 +101,16 @@
         </StackPanel>
       </Border>
 
+      <!-- Always on -->
+      <Border Classes="card">
+        <StackPanel Spacing="6">
+          <TextBlock Text="Always on" FontWeight="SemiBold" />
+          <TextBlock Text="So you can reach this PC from your phone even when the window is closed." Opacity="0.7" TextWrapping="Wrap" />
+          <CheckBox Name="StartWithWindowsBox" Content="Start Ferry with Windows (hidden in the tray, server on)" IsChecked="{Binding StartWithWindows}" />
+          <CheckBox Name="CloseToTrayBox" Content="Keep running in the tray when I close the window while the server or transfers are running" IsChecked="{Binding CloseToTray}" />
+        </StackPanel>
+      </Border>
+
       <!-- Settings -->
       <Expander Header="Server settings" HorizontalAlignment="Stretch">
         <Grid ColumnDefinitions="220,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="8">

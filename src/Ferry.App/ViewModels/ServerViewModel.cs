@@ -22,12 +22,15 @@ public sealed partial class ServerViewModel : ObservableObject, IAsyncDisposable
     private readonly UserStore _users;
     private readonly IUiDispatcher _ui;
     private readonly IDialogService _dialogs;
+    private readonly IStartupRegistration _startup;
     private readonly bool _loading;
     private FtpServer? _server;
     private X509Certificate2? _certificate;
 
-    public ServerViewModel(AppPaths paths, Func<AppSettings> settings, Action<AppSettings> save, UserStore users, IUiDispatcher ui, IDialogService dialogs)
+    public ServerViewModel(AppPaths paths, Func<AppSettings> settings, Action<AppSettings> save, UserStore users, IUiDispatcher ui, IDialogService dialogs,
+        IStartupRegistration? startup = null)
     {
+        _startup = startup ?? NoStartup.Instance;
         _paths = paths;
         _settings = settings;
         _save = save;
@@ -42,6 +45,8 @@ public sealed partial class ServerViewModel : ObservableObject, IAsyncDisposable
         PassiveAddress = s.PassiveAddress ?? "";
         RequireTlsForNonLan = s.RequireTlsForNonLan;
         StartWithApp = s.StartWithApp;
+        StartWithWindows = settings().StartWithWindows;
+        CloseToTray = settings().CloseToTray;
         Warning = s.RequireTlsForNonLan ? null : TlsWarning;
         _loading = false;
         ReloadUsers();
@@ -64,6 +69,8 @@ public sealed partial class ServerViewModel : ObservableObject, IAsyncDisposable
     [ObservableProperty] public partial string PassiveAddress { get; set; } = "";
     [ObservableProperty] public partial bool RequireTlsForNonLan { get; set; }
     [ObservableProperty] public partial bool StartWithApp { get; set; }
+    [ObservableProperty] public partial bool StartWithWindows { get; set; }
+    [ObservableProperty] public partial bool CloseToTray { get; set; }
 
     public ObservableCollection<string> Addresses { get; } = [];
     public ObservableCollection<SessionRowViewModel> Sessions { get; } = [];
@@ -75,6 +82,32 @@ public sealed partial class ServerViewModel : ObservableObject, IAsyncDisposable
     partial void OnPassiveLastChanged(int value) => Update(s => s.PassiveLast = value);
     partial void OnPassiveAddressChanged(string value) => Update(s => s.PassiveAddress = string.IsNullOrWhiteSpace(value) ? null : value.Trim());
     partial void OnStartWithAppChanged(bool value) => Update(s => s.StartWithApp = value, restart: false);
+
+    partial void OnCloseToTrayChanged(bool value)
+    {
+        if (_loading) return;
+        var all = _settings();
+        all.CloseToTray = value;
+        _save(all);
+    }
+
+    partial void OnStartWithWindowsChanged(bool value)
+    {
+        if (_loading) return;
+        try
+        {
+            _startup.Apply(value);
+        }
+        catch (Exception e) when (e is UnauthorizedAccessException or System.Security.SecurityException or IOException)
+        {
+            Error = $"Could not change Start with Windows: {e.Message}";
+            if (value) StartWithWindows = false; // the change handler runs again with false and removes nothing harmful
+            return;
+        }
+        var all = _settings();
+        all.StartWithWindows = value;
+        _save(all);
+    }
 
     partial void OnRequireTlsForNonLanChanged(bool value)
     {

@@ -222,4 +222,51 @@ public class ServerViewModelTests
         var vm = new ServerViewModel(new AppPaths(dir.Path), () => s, _ => { }, new UserStore(dir.Combine("u.json")), new RecordingDispatcher(), new FakeDialogs());
         Assert.Contains("unsafe", vm.Warning);
     }
+
+    private sealed class FakeStartup : IStartupRegistration
+    {
+        public List<bool> Applied { get; } = [];
+        public bool IsRegistered => Applied.LastOrDefault();
+        public void Apply(bool enabled) => Applied.Add(enabled);
+    }
+
+    [Fact]
+    public void Toggling_start_with_windows_saves_and_applies()
+    {
+        var startup = new FakeStartup();
+        var settings = new AppSettings();
+        var saves = 0;
+        using var dir = new TempDir();
+        var paths = new AppPaths(dir.Path);
+        var vm = new ServerViewModel(paths, () => settings, _ => saves++, new UserStore(paths.Users), new RecordingDispatcher(), new FakeDialogs(), startup);
+        Assert.False(vm.StartWithWindows);
+        Assert.True(vm.CloseToTray);
+
+        vm.StartWithWindows = true;
+        Assert.True(settings.StartWithWindows);
+        Assert.Equal([true], startup.Applied);
+        vm.CloseToTray = false;
+        Assert.False(settings.CloseToTray);
+        Assert.Equal(2, saves);
+        Assert.False(vm.RestartNeeded);
+    }
+
+    [Fact]
+    public void Registry_failure_is_an_error_and_unticks()
+    {
+        var settings = new AppSettings();
+        using var dir = new TempDir();
+        var paths = new AppPaths(dir.Path);
+        var vm = new ServerViewModel(paths, () => settings, _ => { }, new UserStore(paths.Users), new RecordingDispatcher(), new FakeDialogs(), new ThrowingStartup());
+        vm.StartWithWindows = true;
+        Assert.False(vm.StartWithWindows);
+        Assert.False(settings.StartWithWindows);
+        Assert.Contains("Start with Windows", vm.Error);
+    }
+
+    private sealed class ThrowingStartup : IStartupRegistration
+    {
+        public bool IsRegistered => false;
+        public void Apply(bool enabled) => throw new UnauthorizedAccessException("blocked by policy");
+    }
 }

@@ -117,4 +117,48 @@ public class AppServicesTests
         using var probe = new System.Net.Sockets.TcpClient();
         await Assert.ThrowsAnyAsync<System.Net.Sockets.SocketException>(() => probe.ConnectAsync(System.Net.IPAddress.Loopback, port, TestContext.Current.CancellationToken).AsTask());
     }
+
+    [AvaloniaFact]
+    public async Task Tray_launch_starts_server_when_user_exists_and_keeps_window_hidden()
+    {
+        using var dir = new TempDir();
+        var services = Create(dir);
+        services.Settings.Server.Port = 0;
+        services.Settings.Server.StartWithApp = false; // tray launch starts it anyway
+        services.Main.Server!.ConfigureOptions = o => o.BindAddress = System.Net.IPAddress.Loopback;
+        await services.Main.Server!.AddUserAsync("ali", "rahsia123", dir.Path, false);
+        var show = await services.StartAsync(trayLaunch: true);
+        Assert.False(show);
+        Assert.True(services.Main.Server.IsRunning);
+        await services.ShutdownAsync();
+    }
+
+    [AvaloniaFact]
+    public async Task Tray_launch_without_users_shows_window()
+    {
+        using var dir = new TempDir();
+        var services = Create(dir);
+        Assert.True(await services.StartAsync(trayLaunch: true));
+        Assert.False(services.Main.Server!.IsRunning);
+        await services.ShutdownAsync();
+    }
+
+    [AvaloniaFact]
+    public async Task Start_self_heals_the_startup_registration()
+    {
+        using var dir = new TempDir();
+        var applied = new List<bool>();
+        var services = AppServices.Create(new AppPaths(dir.Combine("Ferry")), new InMemorySecretStore(), new RecordingDispatcher(), new ManualTicker(), new FakeDialogs(), _ => { },
+            startup: new RecordingStartup(applied));
+        services.Settings.StartWithWindows = true;
+        await services.StartAsync();
+        Assert.Equal([true], applied);
+        await services.ShutdownAsync();
+    }
+
+    private sealed class RecordingStartup(List<bool> applied) : IStartupRegistration
+    {
+        public bool IsRegistered => false;
+        public void Apply(bool enabled) => applied.Add(enabled);
+    }
 }

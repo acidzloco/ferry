@@ -72,6 +72,9 @@ public class PagesTests
         world.Main.SelectedPage = world.Main.Pages[1];
         Dispatcher.UIThread.RunJobs();
         Find<ToggleSwitch>(w, "ServerToggle");
+        var startWithWindows = Find<CheckBox>(w, "StartWithWindowsBox");
+        Assert.True(Find<CheckBox>(w, "CloseToTrayBox").IsChecked);
+        Assert.False(startWithWindows.IsChecked);
 
         world.Main.SelectedPage = world.Main.Pages[2];
         Dispatcher.UIThread.RunJobs();

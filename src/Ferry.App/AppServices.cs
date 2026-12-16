@@ -10,6 +10,7 @@ namespace Ferry.App;
 public sealed class AppServices
 {
     private readonly SettingsStore _settingsStore;
+    private IStartupRegistration _startup = NoStartup.Instance;
 
     private AppServices(AppPaths paths, AppSettings settings, SettingsStore store, MainViewModel main, ILog log)
     {
@@ -30,9 +31,11 @@ public sealed class AppServices
 
     public static TimeSpan ShutdownBudget { get; } = TimeSpan.FromSeconds(5);
 
-    public static AppServices Create(AppPaths paths, ISecretStore secrets, IUiDispatcher ui, ITicker ticker, IDialogService dialogs, Action<string> applyTheme, ILog? log = null)
+    public static AppServices Create(AppPaths paths, ISecretStore secrets, IUiDispatcher ui, ITicker ticker, IDialogService dialogs, Action<string> applyTheme, ILog? log = null,
+        IStartupRegistration? startup = null)
     {
         log ??= new FileLog(paths.Logs);
+        startup ??= NoStartup.Instance;
         Directory.CreateDirectory(paths.Root);
         var store = new SettingsStore(paths.Settings);
         var settings = store.Load();
@@ -43,10 +46,10 @@ public sealed class AppServices
         void Save(AppSettings s) => self?._settingsStore.Save(s);
         var main = new MainViewModel(
             new BrowseViewModel(sites, dialogs, ticker, () => settings),
-            new ServerViewModel(paths, () => settings, Save, users, ui, dialogs),
+            new ServerViewModel(paths, () => settings, Save, users, ui, dialogs, startup),
             new SitesViewModel(sites, dialogs),
             new SettingsViewModel(() => settings, Save, applyTheme));
-        self = new AppServices(paths, settings, store, main, log);
+        self = new AppServices(paths, settings, store, main, log) { _startup = startup };
         return self;
     }
 
@@ -64,15 +67,24 @@ public sealed class AppServices
         }
     }
 
-    /// <summary>After the window opens: open the last local folder, start the server if asked.</summary>
-    public async Task StartAsync()
+    /// <summary>
+    /// After launch: repair the sign-in registration, open the last local folder, start the server if asked
+    /// (a tray launch at sign-in starts it whenever a user exists). Returns whether the window should be shown.
+    /// </summary>
+    public async Task<bool> StartAsync(bool trayLaunch = false)
     {
+        try { _startup.Apply(Settings.StartWithWindows); }
+        catch (Exception e) { Log.Error("start with Windows: could not repair the registration", e); }
         var browse = Main.Browse!;
         var start = Settings.LastLocalPath is { } last && Directory.Exists(last)
             ? last
             : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         if (!await browse.Local.NavigateAsync(start)) await browse.Local.NavigateAsync("");
-        await Main.Server!.AutoStartAsync();
+        var server = Main.Server!;
+        if (trayLaunch && server.Users.Count > 0) await server.StartCommand.ExecuteAsync(null);
+        else await server.AutoStartAsync();
+        Log.Info(trayLaunch ? $"Ferry started in the tray (server {(server.IsRunning ? "on" : "off")})" : "Ferry started");
+        return !(trayLaunch && server.IsRunning);
     }
 
     /// <summary>On exit: remember folders, pause transfers, stop the server. Bounded by <paramref name="budget"/>; never throws.</summary>

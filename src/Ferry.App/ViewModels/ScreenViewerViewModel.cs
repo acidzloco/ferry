@@ -293,12 +293,12 @@ public sealed partial class ScreenViewerViewModel : ObservableObject, IAsyncDisp
         var windowStart = _time.GetTimestamp();
         int frames = 0;
         long bytes = 0;
-        long? minDelay = null;
+        var floor = new NetworkFloor(); // follows clock drift between the two PCs, so "lag" stays the real extra delay
         long lastDelay = 0;
         string? ended = null;
         connection.ConfigChanged += _ =>
         {
-            minDelay = null; // new stream timing after a monitor switch
+            floor.Reset(); // new stream timing after a monitor switch
             _audio?.Reset();
         };
         try
@@ -307,8 +307,8 @@ public sealed partial class ScreenViewerViewModel : ObservableObject, IAsyncDisp
             {
                 var arrival = (long)_time.GetElapsedTime(0).TotalMilliseconds;
                 var delay = arrival - frame.PtsMs;
-                minDelay = minDelay is { } m ? Math.Min(m, delay) : delay;
-                lastDelay = delay - minDelay.Value;
+                floor.See(delay, arrival);
+                lastDelay = delay - floor.Value;
                 _audio?.OnVideoArrived(frame.PtsMs, _audio.Now);
                 frames++;
                 bytes += frame.Data.Length;

@@ -63,6 +63,16 @@ public class JailedFileSystemTests
     }
 
     [Fact]
+    public void Creating_the_folder_itself_is_a_harmless_no_op_unless_read_only()
+    {
+        using var dir = new TempDir();
+        var root = dir.Combine("ai"); Directory.CreateDirectory(root);
+        new JailedFileSystem(() => [new AiFolder("AI", root, ReadOnly: false)]).CreateFolder(root); // a download's "make sure the folder exists"
+        var e = Assert.Throws<UnauthorizedAccessException>(() => new JailedFileSystem(() => [new AiFolder("AI", root)]).CreateFolder(root));
+        Assert.Equal(AiText.ReadOnly, e.Message);
+    }
+
+    [Fact]
     public void A_folder_swapped_for_a_junction_after_listing_is_refused_at_open()
     {
         using var dir = new TempDir();

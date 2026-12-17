@@ -68,7 +68,8 @@ public sealed class JailedFileSystem(Func<IReadOnlyList<AiFolder>> folders, IFil
     /// <summary>Every entry, links and protected items included (for counting what a walk leaves out).</summary>
     internal IReadOnlyList<FsEntry> ListAll(string folder) { Check(folder, false); return _fs.List(folder); }
 
-    public void CreateFolder(string path) { Check(path, true, rootAllowed: false); _fs.CreateFolder(path); }
+    // The root itself is allowed: it exists already, so this changes nothing (a download makes sure its folder exists).
+    public void CreateFolder(string path) { Check(path, true, rootAllowed: true); _fs.CreateFolder(path); }
     public Stream OpenRead(string path, long offset = 0) { Check(path, false, rootAllowed: false); return _fs.OpenRead(path, offset); }
     public Stream OpenWrite(string path, FsWriteMode mode) { Check(path, true, rootAllowed: false); return _fs.OpenWrite(path, mode); }
     public Stream OpenWriteAt(string path, long offset) { Check(path, true, rootAllowed: false); return _fs.OpenWriteAt(path, offset); }

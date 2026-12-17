@@ -99,4 +99,24 @@ public class SiteLeaseTests
         Assert.Same(registry.Get(a), registry.Get(a));
         Assert.NotSame(registry.Get(a), registry.Get(Guid.NewGuid()));
     }
+
+    [Fact]
+    public async Task Someone_waiting_is_announced_so_a_caching_holder_can_let_go()
+    {
+        var lease = new SiteLease();
+        var waits = 0;
+        lease.Waiting += () => waits++;
+        await using (var first = await lease.AcquireAsync("browsing", CancellationToken.None))
+        {
+            Assert.False(lease.HasWaiters);
+            var second = lease.AcquireAsync("pushing a.pkg", CancellationToken.None);
+            Assert.True(lease.HasWaiters);
+            Assert.Equal(1, waits);
+            await first.DisposeAsync();
+            await using var h = await second;
+            Assert.False(lease.HasWaiters);
+        }
+        await using (await lease.AcquireAsync("free", CancellationToken.None)) { }
+        Assert.Equal(1, waits); // taking a free lease is not waiting
+    }
 }

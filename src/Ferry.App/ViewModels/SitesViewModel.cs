@@ -69,7 +69,9 @@ public sealed partial class SitesViewModel : ObservableObject
     private async Task CreateAsync(SiteEditorViewModel editor)
     {
         if (!await _dialogs.EditSiteAsync(editor) || !editor.IsValid) return;
-        _store.Save(editor.Name.Trim(), editor.ToProfile(null), NullIfEmpty(editor.Folder), screenPort: editor.ScreenPort, kind: editor.Kind);
+        if (editor.EnsureStagingFolder() is { } error) { await _dialogs.ShowErrorAsync("Site", error); return; }
+        var site = _store.Save(editor.Name.Trim(), editor.ToProfile(null), NullIfEmpty(editor.Folder), screenPort: editor.ScreenPort, kind: editor.Kind);
+        SavePush(site.Id, editor);
         Reload();
     }
 
@@ -80,10 +82,18 @@ public sealed partial class SitesViewModel : ObservableObject
     private async Task EditAsync(SiteRowViewModel? row)
     {
         if (row == null || Current(row) is not { } site) return;
-        var editor = SiteEditorViewModel.FromProfile(site.Name, _store.Resolve(site), site.Folder, site.ScreenPort, site.Kind);
+        var editor = SiteEditorViewModel.FromSite(site, _store.Resolve(site));
         if (!await _dialogs.EditSiteAsync(editor) || !editor.IsValid) return;
+        if (editor.EnsureStagingFolder() is { } error) { await _dialogs.ShowErrorAsync("Site", error); return; }
         _store.Save(editor.Name.Trim(), editor.ToProfile(site.ProfileWithoutSecret), NullIfEmpty(editor.Folder), site.Id, editor.ScreenPort, editor.Kind);
+        SavePush(site.Id, editor);
         Reload();
+    }
+
+    private void SavePush(Guid id, SiteEditorViewModel editor)
+    {
+        if (editor.IsPs5)
+            _store.UpdatePush(id, editor.StagingFolder.Trim(), editor.PushTarget.Trim(), editor.PushEnabled, editor.PushVerifyReadBack);
     }
 
     [RelayCommand]

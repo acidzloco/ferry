@@ -515,7 +515,9 @@ public sealed class TransferQueue : IAsyncDisposable
             await to.WriteAsync(buffer.AsMemory(0, n), ct);
             done += n;
             var now = _time.GetTimestamp();
-            if (_time.GetElapsedTime(lastReport, now) < ProgressInterval) continue;
+            // The first block is reported at once (a transfer that stalls right after it still shows its bytes), then
+            // at most every ProgressInterval.
+            if (done - n != startOffset && _time.GetElapsedTime(lastReport, now) < ProgressInterval) continue;
             lastReport = now;
             samples.Enqueue((now, done));
             while (samples.Count > 2 && _time.GetElapsedTime(samples.Peek().Ticks, now) > SpeedWindow) samples.Dequeue();

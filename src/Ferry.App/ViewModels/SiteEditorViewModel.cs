@@ -1,4 +1,5 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using Ferry.Core.Push;
 using Ferry.Core.Remote;
 using Ferry.Core.Sites;
 
@@ -9,8 +10,18 @@ public sealed partial class SiteEditorViewModel : ObservableObject
 {
     private bool _portTyped;
     private bool _settingPort;
+    private bool _stagingTyped;
+    private bool _settingStaging;
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(IsValid))] public partial string Name { get; set; } = "";
+
+    /// <summary>PS5: the PC folder whose files Push sends to the console (created on save).</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsValid))] public partial string StagingFolder { get; set; } = "";
+    /// <summary>PS5: the console folder pushed files go to.</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsValid)), NotifyPropertyChangedFor(nameof(PushTargetError))]
+    public partial string PushTarget { get; set; } = Site.DefaultPushTarget;
+    [ObservableProperty] public partial bool PushEnabled { get; set; }
+    [ObservableProperty] public partial bool PushVerifyReadBack { get; set; }
     [ObservableProperty, NotifyPropertyChangedFor(nameof(IsValid))] public partial string Host { get; set; } = "";
     [ObservableProperty, NotifyPropertyChangedFor(nameof(IsValid))] public partial int Port { get; set; } = 21;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(IsSftp))] public partial Protocol Protocol { get; set; } = Protocol.Ftp;
@@ -23,14 +34,21 @@ public sealed partial class SiteEditorViewModel : ObservableObject
     [ObservableProperty, NotifyPropertyChangedFor(nameof(IsValid))] public partial int ScreenPort { get; set; } = Site.DefaultScreenPort;
 
     /// <summary>The device kind (icon on Overview; PS5 and phones have no View screen).</summary>
-    [ObservableProperty] public partial SiteKind Kind { get; set; } = SiteKind.PC;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsPs5)), NotifyPropertyChangedFor(nameof(IsValid))]
+    public partial SiteKind Kind { get; set; } = SiteKind.PC;
+
+    /// <summary>The Push section is shown (and checked) for PS5 sites only.</summary>
+    public bool IsPs5 => Kind == SiteKind.PS5;
+
+    public string? PushTargetError => PushTarget.StartsWith('/') ? null : "Start with / (for example /data/ferry).";
 
     public IReadOnlyList<Protocol> Protocols { get; } = Enum.GetValues<Protocol>();
     public IReadOnlyList<SiteKind> Kinds { get; } = Enum.GetValues<SiteKind>();
     public bool IsSftp => Protocol == Protocol.Sftp;
 
     public bool IsValid => !string.IsNullOrWhiteSpace(Name) && !string.IsNullOrWhiteSpace(Host)
-        && Port is >= 1 and <= 65535 && MaxConnections is >= 1 and <= 8 && ScreenPort is >= 1 and <= 65535;
+        && Port is >= 1 and <= 65535 && MaxConnections is >= 1 and <= 8 && ScreenPort is >= 1 and <= 65535
+        && (!IsPs5 || (!string.IsNullOrWhiteSpace(StagingFolder) && PushTargetError == null));
 
     public static SiteEditorViewModel New() => new();
 
@@ -39,6 +57,18 @@ public sealed partial class SiteEditorViewModel : ObservableObject
     {
         var e = new SiteEditorViewModel { Name = "PS5", User = "anonymous", MaxConnections = 1, Kind = SiteKind.PS5 };
         e.Port = 2121;
+        e.SetStaging(StagingPaths.DefaultFor(e.Name));
+        return e;
+    }
+
+    /// <summary>The editor for a saved site, push settings included.</summary>
+    public static SiteEditorViewModel FromSite(Site site, ConnectionProfile resolved)
+    {
+        var e = FromProfile(site.Name, resolved, site.Folder, site.ScreenPort, site.Kind);
+        if (site.StagingFolder != null) { e.StagingFolder = site.StagingFolder; e._stagingTyped = true; }
+        e.PushTarget = site.PushTarget;
+        e.PushEnabled = site.PushEnabled;
+        e.PushVerifyReadBack = site.PushVerifyReadBack;
         return e;
     }
 
@@ -53,7 +83,45 @@ public sealed partial class SiteEditorViewModel : ObservableObject
         e.Port = p.Port;
         e.ScreenPort = screenPort;
         e.Kind = kind;
+        e.SetStaging(StagingPaths.DefaultFor(name));
         return e;
+    }
+
+    private void SetStaging(string path)
+    {
+        _settingStaging = true;
+        StagingFolder = path;
+        _settingStaging = false;
+    }
+
+    partial void OnStagingFolderChanged(string value)
+    {
+        if (!_settingStaging) _stagingTyped = true;
+    }
+
+    partial void OnNameChanged(string value)
+    {
+        if (!_stagingTyped) SetStaging(StagingPaths.DefaultFor(value)); // the default follows the name until edited
+    }
+
+    partial void OnKindChanged(SiteKind value)
+    {
+        if (value == SiteKind.PS5 && !_stagingTyped) SetStaging(StagingPaths.DefaultFor(Name));
+    }
+
+    /// <summary>Creates the staging folder (PS5). Returns an error to show, or null.</summary>
+    public string? EnsureStagingFolder()
+    {
+        if (!IsPs5) return null;
+        try
+        {
+            Directory.CreateDirectory(StagingFolder.Trim());
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return $"Can't create the staging folder {StagingFolder}: {ex.Message}";
+        }
     }
 
     partial void OnPortChanged(int value)

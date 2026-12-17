@@ -23,6 +23,12 @@ public sealed class SiteLease
     /// <summary>Raised (on any thread) when the holder or its progress changes.</summary>
     public event Action? Changed;
 
+    /// <summary>Raised (on any thread, outside the lock) when someone starts waiting: a holder that keeps the
+    /// connection open between its own operations (Browse) lets go now.</summary>
+    public event Action? Waiting;
+
+    public bool HasWaiters { get { lock (_gate) return _waiters.Count > 0; } }
+
     public Task<LeaseHandle> AcquireAsync(string what, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
@@ -60,6 +66,7 @@ public sealed class SiteLease
             RaiseChanged(); // outside the lock: handlers may read Holder
             return Task.FromResult(free);
         }
+        try { Waiting?.Invoke(); } catch (Exception) { /* a listener's bug must not break the waiter */ }
         return waiter.Done.Task;
     }
 

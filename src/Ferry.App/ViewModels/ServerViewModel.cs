@@ -168,12 +168,14 @@ public sealed partial class ServerViewModel : ObservableObject, IAsyncDisposable
         var server = new FtpServer(options, _users, _certificate);
         server.Activity += message => _ui.Post(() => AddActivity(message));
         server.SessionChanged += _ => _ui.Post(RefreshSessions);
+        ServerChanged?.Invoke(server); // before the first client can upload
         try
         {
             await server.StartAsync(CancellationToken.None);
         }
         catch (SocketException e)
         {
+            ServerChanged?.Invoke(null);
             await server.DisposeAsync();
             Error = e.SocketErrorCode == SocketError.AddressAlreadyInUse
                 ? $"Port {options.Port} is in use by another program. Pick another port."
@@ -208,8 +210,12 @@ public sealed partial class ServerViewModel : ObservableObject, IAsyncDisposable
         Stopped();
     }
 
+    /// <summary>The running server (null when stopped), for features that follow its uploads (PS5 push).</summary>
+    public event Action<FtpServer?>? ServerChanged;
+
     private void Stopped()
     {
+        ServerChanged?.Invoke(null);
         IsRunning = false;
         RestartNeeded = false;
         StatusText = "Stopped";

@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using Ferry.App.Services;
+using Ferry.Core.Push;
 using Ferry.Core.Remote;
 using Ferry.Core.Sites;
 using Ferry.Core.Transfer;
@@ -9,11 +10,28 @@ namespace Ferry.App.ViewModels;
 /// <summary>
 /// The current remote connection: one browse connection (serialized) plus a transfer queue whose workers open
 /// their own connections. Certificate / host-key trust is asked once here and pinned for everything after.
+/// A PS5 site has one connection in all (ftpsrv): Browse and its queue take the site's <see cref="SiteLease"/>
+/// (shared with Push) per operation, show <see cref="BusyStatus"/> while someone else has it, and Browse lets the
+/// connection go after <see cref="IdleRelease"/> without use.
 /// </summary>
-public sealed partial class ConnectionViewModel(SiteStore sites, IDialogService dialogs, Func<AppSettings> settings) : ObservableObject, IAsyncDisposable
+public sealed partial class ConnectionViewModel(SiteStore sites, IDialogService dialogs, Func<AppSettings> settings,
+    SiteLeaseRegistry? leases = null, TimeProvider? time = null, IUiDispatcher? ui = null) : ObservableObject, IAsyncDisposable
 {
+    public static readonly TimeSpan IdleRelease = TimeSpan.FromSeconds(10);
+
     private readonly SemaphoreSlim _browseLock = new(1, 1);
+    private readonly SiteLeaseRegistry _leases = leases ?? new SiteLeaseRegistry();
+    private readonly TimeProvider _time = time ?? TimeProvider.System;
     private IRemoteFileSystem? _browser;
+    private SiteLease? _lease;      // PS5 sites only
+    private LeaseHandle? _held;     // Browse holds the PS5 now
+    private ITimer? _idle;
+    private int _idleGeneration;
+    // Cancelled by Disconnect, so a listing waiting for a busy PS5 gives up at once instead of holding the browse lock.
+    private CancellationTokenSource _life = new();
+
+    /// <summary>"PS5 busy: pushing x.pkg (34%)" while Browse waits for the PS5's one connection (a status, not an error).</summary>
+    [ObservableProperty] public partial string? BusyStatus { get; set; }
 
     [ObservableProperty] public partial bool IsConnected { get; set; }
     [ObservableProperty] public partial bool IsConnecting { get; set; }
@@ -43,12 +61,37 @@ public sealed partial class ConnectionViewModel(SiteStore sites, IDialogService 
         try
         {
             SiteId = siteId;
-            var browser = await OpenAsync(profile, ct);
-            if (browser == null) return false;
-            _browser = browser;
+            _lease = siteId is { } id && sites.Sites.FirstOrDefault(x => x.Id == id) is { Kind: SiteKind.PS5 } ? _leases.Get(id) : null;
+            if (_lease != null) _lease.Waiting += OnSomeoneWaiting;
+            await _browseLock.WaitAsync(ct);
+            try
+            {
+                if (_lease != null) _held = await AcquireAsync("browsing", ct);
+                var browser = await OpenAsync(profile, ct);
+                if (browser == null)
+                {
+                    await LetGoAsync();
+                    ForgetLease();
+                    return false;
+                }
+                _browser = browser;
+                ArmIdle();
+            }
+            catch
+            {
+                await LetGoAsync();
+                ForgetLease();
+                throw;
+            }
+            finally
+            {
+                _browseLock.Release();
+            }
             var s = settings();
-            Parallelism = Math.Max(1, Math.Min(s.Parallelism, Profile!.MaxConnections));
-            Queue = new TransferQueue(CreateRemote, Parallelism, s.DefaultConflict);
+            Parallelism = _lease != null ? 1 : Math.Max(1, Math.Min(s.Parallelism, Profile!.MaxConnections));
+            Queue = _lease != null
+                ? new TransferQueue(CreateRemote, 1, s.DefaultConflict, gate: QueueGateAsync)
+                : new TransferQueue(CreateRemote, Parallelism, s.DefaultConflict);
             Title = $"{profile.User}@{profile.Host}:{profile.Port}";
             IsConnected = true;
             Connected?.Invoke();
@@ -67,14 +110,18 @@ public sealed partial class ConnectionViewModel(SiteStore sites, IDialogService 
         await _browseLock.WaitAsync(ct);
         try
         {
+            DisarmIdle();
             if (_browser != null) await _browser.DisposeAsync();
             _browser = null;
             Error = null;
+            if (_lease != null) _held ??= await AcquireAsync("browsing", ct);
             _browser = await OpenAsync(Profile, ct);
+            if (_browser == null) await LetGoAsync();
             return _browser != null;
         }
         finally
         {
+            ArmIdle();
             _browseLock.Release();
         }
     }
@@ -85,11 +132,157 @@ public sealed partial class ConnectionViewModel(SiteStore sites, IDialogService 
         await _browseLock.WaitAsync();
         try
         {
+            if (_lease != null && Profile != null)
+            {
+                DisarmIdle();
+                var life = _life.Token;
+                _held ??= await AcquireAsync("browsing", life);
+                if (_browser is not { IsConnected: true })
+                {
+                    if (_browser != null) await _browser.DisposeAsync();
+                    _browser = await OpenAsync(Profile, life)
+                        ?? throw new IOException(Error ?? "Could not connect to the PS5.");
+                }
+            }
             return await op(_browser ?? throw new InvalidOperationException("Not connected."));
         }
         finally
         {
+            // Per operation: if Push or a transfer is waiting for the PS5, hand it over now; otherwise keep the
+            // connection for the next listing until it has been idle for IdleRelease.
+            if (_lease is { HasWaiters: true }) await LetGoAsync();
+            else ArmIdle();
             _browseLock.Release();
+        }
+    }
+
+    private void OnSomeoneWaiting() => _ = LetGoIfIdleAsync();
+
+    /// <summary>Someone wants the PS5 while Browse sits on it unused: give it up at once (a running browse
+    /// operation hands it over when it ends).</summary>
+    private async Task LetGoIfIdleAsync()
+    {
+        if (!await _browseLock.WaitAsync(0)) return;
+        try { if (_held != null) await LetGoAsync(); }
+        catch (Exception) { /* closing must never crash the caller */ }
+        finally { _browseLock.Release(); }
+    }
+
+    private void ForgetLease()
+    {
+        if (_lease != null) _lease.Waiting -= OnSomeoneWaiting;
+        _lease = null;
+    }
+
+    /// <summary>Waits for the PS5's one connection, showing who has it meanwhile.</summary>
+    private async Task<LeaseHandle> AcquireAsync(string what, CancellationToken ct)
+    {
+        var lease = _lease!;
+        void Show()
+        {
+            var text = lease.Holder is { } h && h.What != what
+                ? (h.Percent is { } p ? $"PS5 busy: {h.What} ({p}%)" : $"PS5 busy: {h.What}")
+                : null;
+            SetBusy(text);
+        }
+        lease.Changed += Show;
+        try
+        {
+            var acquiring = lease.AcquireAsync(what, ct);
+            if (!acquiring.IsCompleted) Show();
+            return await acquiring;
+        }
+        finally
+        {
+            lease.Changed -= Show;
+            SetBusy(null);
+        }
+    }
+
+    private void SetBusy(string? text)
+    {
+        if (ui == null) BusyStatus = text;
+        else ui.Post(() => BusyStatus = text);
+    }
+
+    /// <summary>(Re)starts the idle countdown after a browse operation (PS5 only).</summary>
+    private void ArmIdle()
+    {
+        if (_lease == null || _held == null) return;
+        _idle?.Dispose();
+        var generation = Interlocked.Increment(ref _idleGeneration);
+        _idle = _time.CreateTimer(_ => _ = IdleCloseAsync(generation), null, IdleRelease, Timeout.InfiniteTimeSpan);
+    }
+
+    private void DisarmIdle()
+    {
+        Interlocked.Increment(ref _idleGeneration);
+        _idle?.Dispose();
+        _idle = null;
+    }
+
+    private async Task IdleCloseAsync(int generation)
+    {
+        await _browseLock.WaitAsync();
+        try
+        {
+            if (generation != Volatile.Read(ref _idleGeneration)) return; // used again since
+            await LetGoAsync();
+        }
+        catch (Exception) { /* closing a connection must never crash the timer */ }
+        finally
+        {
+            _browseLock.Release();
+        }
+    }
+
+    /// <summary>Closes the browse connection and hands the PS5 back. Call holding the browse lock.</summary>
+    private async Task LetGoAsync()
+    {
+        DisarmIdle();
+        var browser = _browser;
+        _browser = null;
+        if (browser != null) try { await browser.DisposeAsync(); } catch (Exception) { /* already gone */ }
+        var held = _held;
+        _held = null;
+        if (held != null) await held.DisposeAsync();
+    }
+
+    /// <summary>The Browse queue's way to the PS5: an idle Browse lets go at once, otherwise wait like everyone.</summary>
+    private async ValueTask<IItemLease> QueueGateAsync(TransferItem item, CancellationToken ct)
+    {
+        if (await _browseLock.WaitAsync(0, ct))
+        {
+            try { await LetGoAsync(); }
+            finally { _browseLock.Release(); }
+        }
+        return new QueueLease(item, await _lease!.AcquireAsync($"transferring {item.Name}", ct));
+    }
+
+    private sealed class QueueLease : IItemLease
+    {
+        private readonly TransferItem _item;
+        private readonly LeaseHandle _handle;
+
+        public QueueLease(TransferItem item, LeaseHandle handle)
+        {
+            _item = item;
+            _handle = handle;
+            item.PropertyChanged += OnProgress;
+        }
+
+        private void OnProgress(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(TransferItem.TransferredBytes) && _item.TotalBytes > 0)
+                _handle.Report((int)Math.Clamp(_item.TransferredBytes * 100 / _item.TotalBytes, 0, 100));
+        }
+
+        public Task<string?> UnavailableReasonAsync(CancellationToken ct) => Task.FromResult<string?>(null);
+
+        public ValueTask DisposeAsync()
+        {
+            _item.PropertyChanged -= OnProgress;
+            return _handle.DisposeAsync();
         }
     }
 
@@ -98,13 +291,16 @@ public sealed partial class ConnectionViewModel(SiteStore sites, IDialogService 
     public async Task DisconnectAsync()
     {
         var wasConnected = IsConnected;
+        var life = _life;
+        _life = new CancellationTokenSource();
+        await life.CancelAsync(); // a browse waiting for the PS5 lets go of the browse lock
         if (Queue != null) await Queue.DisposeAsync();
         Queue = null;
         await _browseLock.WaitAsync();
         try
         {
-            if (_browser != null) await _browser.DisposeAsync();
-            _browser = null;
+            await LetGoAsync();
+            ForgetLease();
         }
         finally
         {

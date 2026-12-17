@@ -27,10 +27,14 @@ public sealed class SiteStore
 
     public IReadOnlyList<Site> Sites { get { lock (_lock) return _sites.ToList(); } }
 
+    /// <summary>A site was added, edited, removed or updated (raised after saving, outside the store's lock).</summary>
+    public event Action? Changed;
+
     /// <summary>Adds a site, or replaces the one with <paramref name="id"/>.</summary>
     public Site Save(string name, ConnectionProfile profile, string? folder = null, Guid? id = null, int? screenPort = null,
         SiteKind? kind = null)
     {
+        Site saved;
         lock (_lock)
         {
             var existing = id is { } g ? _sites.FirstOrDefault(s => s.Id == g) : null;
@@ -42,13 +46,20 @@ public sealed class SiteStore
                 // The pin belongs to that PC: pointing the site at another host forgets it (no false "changed" alarm).
                 ScreenFingerprint = existing != null && string.Equals(existing.ProfileWithoutSecret.Host, profile.Host,
                     StringComparison.OrdinalIgnoreCase) ? existing.ScreenFingerprint : null,
+                // Push settings are edited with UpdatePush; an edit of the connection keeps them.
+                StagingFolder = existing?.StagingFolder,
+                PushTarget = existing?.PushTarget ?? Site.DefaultPushTarget,
+                PushEnabled = existing?.PushEnabled ?? false,
+                PushVerifyReadBack = existing?.PushVerifyReadBack ?? false,
             };
             if (string.IsNullOrEmpty(profile.Password)) _secrets.Remove(Key(site.Id));
             else _secrets.Set(Key(site.Id), profile.Password);
             if (existing != null) _sites[_sites.IndexOf(existing)] = site; else _sites.Add(site);
             Persist();
-            return site;
+            saved = site;
         }
+        Changed?.Invoke();
+        return saved;
     }
 
     public void Delete(Guid id)
@@ -59,6 +70,7 @@ public sealed class SiteStore
             _secrets.Remove(Key(id));
             Persist();
         }
+        Changed?.Invoke();
     }
 
     /// <summary>The profile ready to connect, with its password re-attached.</summary>
@@ -70,6 +82,10 @@ public sealed class SiteStore
     /// <summary>Remote screen port and/or pinned certificate (null leaves a value as it is).</summary>
     public void UpdateScreen(Guid id, int? port = null, string? fingerprint = null, bool? muted = null) =>
         Update(id, s => s with { ScreenPort = port ?? s.ScreenPort, ScreenFingerprint = fingerprint ?? s.ScreenFingerprint, ScreenMuted = muted ?? s.ScreenMuted });
+
+    /// <summary>A PS5 site's push settings.</summary>
+    public void UpdatePush(Guid id, string? stagingFolder, string pushTarget, bool enabled, bool verifyReadBack) =>
+        Update(id, s => s with { StagingFolder = stagingFolder, PushTarget = pushTarget, PushEnabled = enabled, PushVerifyReadBack = verifyReadBack });
 
     public void UpdateLastPaths(Guid id, string? remote, string? local) =>
         Update(id, s => s with { LastRemotePath = remote, LastLocalPath = local });
@@ -83,6 +99,7 @@ public sealed class SiteStore
             _sites[i] = change(_sites[i]);
             Persist();
         }
+        Changed?.Invoke();
     }
 
     private static string Key(Guid id) => $"site:{id}";

@@ -24,14 +24,20 @@ public sealed class PushHub : IAsyncDisposable
     private readonly AppPaths _paths;
     private readonly Func<Site, ConnectionProfile> _profileFor;
     private readonly TimeProvider _time;
+    private readonly Func<ConnectionProfile, IRemoteFileSystem>? _remoteFactory;
+    private readonly Func<string, int, CancellationToken, Task<PreflightResult>>? _preflight;
     private readonly Lock _lock = new();
     private readonly SemaphoreSlim _refreshing = new(1, 1);
     private readonly Dictionary<Guid, Entry> _entries = [];
     private FtpServer? _server;
     private bool _disposed;
 
-    public PushHub(SiteStore sites, SiteLeaseRegistry leases, AppPaths paths, Func<Site, ConnectionProfile> profileFor, TimeProvider time)
+    public PushHub(SiteStore sites, SiteLeaseRegistry leases, AppPaths paths, Func<Site, ConnectionProfile> profileFor, TimeProvider time,
+        Func<ConnectionProfile, IRemoteFileSystem>? remoteFactory = null,
+        Func<string, int, CancellationToken, Task<PreflightResult>>? preflight = null)
     {
+        _remoteFactory = remoteFactory;
+        _preflight = preflight;
         _sites = sites;
         _leases = leases;
         _paths = paths;
@@ -64,7 +70,14 @@ public sealed class PushHub : IAsyncDisposable
         }
     }
 
-    private void OnServerWrite(FileWriteEvent e)
+    /// <summary>Turns a PS5 site's Push on or off and keeps it for the next start (the service follows the saved site).</summary>
+    public void SetEnabled(Guid siteId, bool on)
+    {
+        if (_sites.Sites.FirstOrDefault(s => s.Id == siteId) is not { } site || site.PushEnabled == on) return;
+        _sites.UpdatePush(siteId, site.StagingFolder, site.PushTarget, on, site.PushVerifyReadBack);
+    }
+
+    internal void OnServerWrite(FileWriteEvent e)
     {
         foreach (var s in Services) s.OnServerWrite(e); // each ignores paths outside its own staging folder
     }
@@ -76,7 +89,7 @@ public sealed class PushHub : IAsyncDisposable
     {
         var record = PushRecord.Load(_paths.PushRecord(site.Id));
         var scanner = new StagingScanner(site.StagingFolder!, record, _time);
-        var service = new PushService(site, profile, _leases.Get(site.Id), record, scanner, _time);
+        var service = new PushService(site, profile, _leases.Get(site.Id), record, scanner, _time, _remoteFactory, _preflight);
         service.Changed += () => Changed?.Invoke();
         service.Log += line => Log?.Invoke(line);
         lock (_lock) _entries[site.Id] = new Entry(service, site, profile);

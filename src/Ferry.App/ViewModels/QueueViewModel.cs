@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Ferry.App.Services;
+using Ferry.Core.Push;
 using Ferry.Core.Transfer;
 
 namespace Ferry.App.ViewModels;
@@ -9,6 +10,8 @@ namespace Ferry.App.ViewModels;
 /// <summary>
 /// The transfer list. Polls the queue on each UI tick (workers never touch bound collections) and asks the user
 /// about existing targets one at a time; "do this for all" answers the rest of this queue's conflicts.
+/// PS5 Push's files are listed too ("Push → PS5 name"); their existing-file questions are answered in the row
+/// (Overwrite / Skip), never by the pop-up, because Push runs unattended.
 /// </summary>
 public sealed partial class QueueViewModel : ObservableObject
 {
@@ -18,6 +21,8 @@ public sealed partial class QueueViewModel : ObservableObject
     private ConflictAction? _forAll;
     private bool _asking;
     private TransferQueue? _queue;
+    private PushHub? _push;
+    private readonly Dictionary<Guid, PushService> _pushRows = []; // row id → its push service (absent = Browse's queue)
 
     public QueueViewModel(ITicker ticker, IDialogService dialogs)
     {
@@ -38,11 +43,15 @@ public sealed partial class QueueViewModel : ObservableObject
 
     public bool HasWork => ActiveCount > 0;
 
+    /// <summary>Also lists the files PS5 Push sends (read on each tick: the hub replaces a service when its site changes).</summary>
+    public void AttachPush(PushHub? push) => _push = push;
+
     /// <summary>Shows <paramref name="queue"/> (null = not connected).</summary>
     public void Attach(TransferQueue? queue)
     {
         _queue = queue;
         _rows.Clear();
+        _pushRows.Clear();
         Rows.Clear();
         _declined.Clear();
         _forAll = null;
@@ -51,33 +60,61 @@ public sealed partial class QueueViewModel : ObservableObject
 
     internal async Task TickAsync()
     {
-        if (_queue is not { } q) return;
-        Sync(q);
-        if (!_asking) await AskConflictsAsync(q);
+        Sync(_queue);
+        if (_queue is { } q && !_asking) await AskConflictsAsync(q);
     }
 
-    private void Sync(TransferQueue q)
+    private void Sync(TransferQueue? q)
     {
-        var items = q.Snapshot();
-        var ids = items.Select(i => i.Id).ToHashSet();
+        var items = q?.Snapshot() ?? [];
+        var pushed = (_push?.Services ?? []).SelectMany(s => s.Queue.Snapshot().Select(i => (Item: i, Service: s))).ToList();
+        var ids = items.Select(i => i.Id).Concat(pushed.Select(p => p.Item.Id)).ToHashSet();
         foreach (var gone in _rows.Keys.Where(id => !ids.Contains(id)).ToList())
         {
             Rows.Remove(_rows[gone]);
             _rows.Remove(gone);
+            _pushRows.Remove(gone);
         }
-        foreach (var item in items)
+        foreach (var item in items) Row(item).Refresh(item);
+        foreach (var (item, service) in pushed)
         {
-            if (!_rows.TryGetValue(item.Id, out var row))
-            {
-                row = new TransferRowViewModel(item.Id);
-                _rows[item.Id] = row;
-                Rows.Add(row);
-            }
+            var row = Row(item);
+            _pushRows[item.Id] = service;
             row.Refresh(item);
+            row.Source = $"Push → {service.Site.Name}";
+            row.IsPushDecision = item.State == TransferState.NeedsDecision;
         }
-        Summary = Summarize(items);
+        Summary = Summarize([.. items, .. pushed.Select(p => p.Item)]);
         // "Do this for all remaining files" covers the batch it was given in; once nothing is left to do, ask again next time.
         if (!items.Any(i => i.State is TransferState.Queued or TransferState.Running or TransferState.NeedsDecision)) _forAll = null;
+    }
+
+    private TransferRowViewModel Row(TransferItem item)
+    {
+        if (!_rows.TryGetValue(item.Id, out var row))
+        {
+            row = new TransferRowViewModel(item.Id);
+            _rows[item.Id] = row;
+            Rows.Add(row);
+        }
+        return row;
+    }
+
+    /// <summary>The queue a row belongs to: a push service's, or Browse's.</summary>
+    private TransferQueue? QueueOf(TransferRowViewModel row) =>
+        _pushRows.TryGetValue(row.Id, out var service) ? service.Queue : _queue;
+
+    [RelayCommand]
+    private void Overwrite(TransferRowViewModel? row) => Decide(row, ConflictAction.Overwrite);
+
+    [RelayCommand]
+    private void Skip(TransferRowViewModel? row) => Decide(row, ConflictAction.Skip);
+
+    private void Decide(TransferRowViewModel? row, ConflictAction action)
+    {
+        if (row == null || !_pushRows.TryGetValue(row.Id, out var service)) return;
+        service.Resolve(row.Id, action);
+        row.IsPushDecision = false;
     }
 
     private static string Summarize(IReadOnlyList<TransferItem> items)
@@ -136,18 +173,19 @@ public sealed partial class QueueViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void Pause(TransferRowViewModel? row) { if (row != null) _queue?.Pause(row.Id); }
+    private void Pause(TransferRowViewModel? row) { if (row != null) QueueOf(row)?.Pause(row.Id); }
 
     [RelayCommand]
     private void Resume(TransferRowViewModel? row)
     {
-        if (row == null || _queue == null) return;
-        if (row.State == TransferState.Failed) _queue.RetryFailed();
-        else _queue.Resume(row.Id);
+        if (row == null || QueueOf(row) is not { } q) return;
+        if (row.State != TransferState.Failed) q.Resume(row.Id);
+        else if (_pushRows.ContainsKey(row.Id)) q.Retry(row.Id); // one push file, not the whole Browse queue
+        else q.RetryFailed();
     }
 
     [RelayCommand]
-    private void Cancel(TransferRowViewModel? row) { if (row != null) _queue?.Cancel(row.Id); }
+    private void Cancel(TransferRowViewModel? row) { if (row != null) QueueOf(row)?.Cancel(row.Id); }
 
     /// <summary>Retries failed items and asks again about conflicts the user closed without answering.</summary>
     [RelayCommand]
@@ -160,8 +198,8 @@ public sealed partial class QueueViewModel : ObservableObject
     [RelayCommand]
     private void ClearFinished()
     {
-        if (_queue is not { } q) return;
-        q.RemoveFinished();
-        Sync(q);
+        _queue?.RemoveFinished();
+        foreach (var service in _push?.Services ?? []) service.Queue.RemoveFinished();
+        Sync(_queue);
     }
 }

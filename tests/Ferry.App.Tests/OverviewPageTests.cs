@@ -76,6 +76,44 @@ public class OverviewPageTests
     }
 
     [AvaloniaFact]
+    public void Ps5_push_card_fits_the_minimum_window()
+    {
+        string? staged = null;
+        using var w = new OverviewViewModelTests.World(s =>
+        {
+            OverviewViewModelTests.SeedThree(s);
+            var ps5 = s.Sites.Single(x => x.Kind == SiteKind.PS5);
+            var folder = Path.Combine(Path.GetTempPath(), "ferry-app-" + Guid.NewGuid().ToString("N"), "PS5");
+            Directory.CreateDirectory(folder);
+            staged = Path.Combine(folder, "a-very-long-game-name-that-will-not-fit-the-card-CUSA00000-v1.02.pkg");
+            File.WriteAllBytes(staged, new byte[100]);
+            s.UpdatePush(ps5.Id, folder, "/data/ferry", enabled: false, verifyReadBack: false); // off: no network
+        }, withPush: true);
+        try
+        {
+            w.Push!.OnServerWrite(new Ferry.Core.Server.FileWriteEvent(staged!, Ferry.Core.Server.FileWriteStage.Incomplete));
+            w.Overview.Refresh();
+            var window = Show(w, 900, 560);
+            var page = window.GetVisualDescendants().OfType<OverviewPage>().Single();
+            var panel = page.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "PushPanel" && b.IsEffectivelyVisible);
+            Assert.Contains("Push off", Texts(panel));
+            Assert.Contains(panel.GetVisualDescendants().OfType<Button>(), b => b.Content as string == "Push anyway" && b.IsEffectivelyVisible);
+            var pageRight = page.Bounds.Width;
+            foreach (var c in panel.GetVisualDescendants().OfType<Control>().Where(c => c is Button or CheckBox && c.IsEffectivelyVisible))
+            {
+                var label = (c as ContentControl)?.Content;
+                Assert.True(c.Bounds.Width + 0.5 >= c.DesiredSize.Width, $"'{label}' is squeezed");
+                Assert.True(c.TranslatePoint(new Point(c.Bounds.Width, 0), page)!.Value.X <= pageRight + 0.5, $"'{label}' runs off the page");
+            }
+            window.Close();
+        }
+        finally
+        {
+            Directory.Delete(Path.GetDirectoryName(Path.GetDirectoryName(staged!))!, true);
+        }
+    }
+
+    [AvaloniaFact]
     public void Sidebar_shows_network_server_and_version()
     {
         using var w = new OverviewViewModelTests.World();

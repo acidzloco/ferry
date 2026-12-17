@@ -27,10 +27,12 @@ public sealed partial class ServerViewModel : ObservableObject, IAsyncDisposable
     private FtpServer? _server;
     private X509Certificate2? _certificate;
     private readonly NetworkTrust? _trust;
+    private readonly Func<IEnumerable<Ferry.Core.Sites.Site>>? _sites;
 
     public ServerViewModel(AppPaths paths, Func<AppSettings> settings, Action<AppSettings> save, UserStore users, IUiDispatcher ui, IDialogService dialogs,
-        IStartupRegistration? startup = null, NetworkTrust? trust = null)
+        IStartupRegistration? startup = null, NetworkTrust? trust = null, Func<IEnumerable<Ferry.Core.Sites.Site>>? sites = null)
     {
+        _sites = sites;
         _startup = startup ?? NoStartup.Instance;
         _trust = trust;
         _paths = paths;
@@ -304,7 +306,7 @@ public sealed partial class ServerViewModel : ObservableObject, IAsyncDisposable
         Users.Clear();
         foreach (var u in _users.Users.OrderBy(u => u.Name, StringComparer.OrdinalIgnoreCase))
         {
-            var row = new UserRowViewModel(u);
+            var row = new UserRowViewModel(u) { PushHint = PushHints.For(u.RootPath, _sites?.Invoke() ?? []) };
             Users.Add(row);
             // Counting a big folder takes a while: off the UI thread, shown when done.
             _ = Task.Run(() =>

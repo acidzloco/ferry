@@ -22,6 +22,10 @@ public sealed partial class TransferRowViewModel(Guid id) : ObservableObject
     [ObservableProperty] public partial bool CanPause { get; set; }
     [ObservableProperty] public partial bool CanResume { get; set; }
     [ObservableProperty] public partial bool CanCancel { get; set; }
+    /// <summary>"Push → PS5 Ruang Tamu" for Push's files; null for Browse transfers.</summary>
+    [ObservableProperty] public partial string? Source { get; set; }
+    /// <summary>A pushed file the PS5 already has (not Ferry's): Overwrite / Skip right in the row.</summary>
+    [ObservableProperty] public partial bool IsPushDecision { get; set; }
 
     public void Refresh(TransferItem item) =>
         Apply(item.Direction, item.Name, item.TotalBytes, item.TransferredBytes, item.BytesPerSecond, item.Eta, item.State, item.Error);

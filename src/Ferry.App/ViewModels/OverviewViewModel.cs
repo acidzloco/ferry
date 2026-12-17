@@ -3,6 +3,7 @@ using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Ferry.App.Services;
+using Ferry.Core.Push;
 using Ferry.Core.Remote;
 using Ferry.Core.Sites;
 
@@ -83,6 +84,42 @@ public sealed partial class DeviceCardViewModel : ObservableObject
     internal string? PlayPath { get; }
     public bool HasPlay => PlayApp != null;
     public bool CanPlay => PlayPath != null;
+    // ---------------------------------------------------------------- PS5 push
+
+    private bool _settingPush;
+
+    /// <summary>This PS5 has a staging folder, so the card shows its push line and controls.</summary>
+    [ObservableProperty] public partial bool HasPush { get; set; }
+    /// <summary>"3 waiting · pushing x.pkg 34%", "All sent", "PS5 offline — 3 waiting", "Push off", …</summary>
+    [ObservableProperty] public partial string? PushLine { get; set; }
+    [ObservableProperty] public partial bool PushOn { get; set; }
+    /// <summary>Uploads to Ferry's server that stopped part-way: held until they finish or "Push anyway".</summary>
+    public ObservableCollection<HeldFileViewModel> Held { get; } = [];
+    [ObservableProperty] public partial bool HasHeld { get; set; }
+
+    internal Action<bool>? PushToggled;
+
+    partial void OnPushOnChanged(bool value)
+    {
+        if (!_settingPush) PushToggled?.Invoke(value);
+    }
+
+    internal void ShowPush(PushService? service)
+    {
+        HasPush = service != null;
+        PushLine = service?.StatusText;
+        _settingPush = true;
+        PushOn = service != null && service.Status != PushStatus.Off; // toggled in place: the service knows
+        _settingPush = false;
+        var held = service?.Held.Select(h => h.RelativePath).ToList() ?? [];
+        if (!held.SequenceEqual(Held.Select(h => h.Name)))
+        {
+            Held.Clear();
+            foreach (var rel in held) Held.Add(new HeldFileViewModel(this, rel));
+        }
+        HasHeld = Held.Count > 0;
+    }
+
     public string PlayTooltip => (PlayApp, PlayPath) switch
     {
         (null, _) => "",
@@ -94,16 +131,26 @@ public sealed partial class DeviceCardViewModel : ObservableObject
     };
 }
 
+/// <summary>A staged file held back because its upload to Ferry's server stopped part-way.</summary>
+public sealed class HeldFileViewModel(DeviceCardViewModel card, string name)
+{
+    public DeviceCardViewModel Card { get; } = card;
+    public string Name { get; } = name;
+}
+
 /// <summary>The Overview page: this PC, saved devices, and where to go next. No invented online states.</summary>
 public sealed partial class OverviewViewModel : ObservableObject
 {
     private readonly MainViewModel _main;
     private readonly IAppLauncher _launcher;
+    private readonly IUiDispatcher? _ui;
 
-    public OverviewViewModel(MainViewModel main, IAppLauncher launcher, MachineInfo machine)
+    public OverviewViewModel(MainViewModel main, IAppLauncher launcher, MachineInfo machine, IUiDispatcher? ui = null)
     {
         _main = main;
         _launcher = launcher;
+        _ui = ui;
+        if (main.Push != null) main.Push.Changed += OnPushChanged; // any thread
         ThisPc = new ThisPcViewModel(main, machine);
         if (main.Server != null) main.Server.PropertyChanged += (_, _) => ThisPc.Changed();
         if (main.Screen != null) main.Screen.PropertyChanged += (_, _) => ThisPc.Changed();
@@ -128,10 +175,47 @@ public sealed partial class OverviewViewModel : ObservableObject
                 SiteKind.PS5 => _launcher.Find(LaunchApp.ChiakiNg) != null ? LaunchApp.ChiakiNg : LaunchApp.PsRemotePlay,
                 _ => (LaunchApp?)null,
             };
-            Devices.Add(new DeviceCardViewModel(row.Site, row.CanViewScreen, play, play is { } app ? _launcher.Find(app) : null,
-                IsConnectedTo(row.Site)));
+            var card = new DeviceCardViewModel(row.Site, row.CanViewScreen, play, play is { } app ? _launcher.Find(app) : null,
+                IsConnectedTo(row.Site));
+            if (card.IsPs5)
+            {
+                var id = card.Site.Id;
+                card.PushToggled = on => _main.Push?.SetEnabled(id, on);
+                card.ShowPush(_main.Push?.For(id));
+            }
+            Devices.Add(card);
         }
         OnPropertyChanged(nameof(HasDevices));
+    }
+
+    private void OnPushChanged()
+    {
+        if (_ui == null) ShowPush();
+        else _ui.Post(ShowPush);
+    }
+
+    private void ShowPush()
+    {
+        foreach (var card in Devices.Where(c => c.IsPs5)) card.ShowPush(_main.Push?.For(card.Site.Id));
+    }
+
+    private PushService? PushFor(DeviceCardViewModel? card) => card == null ? null : _main.Push?.For(card.Site.Id);
+
+    /// <summary>Opens the PS5's staging folder in the file manager (a folder only, never a file).</summary>
+    [RelayCommand]
+    private void OpenStagingFolder(DeviceCardViewModel? card)
+    {
+        var folder = PushFor(card)?.Site.StagingFolder;
+        if (folder != null && Directory.Exists(folder)) _launcher.Launch(folder);
+    }
+
+    [RelayCommand]
+    private void RescanNow(DeviceCardViewModel? card) => PushFor(card)?.RescanNow();
+
+    [RelayCommand]
+    private void PushAnyway(HeldFileViewModel? held)
+    {
+        if (held != null) PushFor(held.Card)?.PushAnyway(held.Name);
     }
 
     private bool IsConnectedTo(Site site) =>

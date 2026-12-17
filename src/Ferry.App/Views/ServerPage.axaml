@@ -55,7 +55,12 @@
               <DataTemplate x:DataType="vm:UserRowViewModel">
                 <Grid ColumnDefinitions="140,*,Auto,Auto,Auto,Auto" Margin="0,2">
                   <TextBlock Classes="cardTitle" Text="{Binding Name}" VerticalAlignment="Center" />
-                  <TextBlock Classes="meta" Grid.Column="1" Text="{Binding RootPath}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                  <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                    <TextBlock Classes="meta" Text="{Binding RootPath}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Classes="meta" Text="{Binding PushHint}" Foreground="{DynamicResource Ferry.Mint}" TextTrimming="CharacterEllipsis"
+                               ToolTip.Tip="Files uploaded here are pushed to this PS5"
+                               IsVisible="{Binding PushHint, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                  </StackPanel>
                   <TextBlock Classes="meta" Grid.Column="2" Text="{Binding Used}" Margin="8,0" VerticalAlignment="Center" ToolTip.Tip="What this user's folder holds" />
                   <TextBlock Classes="meta" Grid.Column="3" Text="read-only" Margin="8,0" VerticalAlignment="Center" IsVisible="{Binding ReadOnly}" />
                   <Button Classes="ghost small" Grid.Column="4" Content="Edit" Margin="4,0" CommandParameter="{Binding User}"

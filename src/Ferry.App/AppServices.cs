@@ -53,10 +53,10 @@ public sealed class AppServices
         var leases = new Ferry.Core.Push.SiteLeaseRegistry();
         var push = new PushHub(sites, leases, paths, sites.Resolve, TimeProvider.System);
         push.Log += line => log.Info(line);
-        var serverVm = new ServerViewModel(paths, () => settings, Save, users, ui, dialogs, startup, trust);
+        var serverVm = new ServerViewModel(paths, () => settings, Save, users, ui, dialogs, startup, trust, () => sites.Sites);
         serverVm.ServerChanged += push.AttachServer;
         var main = new MainViewModel(
-            new BrowseViewModel(sites, dialogs, ticker, () => settings, leases, ui),
+            new BrowseViewModel(sites, dialogs, ticker, () => settings, leases, ui, push),
             serverVm,
             new SitesViewModel(sites, dialogs, decoder == null || showViewer == null ? null : (target, savePin, saveMuted) =>
             {
@@ -69,7 +69,7 @@ public sealed class AppServices
             new SettingsViewModel(() => settings, Save, applyTheme),
             new RemoteScreenViewModel(paths, () => settings, Save, users, ui, dialogs, log, screenSource, monitors, trust, ticker,
                 audioSource: audioSource),
-            m => new OverviewViewModel(m, launcher ?? NoAppLauncher.Instance, machine ?? MachineInfo.Detect()),
+            m => new OverviewViewModel(m, launcher ?? NoAppLauncher.Instance, machine ?? MachineInfo.Detect(), ui),
             push);
         self = new AppServices(paths, settings, store, main, log) { _startup = startup };
         return self;

@@ -27,12 +27,15 @@ public class OverviewViewModelTests
         public List<ScreenViewerTarget> Viewed { get; } = [];
         public MainViewModel Main { get; }
         public OverviewViewModel Overview => Main.Overview!;
+        public PushHub? Push { get; }
 
-        public World(Action<SiteStore>? seed = null, bool withBrowse = true)
+        public World(Action<SiteStore>? seed = null, bool withBrowse = true, bool withPush = false)
         {
             var paths = new AppPaths(Dir.Path);
             Store = new SiteStore(paths.Sites, new InMemorySecretStore());
             seed?.Invoke(Store);
+            if (withPush) Push = new PushHub(Store, new Ferry.Core.Push.SiteLeaseRegistry(), paths, Store.Resolve,
+                new Microsoft.Extensions.Time.Testing.FakeTimeProvider());
             var dialogs = new FakeDialogs();
             var users = new UserStore(paths.Users);
             var ui = new RecordingDispatcher();
@@ -44,12 +47,17 @@ public class OverviewViewModelTests
                 new RemoteScreenViewModel(paths, () => Settings, _ => { }, users, ui, dialogs, NullLog.Instance,
                     () => new FakeScreenSource(), () => ["Monitor 1 — 1920×1080"]),
                 overview: m => new OverviewViewModel(m, Launcher,
-                    new MachineInfo("RIG-4090", "Windows 11", "NVIDIA GeForce RTX 4090", "100.101.102.103", "192.168.1.122")));
+                    new MachineInfo("RIG-4090", "Windows 11", "NVIDIA GeForce RTX 4090", "100.101.102.103", "192.168.1.122")),
+                Push);
         }
 
         public DeviceCardViewModel Card(string name) => Overview.Devices.Single(d => d.Name == name);
 
-        public void Dispose() => Dir.Dispose();
+        public void Dispose()
+        {
+            Push?.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(30));
+            Dir.Dispose();
+        }
     }
 
     internal static void SeedThree(SiteStore s)

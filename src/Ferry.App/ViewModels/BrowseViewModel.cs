@@ -14,13 +14,14 @@ public sealed partial class BrowseViewModel : ObservableObject
     private bool _settingPort;
 
     public BrowseViewModel(SiteStore sites, IDialogService dialogs, ITicker ticker, Func<AppSettings> settings,
-        Ferry.Core.Push.SiteLeaseRegistry? leases = null, IUiDispatcher? ui = null)
+        Ferry.Core.Push.SiteLeaseRegistry? leases = null, IUiDispatcher? ui = null, PushHub? push = null)
     {
         _sites = sites;
         Connection = new ConnectionViewModel(sites, dialogs, settings, leases, ui: ui);
         Local = new LocalPaneViewModel(dialogs);
         Remote = new RemotePaneViewModel(Connection, dialogs);
         Queue = new QueueViewModel(ticker, dialogs);
+        Queue.AttachPush(push);
         Local.TransferRequested = entries => UploadPathsAsync(entries.Select(e => e.FullPath).ToList(), Remote.Path);
         Remote.TransferRequested = entries => DownloadEntriesAsync(entries, Local.Path);
         Connection.Connected += () => Queue.Attach(Connection.Queue);

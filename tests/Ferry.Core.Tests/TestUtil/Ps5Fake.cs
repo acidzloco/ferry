@@ -142,6 +142,12 @@ public sealed class Ps5Fake : IAsyncDisposable
         lock (_gate) _denied.Add("/" + virtualPath.Trim('/'));
     }
 
+    /// <summary>Undoes <see cref="DenyFolder"/> (the owner fixed the folder on the console).</summary>
+    public void AllowFolder(string virtualPath)
+    {
+        lock (_gate) _denied.Remove("/" + virtualPath.Trim('/'));
+    }
+
     private bool Denied(string verb, string fullPath)
     {
         lock (_gate)

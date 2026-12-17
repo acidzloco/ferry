@@ -1,4 +1,4 @@
-using Ferry.Core.Storage;
+﻿using Ferry.Core.Storage;
 using System.Collections.Concurrent;
 using System.Collections.ObjectModel;
 using System.Threading.Channels;
@@ -31,6 +31,9 @@ public sealed class TransferQueue : IAsyncDisposable
     private readonly Lock _itemsLock = new();
     private readonly IFileSystem _local;
     private readonly ItemGate? _gate;
+    private readonly Ai.DestinationLocks? _locks;
+    private readonly Func<TransferItem, Ai.DestinationKey>? _keyOf;
+    private readonly Ai.DestinationHolder _lockHolder;
 
     /// <summary>An item left Queued/Running for good or for now: Completed, Failed, Skipped, Cancelled, Paused or
     /// NeedsDecision. Raised on a worker thread after the item's connection and gate were released — or handed on to
@@ -63,9 +66,13 @@ public sealed class TransferQueue : IAsyncDisposable
     /// is ready at once (<see cref="IItemLease.ContinueWith"/>): then that item goes on over the same connection.</param>
     public TransferQueue(Func<IRemoteFileSystem> remoteFactory, int parallelism,
         ConflictAction defaultConflict = ConflictAction.Ask, TimeProvider? time = null, IFileSystem? local = null,
-        ItemGate? gate = null)
+        ItemGate? gate = null, Ai.DestinationLocks? locks = null, Func<TransferItem, Ai.DestinationKey>? keyOf = null,
+        Ai.DestinationHolder? owner = null)
     {
         _gate = gate;
+        _locks = keyOf == null ? null : locks;
+        _keyOf = keyOf;
+        _lockHolder = owner ?? new Ai.DestinationHolder("you", () => { });
         _local = local ?? LocalDiskFileSystem.Instance;
         if (parallelism < 1) throw new ArgumentOutOfRangeException(nameof(parallelism));
         _remoteFactory = remoteFactory;
@@ -84,8 +91,12 @@ public sealed class TransferQueue : IAsyncDisposable
         return Enqueue(item);
     }
 
-    public TransferItem EnqueueDownload(string remotePath, string localPath) =>
-        Enqueue(new TransferItem(TransferDirection.Download, localPath, remotePath, _defaultConflict));
+    public TransferItem EnqueueDownload(string remotePath, string localPath, Action<TransferItem>? configure = null)
+    {
+        var item = new TransferItem(TransferDirection.Download, localPath, remotePath, _defaultConflict);
+        configure?.Invoke(item);
+        return Enqueue(item);
+    }
 
     public async Task EnqueueFolderUploadAsync(string localDir, string remoteDir, CancellationToken ct)
     {
@@ -357,6 +368,12 @@ public sealed class TransferQueue : IAsyncDisposable
             item.State = TransferState.Running;
             item.Error = null;
             item.Failure = null;
+            if (_locks != null && item.Lock == null)
+            {
+                // Held until the item settles. Waiting here may keep a PS5 lease: fine, an AI holder doesn't need that
+                // site's lease to finish its own write, and the owner can cancel it ("Cancel AI transfer").
+                item.Lock = await _locks.TakeWhenFreeAsync(_keyOf!(item), _lockHolder, w => item.WaitingFor = w, ct);
+            }
             while (true)
             {
                 item.Attempts++;
@@ -455,13 +472,26 @@ public sealed class TransferQueue : IAsyncDisposable
     }
 
     private static bool IsPermanent(Exception e) =>
-        e is FileNotFoundException or DirectoryNotFoundException or UnauthorizedAccessException
+        e is FileNotFoundException or DirectoryNotFoundException or UnauthorizedAccessException or ChangedSinceApprovalException
+            or Ai.AiRefusedException
             or FingerprintMismatchException or System.Security.Authentication.AuthenticationException
             or Push.LoginRefusedException or Push.TargetFolderProblemException
             // Wrong password / TLS required: retrying only gets the IP blocked by the server.
             or FluentFTP.Exceptions.FtpAuthenticationException or Renci.SshNet.Common.SshAuthenticationException
         || e is FluentFTP.Exceptions.FtpCommandException { CompletionCode: "530" or "534" }
         || (e.InnerException != null && IsPermanent(e.InnerException));
+
+    /// <summary>An approved source must still be what the owner saw (size, and last-write when it was known).</summary>
+    private static void CheckApproved(TransferItem item, long size, DateTimeOffset? lastWriteUtc)
+    {
+        if (item.Approved is not { } a) return;
+        if (a.Size != size || (a.LastWriteUtc is { } t && lastWriteUtc != t)) throw new ChangedSinceApprovalException();
+    }
+
+    private void MoveLock(TransferItem item)
+    {
+        if (item.Lock != null && _keyOf != null) item.Lock.Move(_keyOf(item));
+    }
 
     /// <summary>Decision for a target that existed before Ferry touched it. Never resumes.</summary>
     private static ConflictAction DecideExisting(TransferItem item) =>
@@ -471,6 +501,7 @@ public sealed class TransferQueue : IAsyncDisposable
     {
         var src = await remote.StatAsync(item.RemotePath, ct) ?? throw new FileNotFoundException("Remote file not found.", item.RemotePath);
         if (src.IsDirectory) throw new FileNotFoundException("Remote path is a folder.", item.RemotePath);
+        CheckApproved(item, src.Size, src.Modified);
         item.TotalBytes = src.Size;
 
         var part = item.LocalPath + PartSuffix;
@@ -485,6 +516,7 @@ public sealed class TransferQueue : IAsyncDisposable
                     var d = ResumePlanner.Plan(src.Size, src.Modified, 0, null, ConflictAction.Rename,
                         n => _local.Stat(_local.Combine(folder, n)) != null, _local.FileName(item.LocalPath));
                     item.LocalPath = _local.Combine(folder, d.NewTargetName!);
+                    MoveLock(item);
                     part = item.LocalPath + PartSuffix;
                     break;
                 // Overwrite: download into a fresh .ferrypart; the old file is replaced only when complete.
@@ -518,6 +550,7 @@ public sealed class TransferQueue : IAsyncDisposable
     {
         var local = _local.Stat(item.LocalPath);
         if (local is not { IsFolder: false }) throw new FileNotFoundException("Local file not found.", item.LocalPath);
+        CheckApproved(item, local.Size, local.ModifiedUtc is { } m ? new DateTimeOffset(DateTime.SpecifyKind(m, DateTimeKind.Utc)) : null);
         item.TotalBytes = local.Size;
 
         long offset = 0;
@@ -539,6 +572,7 @@ public sealed class TransferQueue : IAsyncDisposable
                     var names = (await remote.ListAsync(parent, ct)).Select(e => e.Name).ToHashSet();
                     var d = ResumePlanner.Plan(local.Size, null, dst.Size, null, ConflictAction.Rename, names.Contains, RemoteName(item.RemotePath));
                     item.RemotePath = RemoteCombine(parent, d.NewTargetName!);
+                    MoveLock(item);
                     break;
                 // Overwrite: offset 0 truncates.
             }

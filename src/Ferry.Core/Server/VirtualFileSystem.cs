@@ -62,7 +62,7 @@ public sealed class VirtualFileSystem
 
         var physical = segments.Count == 0 ? _root : Path.Combine([_root, .. segments]);
         physical = Path.GetFullPath(physical);
-        if (!IsInsideRoot(physical) || !LinksStayInside(segments)) return false;
+        if (!IsInsideRoot(physical) || !SegmentsAllowed(segments)) return false;
 
         physicalPath = physical;
         virtualPath = "/" + string.Join('/', segments);
@@ -90,13 +90,16 @@ public sealed class VirtualFileSystem
         string.Equals(fullPath, _root, PathComparison)
         || fullPath.StartsWith(_rootWithSeparator, PathComparison);
 
-    private bool LinksStayInside(List<string> segments)
+    /// <summary>Each existing step of the path is neither a protected operating-system item (Windows: Hidden + System,
+    /// like desktop.ini — hidden from listings, so refused by name too) nor a link leading outside the root.</summary>
+    private bool SegmentsAllowed(List<string> segments)
     {
         var current = _root;
         foreach (var seg in segments)
         {
             current = Path.Combine(current, seg);
             if (_fs.Stat(current) is not { } entry) return true; // nothing further exists, so nothing further can be a link
+            if (entry.IsProtected) return false;
             if (!entry.IsLink) continue;
             var target = _fs.ResolveLink(current);
             if (target == null || !IsInsideRoot(Path.GetFullPath(target))) return false;

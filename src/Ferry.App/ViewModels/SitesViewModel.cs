@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Ferry.App.Services;
@@ -38,13 +38,18 @@ public sealed partial class SitesViewModel : ObservableObject
     private readonly SiteStore _store;
     private readonly IDialogService _dialogs;
     private readonly Action<ScreenViewerTarget, Action<string>, Action<bool>>? _viewScreen;
+    private readonly Func<Guid, Task>? _dropAiSite;
 
     /// <param name="viewScreen">Opens a remote-screen viewer (target, save-the-pin, save-the-mute); null where viewing isn't available.</param>
-    public SitesViewModel(SiteStore store, IDialogService dialogs, Action<ScreenViewerTarget, Action<string>, Action<bool>>? viewScreen = null)
+    /// <param name="dropAiSite">An AI site was unticked, moved to another folder or deleted: close its AI connection and
+    /// cancel its queued AI transfers.</param>
+    public SitesViewModel(SiteStore store, IDialogService dialogs, Action<ScreenViewerTarget, Action<string>, Action<bool>>? viewScreen = null,
+        Func<Guid, Task>? dropAiSite = null)
     {
         _store = store;
         _dialogs = dialogs;
         _viewScreen = viewScreen;
+        _dropAiSite = dropAiSite;
         Reload();
     }
 
@@ -72,6 +77,7 @@ public sealed partial class SitesViewModel : ObservableObject
         if (editor.EnsureStagingFolder() is { } error) { await _dialogs.ShowErrorAsync("Site", error); return; }
         var site = _store.Save(editor.Name.Trim(), editor.ToProfile(null), NullIfEmpty(editor.Folder), screenPort: editor.ScreenPort, kind: editor.Kind);
         SavePush(site.Id, editor);
+        _store.UpdateAi(site.Id, editor.AiEnabled, NullIfEmpty(editor.AiRemoteFolder.Trim()));
         Reload();
     }
 
@@ -87,6 +93,9 @@ public sealed partial class SitesViewModel : ObservableObject
         if (editor.EnsureStagingFolder() is { } error) { await _dialogs.ShowErrorAsync("Site", error); return; }
         _store.Save(editor.Name.Trim(), editor.ToProfile(site.ProfileWithoutSecret), NullIfEmpty(editor.Folder), site.Id, editor.ScreenPort, editor.Kind);
         SavePush(site.Id, editor);
+        var folder = NullIfEmpty(editor.AiRemoteFolder.Trim());
+        _store.UpdateAi(site.Id, editor.AiEnabled, folder);
+        if (site.AiEnabled && (!editor.AiEnabled || folder != site.AiRemoteFolder?.Trim()) && _dropAiSite != null) await _dropAiSite(site.Id);
         Reload();
     }
 
@@ -101,6 +110,7 @@ public sealed partial class SitesViewModel : ObservableObject
     {
         if (row == null || !await _dialogs.ConfirmAsync("Delete site", $"Delete \"{row.Name}\" and its saved password?")) return;
         _store.Delete(row.Site.Id);
+        if (row.Site.AiEnabled && _dropAiSite != null) await _dropAiSite(row.Site.Id);
         Reload();
     }
 

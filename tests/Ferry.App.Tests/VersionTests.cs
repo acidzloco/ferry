@@ -1,4 +1,4 @@
-using System.Xml.Linq;
+﻿using System.Xml.Linq;
 using Ferry.App.ViewModels;
 
 namespace Ferry.App.Tests;
@@ -36,7 +36,10 @@ public class VersionTests
         Assert.Contains("Concentus", text);
         Assert.Contains("Redistributions in binary form must reproduce", text); // the BSD clause, in full
         Assert.Contains("NAudio", text);
-        Assert.Contains("MIT and BSD-3-Clause", text);
+        Assert.Contains("MIT, BSD-3-Clause and Apache-2.0", text);
+        Assert.Contains("ModelContextProtocol.Core | 2.4.1", text); // AI helpers' SDK, pinned
+        Assert.Contains("Apache-2.0 component in an MIT app", text);
+        Assert.Contains("TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION", text); // the Apache text, in full
     }
 
     [Fact]

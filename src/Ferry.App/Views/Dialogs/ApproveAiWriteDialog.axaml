@@ -1,0 +1,22 @@
+﻿<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Ferry.App.ViewModels"
+             x:Class="Ferry.App.Views.Dialogs.ApproveAiWriteDialog"
+             x:DataType="vm:AiApprovalViewModel" Width="480">
+  <StackPanel Spacing="10">
+    <SelectableTextBlock x:Name="FromTo" Text="{Binding FromTo}" TextWrapping="Wrap" FontFamily="Consolas,monospace" FontWeight="SemiBold" />
+    <TextBlock x:Name="Size" Text="{Binding SizeText}" IsVisible="{Binding SizeText, Converter={x:Static ObjectConverters.IsNotNull}}" />
+    <ItemsControl x:Name="Notes" ItemsSource="{Binding Notes}" IsVisible="{Binding HasNotes}">
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="x:String">
+          <TextBlock Text="{Binding}" TextWrapping="Wrap" Foreground="{DynamicResource SystemFillColorCautionBrush}" />
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+    <TextBlock Text="Asked by" Classes="meta" Margin="0,4,0,0" />
+    <SelectableTextBlock x:Name="Program" Text="{Binding Program}" TextWrapping="Wrap" FontFamily="Consolas,monospace" FontSize="12" />
+    <TextBlock TextWrapping="Wrap" Opacity="0.85"
+               Text="Allow covers this one request only. Check the place and the names before you allow it." />
+    <TextBlock Classes="meta" x:Name="Countdown" Text="{Binding CountdownText}" />
+  </StackPanel>
+</UserControl>

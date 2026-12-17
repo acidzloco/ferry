@@ -1,4 +1,4 @@
-using Ferry.App.Services;
+﻿using Ferry.App.Services;
 using Ferry.Core.Transfer;
 
 namespace Ferry.App.Tests.Fakes;
@@ -42,6 +42,20 @@ public sealed class FakeDialogs : IDialogService
     {
         lock (this) ScreenCredentialPrompts.Add((host, user, password));
         return Task.FromResult(ScreenCredentialsAnswer);
+    }
+    public Ferry.Core.Ai.AiDecision AiClientAnswer { get; set; } = Ferry.Core.Ai.AiDecision.Allow;
+    public Ferry.Core.Ai.AiDecision AiWriteAnswer { get; set; } = Ferry.Core.Ai.AiDecision.Allow;
+    public List<Ferry.Core.Ai.AiClientIdentity> AiClients { get; } = [];
+    public List<Ferry.Core.Ai.AiWriteRequest> AiWrites { get; } = [];
+    public Task<Ferry.Core.Ai.AiDecision> ApproveAiClientAsync(Ferry.Core.Ai.AiClientIdentity client, CancellationToken ct)
+    {
+        lock (this) AiClients.Add(client);
+        return Task.FromResult(AiClientAnswer);
+    }
+    public Task<Ferry.Core.Ai.AiDecision> ApproveAiWriteAsync(Ferry.Core.Ai.AiWriteRequest request, CancellationToken ct)
+    {
+        lock (this) AiWrites.Add(request);
+        return Task.FromResult(AiWriteAnswer);
     }
     public Task ShowErrorAsync(string title, string message) { lock (this) Errors.Add(message); return Task.CompletedTask; }
 }

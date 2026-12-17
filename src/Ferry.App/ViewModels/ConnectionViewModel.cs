@@ -1,4 +1,4 @@
-using CommunityToolkit.Mvvm.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
 using Ferry.App.Services;
 using Ferry.Core.Push;
 using Ferry.Core.Remote;
@@ -15,8 +15,11 @@ namespace Ferry.App.ViewModels;
 /// connection go after <see cref="IdleRelease"/> without use.
 /// </summary>
 public sealed partial class ConnectionViewModel(SiteStore sites, IDialogService dialogs, Func<AppSettings> settings,
-    SiteLeaseRegistry? leases = null, TimeProvider? time = null, IUiDispatcher? ui = null) : ObservableObject, IAsyncDisposable
+    SiteLeaseRegistry? leases = null, TimeProvider? time = null, IUiDispatcher? ui = null,
+    Ferry.Core.Ai.DestinationLocks? locks = null) : ObservableObject, IAsyncDisposable
 {
+    // Quick Connect has no site id: its remote targets get a key of their own (no AI can reach them anyway).
+    private readonly Guid _quickKey = Guid.NewGuid();
     public static readonly TimeSpan IdleRelease = TimeSpan.FromSeconds(10);
 
     private readonly SemaphoreSlim _browseLock = new(1, 1);
@@ -47,6 +50,11 @@ public sealed partial class ConnectionViewModel(SiteStore sites, IDialogService 
     public event Action? Disconnected;
 
     /// <summary>A new, unconnected remote for a transfer worker (pinned, never prompts).</summary>
+    /// <summary>Where an item writes, for the destination locks shared with Push and AI helpers.</summary>
+    public Ferry.Core.Ai.DestinationKey KeyOf(TransferItem item) => item.Direction == TransferDirection.Upload
+        ? Ferry.Core.Ai.DestinationKey.Remote(SiteId ?? _quickKey, item.RemotePath)
+        : Ferry.Core.Ai.DestinationKey.Local(item.LocalPath);
+
     public IRemoteFileSystem CreateRemote() =>
         RemoteFactory.Create(Profile ?? throw new InvalidOperationException("Not connected."), NeverTrust.Instance);
 
@@ -100,8 +108,8 @@ public sealed partial class ConnectionViewModel(SiteStore sites, IDialogService 
             var s = settings();
             Parallelism = _lease != null ? 1 : Math.Max(1, Math.Min(s.Parallelism, Profile!.MaxConnections));
             Queue = _lease != null
-                ? new TransferQueue(CreateRemote, 1, s.DefaultConflict, gate: QueueGateAsync)
-                : new TransferQueue(CreateRemote, Parallelism, s.DefaultConflict);
+                ? new TransferQueue(CreateRemote, 1, s.DefaultConflict, gate: QueueGateAsync, locks: locks, keyOf: locks == null ? null : KeyOf)
+                : new TransferQueue(CreateRemote, Parallelism, s.DefaultConflict, locks: locks, keyOf: locks == null ? null : KeyOf);
             Title = $"{profile.User}@{profile.Host}:{profile.Port}";
             IsConnected = true;
             Connected?.Invoke();

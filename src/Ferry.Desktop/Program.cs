@@ -34,6 +34,7 @@ internal static class Program
             .Select(m => $"Monitor {m.Index + 1} — {m.Rect.Width}×{m.Rect.Height}").ToList();
         Ferry.App.App.GpuName = () => Ferry.Screen.Windows.Capture.DxgiDuplicationSet.ListMonitors().FirstOrDefault()?.Adapter;
         Ferry.App.App.CreateLauncher = () => new Ferry.App.Services.AppLauncher();
+        Ferry.App.App.CreateProcessInfo = () => new WindowsProcessInfo();
         Ferry.App.App.CreateMcpPipe = serve =>
         {
             var host = new McpPipeHost(serve, Ferry.Core.Ai.McpPipeName.Current());

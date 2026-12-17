@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace Ferry.App.ViewModels;
@@ -9,9 +9,10 @@ public sealed partial class MainViewModel : ObservableObject
 {
     public MainViewModel(BrowseViewModel? browse = null, ServerViewModel? server = null, SitesViewModel? sites = null, SettingsViewModel? settings = null,
         RemoteScreenViewModel? screen = null, Func<MainViewModel, OverviewViewModel>? overview = null,
-        Ferry.App.Services.PushHub? push = null)
+        Ferry.App.Services.PushHub? push = null, Ferry.App.Services.AiHelpersService? ai = null)
     {
         Push = push;
+        Ai = ai;
         Screen = screen;
         Browse = browse;
         Server = server;
@@ -28,6 +29,9 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     public OverviewViewModel? Overview { get; }
+
+    /// <summary>AI helpers (null where this platform has none).</summary>
+    public Ferry.App.Services.AiHelpersService? Ai { get; }
 
     /// <summary>PS5 push services (one per PS5 site with a staging folder).</summary>
     public Ferry.App.Services.PushHub? Push { get; }

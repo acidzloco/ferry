@@ -1,4 +1,4 @@
-using CommunityToolkit.Mvvm.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Ferry.App.Services;
 using Ferry.Core.Remote;
@@ -14,17 +14,19 @@ public sealed partial class BrowseViewModel : ObservableObject
     private bool _settingPort;
 
     public BrowseViewModel(SiteStore sites, IDialogService dialogs, ITicker ticker, Func<AppSettings> settings,
-        Ferry.Core.Push.SiteLeaseRegistry? leases = null, IUiDispatcher? ui = null, PushHub? push = null)
+        Ferry.Core.Push.SiteLeaseRegistry? leases = null, IUiDispatcher? ui = null, PushHub? push = null,
+        Ferry.Core.Ai.DestinationLocks? locks = null, Ferry.Core.Ai.AiSiteConnections? ai = null)
     {
         _sites = sites;
-        Connection = new ConnectionViewModel(sites, dialogs, settings, leases, ui: ui);
+        Connection = new ConnectionViewModel(sites, dialogs, settings, leases, ui: ui, locks: locks);
         Local = new LocalPaneViewModel(dialogs);
         Remote = new RemotePaneViewModel(Connection, dialogs);
         Queue = new QueueViewModel(ticker, dialogs);
         Queue.AttachPush(push);
+        Queue.AttachAi(ai, locks);
         Local.TransferRequested = entries => UploadPathsAsync(entries.Select(e => e.FullPath).ToList(), Remote.Path);
         Remote.TransferRequested = entries => DownloadEntriesAsync(entries, Local.Path);
-        Connection.Connected += () => Queue.Attach(Connection.Queue);
+        Connection.Connected += () => Queue.Attach(Connection.Queue, Connection.KeyOf);
         Connection.Disconnected += () =>
         {
             Queue.Attach(null);

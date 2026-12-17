@@ -1,4 +1,4 @@
-using CommunityToolkit.Mvvm.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
 using Ferry.Core.Push;
 using Ferry.Core.Remote;
 using Ferry.Core.Sites;
@@ -21,6 +21,18 @@ public sealed partial class SiteEditorViewModel : ObservableObject
     [ObservableProperty, NotifyPropertyChangedFor(nameof(IsValid)), NotifyPropertyChangedFor(nameof(PushTargetError))]
     public partial string PushTarget { get; set; } = Site.DefaultPushTarget;
     [ObservableProperty] public partial bool PushEnabled { get; set; }
+
+    /// <summary>AI helpers may use this site (off by default; needs <see cref="AiRemoteFolder"/>).</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsValid)), NotifyPropertyChangedFor(nameof(AiRemoteFolderError))]
+    public partial bool AiEnabled { get; set; }
+
+    /// <summary>The one folder on this site an AI may use (PS5: pre-filled with the Push target).</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsValid)), NotifyPropertyChangedFor(nameof(AiRemoteFolderError))]
+    public partial string AiRemoteFolder { get; set; } = "";
+
+    public string? AiRemoteFolderError => !AiEnabled ? null
+        : string.IsNullOrWhiteSpace(AiRemoteFolder) ? "Choose the folder on this site the AI may use"
+        : AiRemoteFolder.Trim().StartsWith('/') ? null : "Start with / (for example /data/ferry).";
     [ObservableProperty] public partial bool PushVerifyReadBack { get; set; }
     [ObservableProperty, NotifyPropertyChangedFor(nameof(IsValid))] public partial string Host { get; set; } = "";
     [ObservableProperty, NotifyPropertyChangedFor(nameof(IsValid))] public partial int Port { get; set; } = 21;
@@ -48,7 +60,8 @@ public sealed partial class SiteEditorViewModel : ObservableObject
 
     public bool IsValid => !string.IsNullOrWhiteSpace(Name) && !string.IsNullOrWhiteSpace(Host)
         && Port is >= 1 and <= 65535 && MaxConnections is >= 1 and <= 8 && ScreenPort is >= 1 and <= 65535
-        && (!IsPs5 || (!string.IsNullOrWhiteSpace(StagingFolder) && PushTargetError == null));
+        && (!IsPs5 || (!string.IsNullOrWhiteSpace(StagingFolder) && PushTargetError == null))
+        && AiRemoteFolderError == null;
 
     public static SiteEditorViewModel New() => new();
 
@@ -58,6 +71,7 @@ public sealed partial class SiteEditorViewModel : ObservableObject
         var e = new SiteEditorViewModel { Name = "PS5", User = "anonymous", MaxConnections = 1, Kind = SiteKind.PS5 };
         e.Port = 2121;
         e.SetStaging(StagingPaths.DefaultFor(e.Name));
+        e.AiRemoteFolder = e.PushTarget;
         return e;
     }
 
@@ -69,6 +83,8 @@ public sealed partial class SiteEditorViewModel : ObservableObject
         e.PushTarget = site.PushTarget;
         e.PushEnabled = site.PushEnabled;
         e.PushVerifyReadBack = site.PushVerifyReadBack;
+        e.AiRemoteFolder = site.AiRemoteFolder ?? (site.Kind == SiteKind.PS5 ? site.PushTarget : "");
+        e.AiEnabled = site.AiEnabled;
         return e;
     }
 
@@ -107,6 +123,7 @@ public sealed partial class SiteEditorViewModel : ObservableObject
     partial void OnKindChanged(SiteKind value)
     {
         if (value == SiteKind.PS5 && !_stagingTyped) SetStaging(StagingPaths.DefaultFor(Name));
+        if (value == SiteKind.PS5 && string.IsNullOrWhiteSpace(AiRemoteFolder)) AiRemoteFolder = PushTarget;
     }
 
     /// <summary>Creates the staging folder (PS5). Returns an error to show, or null.</summary>

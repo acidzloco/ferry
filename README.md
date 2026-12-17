@@ -10,7 +10,8 @@ for Windows and Android (macOS later). Move files between your PCs, phone and a 
 |---|---|---|
 | ![Browse](docs/screenshots/browse.png) | ![Remote screen](docs/screenshots/screen.png) | ![Overview, light](docs/screenshots/overview-light.png) |
 
-More: [Server](docs/screenshots/server.png) · [Sites](docs/screenshots/sites.png) · [Settings](docs/screenshots/settings.png)
+More: [Server](docs/screenshots/server.png) · [Sites](docs/screenshots/sites.png) · [Settings](docs/screenshots/settings.png) ·
+AI helpers: [Settings](docs/screenshots/settings-ai.png) · [approval](docs/screenshots/ai-approval.png) · [Overview](docs/screenshots/overview-ai-on.png)
 
 ## Get it / build it
 
@@ -18,7 +19,12 @@ More: [Server](docs/screenshots/server.png) · [Sites](docs/screenshots/sites.pn
 dotnet publish src/Ferry.Desktop -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -o publish/win-x64
 ```
 
-→ `publish/win-x64/Ferry.exe` (one file, ~54 MB, no .NET install needed). Or run from source:
+```
+dotnet publish src/Ferry.McpShim -c Release -r win-x64 -o publish/win-x64
+```
+
+→ `publish/win-x64/Ferry.exe` (one file, ~54 MB, no .NET install needed) and, for AI helpers, `ferry-mcp.exe` in the
+**same folder** (one file, ~10 MB). Or run from source:
 `dotnet run --project src/Ferry.Desktop`. Settings, sites, server users and the server certificate live in
 `%AppData%\Ferry\`; saved passwords are encrypted with Windows DPAPI (`secrets.dat`, readable only by your
 Windows account).
@@ -39,7 +45,7 @@ Windows account).
   Renaming a server user replaces the old account (the old name stops working).
 - **Sites**: save connections with a device kind (PC / PS5 / Phone / Other); **+ PS5** fills in
   FTP / 2121 / anonymous / 1 connection. *View screen* is offered for PC and Other only.
-- **Settings**: theme, files at the same time (1–4), default answer when a file exists.
+- **Settings**: theme, files at the same time (1–4), default answer when a file exists, and **AI helpers** (below).
 
 ### Always on (tray)
 
@@ -120,7 +126,8 @@ shows fps, Mbit/s and lag; *Refresh* asks for a fresh full picture; closing it e
 | `src/Ferry.App` | Avalonia 12 UI shared by all platforms: view models (MVVM, no Avalonia types except in `Services/`), pages, dialogs. |
 | `src/Ferry.Screen` | Remote screen, portable (no Windows or Avalonia types; the Android viewer reuses it): TLS + length-prefixed protocol, device keys (ECDSA P-256 signing a fresh 32-byte nonce bound to the host certificate fingerprint), share codes, allowed devices, `ScreenServer` (host) and `ScreenClient` (viewer). |
 | `src/Ferry.Screen.Windows` | Windows capture and codecs (Vortice, MIT): DXGI Desktop Duplication per adapter/output, cursor, scaling, NV12, Media Foundation H.264 encode (GPU first, software fallback) and decode. |
-| `src/Ferry.Desktop` | Windows head: `Program.cs`, DPAPI secret store, plugs the Windows screen capture/decoder into the app. |
+| `src/Ferry.Desktop` | Windows head: `Program.cs`, DPAPI secret store, plugs the Windows screen capture/decoder into the app; the AI helpers pipe (`McpPipeHost`, current user only) and process lookup. |
+| `src/Ferry.McpShim` | `ferry-mcp.exe`: what an AI program starts; pumps its stdin/stdout to Ferry's pipe. No other code. |
 | `tools/ScreenHarness` | Manual tool: `--monitors`, `--pattern` (encoder benchmark on a synthetic picture), `--capture` (real screen, owner only, prints a warning). Never run by tests. |
 
 Ferry.Core:
@@ -132,6 +139,7 @@ Ferry.Core:
 | `Storage/` | `IFileSystem`: the one way the server and the transfer queue touch local files (`LocalDiskFileSystem` on Windows; tests run the whole server on an in-memory one). Android storage plugs in here later. |
 | `Transfer/` | Queue with N parallel connections, resume, auto-retry (5 attempts), pause/cancel, folder up/download. Downloads land as `*.ferrypart` until complete. Ferry only resumes data it wrote itself; an existing target waits in `NeedsDecision` until the user picks Overwrite / Skip / Rename. |
 | `Sites/` | Saved sites; passwords go to an `ISecretStore` (DPAPI / Android Keystore in the app heads), never to JSON. |
+| `Ai/` | AI helpers: reach (`AiReach`, `JailedFileSystem`), the nine MCP tools (`AiHelpers`, `McpBinding`), approvals, idempotency, destination locks, who is calling (`AiClientResolver`), sessions and the kill switch (`AiHelpersHost`), audit. |
 
 ## Run the tests
 
@@ -212,6 +220,39 @@ Put files in the PS5's **staging folder** on this PC and Ferry sends them to the
   times and the PS5 folder they went to — no contents). Cancel on a push row is remembered for that version of the file;
   a push that failed shows on the card (*1 failed*) and is tried once more the next time Ferry starts.
 
+## AI helpers (MCP)
+
+AI programs on this PC — Claude Code, Claude Desktop, anything that speaks MCP — can use Ferry to **list** folders and
+sites you chose and **queue transfers**, and they ask you before every change. They can't read file contents, run
+commands, see or control the screen, or reach anything you didn't add.
+
+- **Off by default.** Settings → AI helpers → On. While off (and after *Stop AI helpers*) there is nothing to connect
+  to: no pipe, no port. The switch is remembered.
+- **Connect a program** — Claude Code, once, in a terminal (Settings shows the exact line with your path):
+  `claude mcp add ferry -- "C:\path\to\ferry-mcp.exe"`. Other apps: `{"mcpServers": {"ferry": {"command":
+  "C:\\path\\to\\ferry-mcp.exe"}}}`. `ferry-mcp.exe` sits next to `Ferry.exe` and only passes bytes to Ferry's
+  pipe (current Windows user only); with Ferry closed or AI helpers off it says so and exits.
+- **First connect:** Ferry shows the program's full path (and what it calls itself) and asks Allow / Deny; Allow is
+  remembered by that path — a program at another path asks again. *AI programs you allowed* lists them, with
+  **Forget**. This is **identification, not a password**: any program running as you can open the pipe; what protects
+  you is the reach below and the question before every change.
+  Some AI programs give up connecting after ~30 s; if you answered after that, just let it retry — it is remembered.
+- **Reach starts empty.** *Folders an AI may use*: none until you add one, each **read-only** until you untick it
+  (Documents/profile/system folders and OneDrive are refused, like server shares). Sites: tick *AI helpers may use this
+  site* in the site editor and choose its one folder (a PS5 suggests its Push target). Quick Connect is never reachable.
+- **Every change asks.** Upload, download, new folder, rename, delete: one popup per request, showing who asks, from
+  where to where, how much, and what will be left out or asked again. **Deny is the default** (Enter and Esc deny),
+  Allow works after 1.5 s, and with no answer it denies after 60 s on screen. *Deny & disconnect* also ends that
+  program's session. An Allow covers exactly that request — no "allow all". A file that changes after you allowed it is
+  not sent (*changed since approval*).
+- **Its transfers** show in the Transfers list as *AI: claude.exe → Box*; an existing file is answered in the row
+  (Overwrite / Skip). If you and an AI aim at the same file, the second one waits (*waiting: claude.exe is writing
+  this*) and your row can **Cancel AI's transfer**. PS5: AI helpers share the one connection with Browse and Push.
+- **Kill switch:** *Stop AI helpers* on the Overview card or in the tray menu ends every AI session, cancels every AI
+  transfer and turns AI helpers off.
+- **Log:** `%AppData%\Ferry\logs\ai-helpers.log` — every connect, tool call, answer and switch (no contents, no
+  passwords); changes in local folders also go to `server-writes.log`, like the FTP server's.
+
 ## Manual test checklist (real hardware)
 
 - [ ] Laptop ↔ 4090 on the LAN: server on one, client on the other; 10 GB file up and down.
@@ -245,6 +286,18 @@ Put files in the PS5's **staging folder** on this PC and Ferry sends them to the
 - [ ] Pull the network cable mid-.pkg → item retries; after reconnect it **resumes** (APPE) — compare hashes.
 - [ ] Put a different file with the same name on the PS5 first → the Transfers row asks Overwrite / Skip; Skip leaves it.
 - [ ] Close Ferry mid-.pkg → reopen → the push resumes; the PS5 is not left with a stuck session.
+
+### AI helpers (real use)
+
+- [ ] AI helpers off → `claude mcp add ferry -- "…\ferry-mcp.exe"` → Claude Code reports Ferry isn't running/AI helpers off.
+- [ ] Turn on → Claude Code connects → first-connect popup shows Claude's real path → Allow; Settings lists it; reconnect
+      doesn't ask again; Forget → next connect asks again.
+- [ ] Ask Claude to list a PS5 AI folder **while Push runs** → listing arrives after the current file; never two
+      connections to the PS5 (console's ftpsrv shows one client).
+- [ ] Ask Claude to upload a file → exactly one popup → press Enter → denied, nothing written, Claude is told "denied".
+- [ ] Ask again → Allow (after 1.5 s) → row *AI: claude.exe → …* → done; `server-writes.log` / `ai-helpers.log` have it.
+- [ ] Start a big AI download, press **Stop AI helpers** in the tray mid-transfer → transfer cancelled, no `.ferrypart`
+      left, AI helpers off in Settings, Claude can't reconnect.
 
 ### Remote screen (real hardware)
 

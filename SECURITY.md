@@ -26,6 +26,9 @@ private report, after looking them over.
   sound shared when switched off, a malicious host or viewer crashing or exhausting the
   other side.
 - Stored secrets: site passwords, device keys (DPAPI `secrets.dat`).
+- AI helpers (MCP): an AI program reaching a folder or site the owner didn't add, writing without the owner's Allow
+  (or after "changed since approval"), reading file contents, the pipe existing while AI helpers are off, an Allow
+  covering more than its one request, a session outliving *Stop AI helpers*.
 
 ## Out of scope
 
@@ -33,6 +36,14 @@ private report, after looking them over.
 - Remote screen or plain FTP used on an untrusted network: both are meant for your own
   network (FTPS is required from outside it). See [AUDIT.md](AUDIT.md) for accepted risks.
 - Problems in third-party apps Ferry can start (Moonlight, chiaki-ng, PS Remote Play).
+- AI helpers identify the calling program by its path; that is **identification, not authentication**: another
+  program running as you can connect too. The protections are the reach you set and the question before every
+  change (see AUDIT.md, accepted risks). A link the AI site's own server made inside its AI folder is that server's.
+
+## Licences
+
+Ferry is MIT-licensed; it includes one Apache-2.0 component (the MCP C# SDK, `ModelContextProtocol.Core`) — see
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Supported versions
 

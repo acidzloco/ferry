@@ -28,6 +28,8 @@ Tailscale, PC → PS5 running nexHEN's `ftpsrv` (plain FTP, port 2121, one conne
 | `src/Ferry.Screen/Viewer/{ScreenClient,FrameInbox,AvSync}.cs` | Viewer: bounded inbox, A/V sync, lag readout. |
 | `src/Ferry.Screen.Windows/` | Desktop Duplication capture, Media Foundation H.264, WASAPI loopback / playback. |
 | `src/Ferry.Desktop/{DpapiSecretStore.cs,app.manifest}` | Saved secrets (DPAPI, current user); runs asInvoker. |
+| `src/Ferry.Core/Ai/` | AI helpers (0.10.0): `AiReach` + `AiPaths` + `JailedFileSystem` (reach and path rules), `AiHelpers*.cs` (the tools: prepare → lock → one popup → queue), `McpBinding` (MCP SDK, nine tools), `AiHelpersHost` (sessions, first connect, kill switch), `AiClientResolver` (who is calling), `DestinationLocks`, `AiIdempotency`, `AiAudit`. **High risk.** |
+| `src/Ferry.Desktop/McpPipeHost.cs`, `src/Ferry.McpShim/` | The pipe (current user only, exists only while on) and the stdio shim. |
 
 ## Threat model (what must hold)
 
@@ -89,6 +91,25 @@ Every line has tests; the 0.8.0 audit added the ones marked ★.
     (PS5 host:port + folder) — no contents; an entry proves "Ferry's own copy" only for that same place; it is written atomically
     (temp + move), and a damaged one is treated as empty (worst case: a re-push or a question), never a crash.
 
+**AI helpers / MCP (0.10.0)**
+22. Off by default; while off, after *Stop AI helpers* or after turning it off, **no pipe exists**. The pipe
+    (`ferry-mcp-<session>-<SID>`) is created with `CurrentUserOnly`, max 4 instances; there is no TCP port.
+23. Reach starts empty: AI folders only as added (read-only by default; ShareRoot refusals + OneDrive/cloud
+    placeholders), AI sites only when ticked with a non-blank remote folder; Quick Connect never. Every path is refused
+    before anything is touched if it has `..`, `.`, `//`, `\`, `:`, control/format characters; local paths also refuse
+    device names, trailing dot/space, invalid characters and any link/junction segment, and must really end up inside
+    the folder.
+24. No tool returns file contents; `list_sites` / `server_status` never return a host, port, user, password,
+    fingerprint, IP or share path. No input-control or command tool exists.
+25. Every write tool opens exactly one owner popup (Deny default, Allow disabled for 1.5 s, 60 s from when it is shown →
+    deny, one open popup per client); an Allow covers that call only. Approved files are re-checked (size + last write)
+    before each start/resume; a change fails the item with nothing sent.
+26. One writer per destination: Browse, Push and AI queues share destination locks (NFC; case-insensitive locally),
+    taken before the popup; an AI hitting a held target is refused `busy`, the owner waits and can cancel the AI item.
+27. The kill switch ends every session (open popups count as Deny), cancels every AI transfer and turns AI helpers off.
+28. Every connect, tool call, answer and switch is in `logs\ai-helpers.log` (no contents, escaped names); local writes
+    also in `server-writes.log`.
+
 ## Rules for later features (decided now)
 
 - **Input control (v2 remote screen):** Allow is per session only — never "always allow" control; a visible banner
@@ -115,6 +136,12 @@ Every line has tests; the 0.8.0 audit added the ones marked ★.
 - **Remote screen on an untrusted network.** It is meant for the home network / Tailscale; the default refuses others.
 - **Username timing / success resets the address's failure count.** Low value without a password oracle.
 - **The owner can switch off "require TLS outside the LAN"** — then clear data is allowed too (consistent with the switch).
+- **AI helpers: identification, not authentication.** The pipe is current-user only, so any program running as the
+  owner (malware included) can open it and is shown by its real image path; the gates are the reach (only what the
+  owner added) and the per-request popup. A program that copies an allowed one's path is treated as that program.
+  Same-user malware can already read the owner's files without Ferry.
+- **AI sites: links on the server.** A link or junction that the *site's* server made inside the AI folder is followed
+  by that server; Ferry can only check the paths it sends.
 - **Third-party Play apps** (Moonlight, chiaki-ng, PS Remote Play) are started from their install folders; their own
   security is theirs. `%LOCALAPPDATA%\Programs` can't be shared, so a shared user can't replace them.
 

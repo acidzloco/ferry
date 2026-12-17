@@ -644,20 +644,25 @@ internal sealed class FtpSession
         if (!append && offset > existing) { await ReplyAsync(554, "Restart offset beyond end of file.", ct); return; }
         if (!await DataAllowedAsync(ct)) return;
 
+        // The data connection first, the file after: a connection that never comes (timeout, refused intruder)
+        // leaves an existing file untouched and creates no new one.
+        var data = await OpenDataAsync(arg, ct);
+        if (data == null) return;
         Stream file;
         // Append adds to the end; otherwise keep the first `offset` bytes (resume) or truncate (offset 0).
         try { file = append ? Fs.OpenWrite(p, FsWriteMode.Append) : Fs.OpenWriteAt(p, offset); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { await ReplyAsync(550, "Cannot open file for writing.", ct); return; }
-
-        bool? ok = null;
-        await using (file)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            var data = await OpenDataAsync(arg, ct);
-            if (data == null) return;
-            ok = await TransferAsync($"⬆ {arg}", data, file, ct);
+            await data.DisposeAsync();
+            await ReplyAsync(550, "Cannot open file for writing.", ct);
+            return;
         }
-        Record(ok.Value ? (append ? "APPE" : "STOR") : (append ? "APPE (incomplete)" : "STOR (incomplete)"), arg);
-        await ReplyTransferResultAsync(ok.Value, ct); // only after the file handle is closed
+
+        bool ok;
+        await using (file)
+            ok = await TransferAsync($"⬆ {arg}", data, file, ct);
+        Record(ok ? (append ? "APPE" : "STOR") : (append ? "APPE (incomplete)" : "STOR (incomplete)"), arg);
+        await ReplyTransferResultAsync(ok, ct); // only after the file handle is closed
     }
 
     /// <summary>Copies between file and data connection and closes the data connection. Caller replies.</summary>

@@ -100,6 +100,28 @@ public class FtpBounceTests
         Assert.Equal(0, read);
     }
 
+    [Theory]
+    [InlineData("STOR", "keep.txt")]
+    [InlineData("APPE", "keep.txt")]
+    [InlineData("STOR", "fresh.txt")]
+    [InlineData("APPE", "fresh.txt")]
+    public async Task An_upload_whose_data_connection_is_stolen_leaves_the_folder_as_it_was(string verb, string target)
+    {
+        using var logDir = new TempDir();
+        var log = Path.Combine(logDir.Path, "writes.log");
+        await using var s = await TestServer.StartAsync(o => o.WriteLog = new Ferry.Core.Server.WriteLog(log));
+        File.WriteAllText(s.Root.Combine("keep.txt"), new string('k', 1024));
+        using var raw = await LoggedIn(s);
+        var port = PasvPort(await raw.SendAsync("PASV"));
+        Assert.StartsWith("150", await raw.SendAsync($"{verb} {target}"));
+        using var intruder = new TcpClient(new IPEndPoint(IPAddress.Parse("127.0.0.2"), 0));
+        await intruder.ConnectAsync(IPAddress.Loopback, port);
+        Assert.StartsWith("425", await raw.ReadAsync().WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Equal(1024, new FileInfo(s.Root.Combine("keep.txt")).Length);
+        Assert.False(File.Exists(s.Root.Combine("fresh.txt")), "a failed upload creates no file");
+        Assert.False(File.Exists(log) && File.ReadAllText(log).Contains(target), "nothing changed, nothing logged");
+    }
+
     [Fact]
     public async Task Passive_data_connection_from_the_client_address_is_accepted()
     {

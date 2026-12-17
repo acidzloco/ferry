@@ -400,6 +400,22 @@ public sealed class PushService : IAsyncDisposable
                 if (owner._byId.TryGetValue(item.Id, out var t)) t.Handle = null;
             return handle.DisposeAsync();
         }
+
+        /// <summary>Keeps the PS5 (lease and connection) for the next staged file — but never while someone, e.g.
+        /// Browse, waits for it: then this file's end is where they get their turn.</summary>
+        public IItemLease? ContinueWith(TransferItem next)
+        {
+            lock (owner._lock)
+            {
+                if (owner._lease.HasWaiters || !owner._enabled || owner._problem != null || owner._offline.Count > 0) return null;
+                if (!owner._byId.TryGetValue(next.Id, out var nt)) return null;
+                if (owner._byId.TryGetValue(item.Id, out var t)) t.Handle = null;
+                nt.Handle = handle;
+            }
+            handle.Rename($"pushing {next.Name}");
+            handle.Report(0);
+            return new ItemLease(owner, next, handle);
+        }
     }
 
     // ---------------------------------------------------------------- results

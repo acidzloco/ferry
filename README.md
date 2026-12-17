@@ -184,6 +184,8 @@ A PS5 site is an FTP site with the **PS5** preset: host = PS5 IP, port **2121**,
 The console's FTP server (ftpsrv) serves one client at a time, so for a PS5 site Ferry uses **one connection in all**:
 Browse, its transfers and Push take turns. While someone else has it, Browse shows *PS5 busy: pushing x.pkg (34%)*
 (a status, not an error) and continues when it's free; Browse lets the connection go after 10 s without use.
+Push keeps its connection from one staged file to the next (one login for a whole folder); if Browse is waiting, Push
+finishes the file it is on, lets go, and Browse gets its turn before the next file.
 
 ### PS5 push (stage-and-push)
 

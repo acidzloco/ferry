@@ -33,7 +33,8 @@ public sealed class TransferQueue : IAsyncDisposable
     private readonly ItemGate? _gate;
 
     /// <summary>An item left Queued/Running for good or for now: Completed, Failed, Skipped, Cancelled, Paused or
-    /// NeedsDecision. Raised on a worker thread after the item's connection and gate were released.</summary>
+    /// NeedsDecision. Raised on a worker thread after the item's connection and gate were released — or handed on to
+    /// the next ready item (<see cref="IItemLease.ContinueWith"/>).</summary>
     public event Action<TransferItem>? ItemSettled;
     /// <summary>The item's first write to the remote target succeeded (from then on, data there is Ferry's own).</summary>
     public event Action<TransferItem>? TargetWriteStarted;
@@ -58,7 +59,8 @@ public sealed class TransferQueue : IAsyncDisposable
     }
 
     /// <param name="gate">Optional per-item gate (e.g. a site's one-connection lease). With a gate every item opens its
-    /// own connection and closes it before the gate is released.</param>
+    /// own connection and closes it before the gate is released, unless the lease hands itself on to the next item that
+    /// is ready at once (<see cref="IItemLease.ContinueWith"/>): then that item goes on over the same connection.</param>
     public TransferQueue(Func<IRemoteFileSystem> remoteFactory, int parallelism,
         ConflictAction defaultConflict = ConflictAction.Ask, TimeProvider? time = null, IFileSystem? local = null,
         ItemGate? gate = null)
@@ -261,47 +263,95 @@ public sealed class TransferQueue : IAsyncDisposable
     private async Task WorkerAsync()
     {
         IRemoteFileSystem? remote = null;
+        IItemLease? held = null; // a gate handed on to the next ready item, with its open connection
+        async Task LetGoAsync()
+        {
+            // Close the connection first, then free the gate (same order as RunItemAsync's own release).
+            await SafeDisposeAsync(remote);
+            remote = null;
+            var lease = held;
+            held = null;
+            if (lease != null) await lease.DisposeAsync();
+        }
         try
         {
-            await foreach (var item in _channel.Reader.ReadAllAsync(_shutdown.Token))
+            await foreach (var first in _channel.Reader.ReadAllAsync(_shutdown.Token))
             {
-                if (item.State != TransferState.Queued) continue;
-                remote = await RunItemAsync(item, _gate == null ? remote : null);
-                if (_gate != null) remote = null; // closed by RunItemAsync before the gate was released
-                ItemSettled?.Invoke(item);
+                for (var item = first; item != null;)
+                {
+                    if (item.State != TransferState.Queued)
+                    {
+                        if (held != null) await LetGoAsync(); // handed on to an item paused or cancelled meanwhile
+                        break;
+                    }
+                    (remote, held) = await RunItemAsync(item, remote, held);
+                    TransferItem? next = null;
+                    if (held != null)
+                    {
+                        next = NextReady();
+                        var handedOn = next == null ? null : HandOn(held, next);
+                        if (handedOn == null) await LetGoAsync(); // nothing ready, or someone waits: release now
+                        else held = handedOn;
+                    }
+                    else if (_gate != null)
+                    {
+                        remote = null; // closed by RunItemAsync before the gate was released
+                    }
+                    ItemSettled?.Invoke(item);
+                    item = next;
+                }
             }
         }
         catch (OperationCanceledException) { /* shutdown */ }
         finally
         {
-            await SafeDisposeAsync(remote);
+            await LetGoAsync();
         }
     }
 
-    private async Task<IRemoteFileSystem?> RunItemAsync(TransferItem item, IRemoteFileSystem? remote)
+    /// <summary>The next item waiting in the channel that is still Queued (stale ones are dropped, as the worker would).</summary>
+    private TransferItem? NextReady()
+    {
+        while (_channel.Reader.TryRead(out var next))
+            if (next.State == TransferState.Queued) return next;
+        return null;
+    }
+
+    private static IItemLease? HandOn(IItemLease held, TransferItem next)
+    {
+        try { return held.ContinueWith(next); }
+        catch (Exception) { return null; } // a broken hand-on just releases as usual
+    }
+
+    /// <param name="held">A gate handed on from the previous item (with <paramref name="remote"/> still open), or null.</param>
+    /// <returns>The connection, and the gate when the item ended cleanly with it still held and connected (the caller
+    /// hands it on or releases it); otherwise the gate was already released.</returns>
+    private async Task<(IRemoteFileSystem? Remote, IItemLease? Held)> RunItemAsync(TransferItem item, IRemoteFileSystem? remote,
+        IItemLease? held)
     {
         var control = new Control();
         _running[item.Id] = control;
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(control.Token, _shutdown.Token);
         var ct = linked.Token;
-        IItemLease? lease = null;
+        IItemLease? lease = held;
+        var keep = false;
         try
         {
-            if (_gate != null)
+            if (_gate != null && lease == null)
             {
                 try { lease = await _gate(item, ct); }
                 catch (SiteUnavailableException e)
                 {
                     item.Error = e.Message;
                     item.State = TransferState.Paused; // not the file's fault: no attempt spent
-                    return remote;
+                    return (remote, null);
                 }
                 catch (Exception e) when (!ct.IsCancellationRequested)
                 {
                     item.Error = e.Message; // a gate bug must not kill the worker
                     item.Failure = e;
                     item.State = TransferState.Failed;
-                    return remote;
+                    return (remote, null);
                 }
             }
             item.State = TransferState.Running;
@@ -326,7 +376,8 @@ public sealed class TransferQueue : IAsyncDisposable
                     item.BytesPerSecond = 0;
                     item.Eta = null;
                     item.State = outcome;
-                    return remote;
+                    keep = lease != null && remote is { IsConnected: true };
+                    return (remote, keep ? lease : null);
                 }
                 catch (Exception e) when (!ct.IsCancellationRequested)
                 {
@@ -339,14 +390,14 @@ public sealed class TransferQueue : IAsyncDisposable
                         item.Attempts--; // the site went away: not the file's fault
                         item.Error = gone;
                         item.State = TransferState.Paused;
-                        return remote;
+                        return (remote, null);
                     }
                     if (IsPermanent(e) || item.Attempts >= MaxAttempts)
                     {
                         item.Error = e.Message;
                         item.Failure = e;
                         item.State = TransferState.Failed;
-                        return remote;
+                        return (remote, null);
                     }
                     item.Error = $"Retrying ({item.Attempts}/{MaxAttempts - 1}): {e.Message}";
                     await Task.Delay(TimeSpan.FromSeconds(Math.Pow(2, item.Attempts - 1)), _time, ct);
@@ -368,14 +419,15 @@ public sealed class TransferQueue : IAsyncDisposable
             {
                 item.State = TransferState.Paused; // explicit pause, or app shutting down
             }
-            return remote;
+            return (remote, null);
         }
         finally
         {
             _running.TryRemove(item.Id, out _);
-            if (lease != null)
+            if (lease != null && !keep)
             {
-                // Every path (done, failed, paused, cancelled, shutdown): close the connection, then free the gate.
+                // Every path (done, failed, paused, cancelled, shutdown) — unless the caller may hand the gate on to the
+                // next item: close the connection, then free the gate.
                 await SafeDisposeAsync(remote);
                 await lease.DisposeAsync();
             }

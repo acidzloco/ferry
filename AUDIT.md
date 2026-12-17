@@ -81,7 +81,8 @@ Every line has tests; the 0.8.0 audit added the ones marked ★.
 18. Push never sends a half upload: a file must be unchanged for 5 s and openable exclusively; an upload to Ferry's
     server that stops part-way is held (persisted) until it completes or the owner presses *Push anyway*.
 19. One connection per PS5 at a time (Browse, its queue, Push and the offline check share one lease), released on every
-    path — error, cancel, Push off, disconnect, app close — also while waiting for a busy console.
+    path — error, cancel, Push off, disconnect, app close — also while waiting for a busy console. Push hands its
+    connection from one finished file to the next ready one only while nobody waits for the lease.
 20. A file on the PS5 that Ferry didn't put there is never overwritten or appended to without the owner's Overwrite.
     Ferry never deletes staged files.
 21. The push record (`%AppData%\Ferry\push\<site id>.json`) holds names, sizes, times and where each file went

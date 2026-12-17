@@ -437,6 +437,44 @@ public class PushServiceTests
     }
 
     [Fact]
+    public async Task Consecutive_files_share_one_connection_when_nobody_waits()
+    {
+        await using var r = await Rig.StartAsync();
+        var files = new List<(string Name, string Path, byte[] Data)>();
+        foreach (var n in new[] { "a.pkg", "b.pkg", "c.pkg" }) files.Add((n, r.Put(n, 100_000, out var d), d));
+        await r.UntilAsync(() => files.All(f => r.MarkNow(f.Path, f.Name) == PushMark.Sent), what: "all sent");
+        foreach (var f in files) Assert.Equal(f.Data, File.ReadAllBytes(r.OnPs5(f.Name)));
+        Assert.Equal(1, r.Count("USER")); // one login for the three files
+        Assert.Equal(1, r.Preflights);
+        Assert.Equal(1, r.Fake.MaxConcurrent);
+        await Rig.EventuallyAsync(() => r.Lease.Holder == null && r.Fake.Current == 0, "lets go when nothing is left");
+    }
+
+    [Fact]
+    public async Task Someone_waiting_gets_the_ps5_between_files()
+    {
+        await using var r = await Rig.StartAsync();
+        r.Fake.PauseAfter(50_000);
+        var files = new List<(string Name, string Path)>();
+        foreach (var n in new[] { "a.pkg", "b.pkg", "c.pkg" }) files.Add((n, r.Put(n, 200_000, out _)));
+        await r.UntilAsync(() => r.Fake.DataPaused, what: "first file mid-way");
+        var browse = r.Lease.AcquireAsync("listing", CancellationToken.None);
+        Assert.False(browse.IsCompleted);
+
+        r.Fake.ReleaseData();
+        await using (await browse.WaitAsync(TimeSpan.FromSeconds(30), CancellationToken.None))
+        {
+            // The push finished the file it was on, closed its connection and let go: the PS5 is Browse's alone.
+            Assert.Equal(1, files.Count(f => r.MarkNow(f.Path, f.Name) == PushMark.Sent));
+            Assert.DoesNotContain(r.Service.Queue.Snapshot(), i => i.State == TransferState.Running);
+            await Rig.EventuallyAsync(() => r.Fake.Current == 0, "push connection closed");
+        }
+        await r.UntilAsync(() => files.All(f => r.MarkNow(f.Path, f.Name) == PushMark.Sent), what: "the rest sent after");
+        Assert.Equal(2, r.Count("USER")); // the two files after Browse share one connection again
+        Assert.Equal(1, r.Fake.MaxConcurrent);
+    }
+
+    [Fact]
     public async Task Push_off_mid_file_pauses_and_releases_the_lease()
     {
         await using var r = await Rig.StartAsync();

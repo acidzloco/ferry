@@ -9,6 +9,11 @@ public interface IItemLease : IAsyncDisposable
     /// <summary>Asked after a connection-level failure: null = the site is still there (retry as usual); otherwise the
     /// reason it is gone (e.g. "PS5 offline"), and the item pauses without spending that attempt.</summary>
     Task<string?> UnavailableReasonAsync(CancellationToken ct);
+
+    /// <summary>Asked when this item ended cleanly and <paramref name="next"/> is ready at once: return a lease for
+    /// <paramref name="next"/> to hand this one on — the gate and the open connection stay — or null to release as
+    /// usual (e.g. someone is waiting for the site). The default never hands on.</summary>
+    IItemLease? ContinueWith(TransferItem next) => null;
 }
 
 /// <summary>Entered before an item's first attempt; may wait (another holder) or throw

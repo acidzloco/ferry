@@ -132,6 +132,20 @@ internal sealed class FtpSession
             return true;
         }
 
+        try { return await DispatchAsync(cmd, arg, ct); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException
+                                  && !ct.IsCancellationRequested)
+        {
+            // A file operation failed (file in use, folder moved into itself, access denied…): refuse this command,
+            // keep the session. If the control connection itself broke, this reply throws and the session ends.
+            _server.Log($"{_user?.Name ?? "?"}: {cmd} failed ({e.GetType().Name})");
+            await ReplyAsync(550, "Requested action not taken.", ct);
+            return true;
+        }
+    }
+
+    private async Task<bool> DispatchAsync(string cmd, string arg, CancellationToken ct)
+    {
         switch (cmd)
         {
             case "USER": await UserAsync(arg, ct); break;
@@ -347,7 +361,7 @@ internal sealed class FtpSession
     private async Task RmdAsync(string arg, CancellationToken ct)
     {
         if (await DenyIfReadOnlyAsync(ct)) return;
-        if (Resolve(arg) is { } p && Fs.Stat(p) is { IsFolder: true } && !string.Equals(Path.GetFullPath(p), _vfs!.RootPath, StringComparison.OrdinalIgnoreCase))
+        if (Resolve(arg) is { } p && Fs.Stat(p) is { IsFolder: true } && !IsRoot(p))
         {
             try { Fs.DeleteFolder(p, recursive: false); await ReplyAsync(250, "Directory removed.", ct); }
             catch (IOException) { await ReplyAsync(550, "Directory not empty.", ct); }
@@ -355,10 +369,13 @@ internal sealed class FtpSession
         else await ReplyAsync(550, "No such directory.", ct);
     }
 
+    /// <summary>The user's root folder itself: never removed or renamed over FTP.</summary>
+    private bool IsRoot(string physical) => string.Equals(Path.GetFullPath(physical), _vfs!.RootPath, StringComparison.OrdinalIgnoreCase);
+
     private async Task RnfrAsync(string arg, CancellationToken ct)
     {
         if (await DenyIfReadOnlyAsync(ct)) return;
-        if (Resolve(arg) is { } p && Fs.Stat(p) != null)
+        if (Resolve(arg) is { } p && Fs.Stat(p) != null && !IsRoot(p))
         {
             _renameFrom = p;
             await ReplyAsync(350, "Ready for RNTO.", ct);

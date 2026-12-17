@@ -4,10 +4,17 @@ namespace Ferry.Core.Server;
 
 /// <summary>
 /// Maps FTP paths ("/a/b") onto a physical root folder and refuses anything that would leave it:
-/// "..", drive letters, UNC paths, NUL bytes, and links pointing outside the root.
+/// "..", drive letters, UNC paths, NUL bytes, and links pointing outside the root. Also refuses names Windows treats
+/// specially: device names (CON, NUL, COM1, "CON.txt"…) and names ending in a dot or space (Windows strips those, so
+/// "secret." would quietly mean "secret").
 /// </summary>
 public sealed class VirtualFileSystem
 {
+    /// <summary>Characters Windows doesn't allow in a name (&lt;&gt;"|?* and control characters); ':' and the separators
+    /// are handled separately.</summary>
+    private static readonly System.Buffers.SearchValues<char> ForbiddenInName = System.Buffers.SearchValues.Create(
+        OperatingSystem.IsWindows() ? "<>\"|?*" + string.Concat(Enumerable.Range(1, 31).Select(c => (char)c)) : "");
+
     private static readonly StringComparison PathComparison =
         OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
@@ -49,6 +56,7 @@ public sealed class VirtualFileSystem
                 continue;
             }
             if (seg.Trim('.', ' ').Length == 0) return false; // "...", " " etc. — Windows normalises these oddly
+            if (seg.EndsWith('.') || seg.EndsWith(' ') || IsDeviceName(seg) || seg.AsSpan().ContainsAny(ForbiddenInName)) return false;
             segments.Add(seg);
         }
 
@@ -66,6 +74,16 @@ public sealed class VirtualFileSystem
         if (!TryResolve(ftpPath, out var physical, out var virt) || _fs.Stat(physical) is not { IsFolder: true }) return false;
         Cwd = virt;
         return true;
+    }
+
+    /// <summary>CON, PRN, AUX, NUL, CONIN$, CONOUT$, COM0-9, LPT0-9 (also ¹²³), with any extension or trailing spaces.</summary>
+    internal static bool IsDeviceName(string segment)
+    {
+        var dot = segment.IndexOf('.');
+        var stem = (dot < 0 ? segment : segment[..dot]).TrimEnd(' ').ToUpperInvariant();
+        if (stem is "CON" or "PRN" or "AUX" or "NUL" or "CONIN$" or "CONOUT$") return true;
+        return stem.Length == 4 && (stem.StartsWith("COM", StringComparison.Ordinal) || stem.StartsWith("LPT", StringComparison.Ordinal))
+            && (char.IsAsciiDigit(stem[3]) || stem[3] is '¹' or '²' or '³');
     }
 
     private bool IsInsideRoot(string fullPath) =>

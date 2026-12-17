@@ -26,6 +26,17 @@ public sealed class RawFtp : IDisposable
         return await ReadReplyAsync();
     }
 
+    /// <summary>Sends raw bytes followed by CRLF and reads the reply.</summary>
+    public async Task<string> SendBytesAsync(byte[] line)
+    {
+        await _stream.WriteAsync(line);
+        await _stream.WriteAsync("\r\n"u8.ToArray());
+        return await ReadReplyAsync();
+    }
+
+    /// <summary>Writes bytes without a line end and without waiting for a reply.</summary>
+    public async Task WriteRawAsync(byte[] bytes) => await _stream.WriteAsync(bytes);
+
     public async Task<string> LoginAsync(string user = TestServer.User, string pass = TestServer.Pass)
     {
         await SendAsync("USER " + user);

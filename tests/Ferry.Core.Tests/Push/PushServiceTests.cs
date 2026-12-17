@@ -300,6 +300,35 @@ public class PushServiceTests
     }
 
     [Fact]
+    public async Task A_ps5_that_greets_late_gets_the_push_by_itself()
+    {
+        // Live: PS5 + ftpsrv starting up — connections accepted, no greeting for a while, then normal. With ftpsrv's one
+        // slot, any connection Ferry left open meanwhile would be served first and keep the PS5 busy for good.
+        await using var r = await Rig.StartAsync(before: x => { x.Fake.OneSlot = true; x.Fake.Silent = true; x.PreflightTime = x.Time; });
+        var p = r.Put("a.pkg", 50_000, out var data);
+        await r.UntilAsync(() => r.Service.Status == PushStatus.NotAnswering, step: 0.5, what: "not answering");
+        var first = r.Preflights;
+        await r.UntilAsync(() => r.Preflights >= first + 3, step: 0.5, what: "three more checks while it stays quiet");
+        await r.UntilAsync(() => r.Service.Status == PushStatus.NotAnswering && r.Lease.Holder == null, step: 0.5, what: "last check over");
+        r.Fake.Silent = false; // ftpsrv answers now; nobody touches Ferry
+        await r.UntilAsync(() => r.MarkNow(p, "a.pkg") == PushMark.Sent, step: 0.5, what: "pushed by itself");
+        Assert.Equal(data, File.ReadAllBytes(r.OnPs5("a.pkg")));
+        Assert.Equal(1, r.Count("USER"));
+    }
+
+    [Fact]
+    public async Task Not_answering_says_when_this_pc_holds_another_connection_to_the_ps5()
+    {
+        await using var r = await Rig.StartAsync(before: x => { x.Fake.OneSlot = true; x.PreflightTime = x.Time; });
+        using var other = new TcpClient(); // another program (or a stuck connection) on this PC has ftpsrv's slot
+        await other.ConnectAsync(System.Net.IPAddress.Loopback, r.Fake.Port);
+        await Rig.EventuallyAsync(() => r.Fake.Accepted == 1, "other connected");
+        r.Put("a.pkg", 1000, out _);
+        await r.UntilAsync(() => r.Service.Status == PushStatus.NotAnswering, step: 0.5, what: "not answering");
+        Assert.Contains(r.Log, l => l.Contains("not answering") && l.Contains("1 other connection from this PC"));
+    }
+
+    [Fact]
     public async Task Login_refused_stops_push_without_an_offline_loop()
     {
         await using var r = await Rig.StartAsync(profile: p => p with { Password = "salah" });

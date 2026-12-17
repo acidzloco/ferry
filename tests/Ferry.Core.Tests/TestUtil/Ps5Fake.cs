@@ -84,6 +84,13 @@ public sealed class Ps5Fake : IAsyncDisposable
     /// <summary>True: connections are accepted but never greeted (someone else is using ftpsrv).</summary>
     public volatile bool Silent;
 
+    /// <summary>True: like the real ftpsrv, one connection is served at a time and later ones wait, accepted but not
+    /// greeted, until it ends — in order; with <see cref="Silent"/> nobody is served (the PS5 is busy or still starting).
+    /// A connection its client left open is served in its turn and holds the PS5 from then on.</summary>
+    public volatile bool OneSlot;
+    private readonly SemaphoreSlim _slot = new(1, 1);
+    private long _ticket, _serving;
+
     private Ps5Fake(bool appe, bool size)
     {
         Root = Directory.CreateTempSubdirectory("ferry-ps5-").FullName;
@@ -216,11 +223,26 @@ public sealed class Ps5Fake : IAsyncDisposable
     private async Task SessionAsync(TcpClient client)
     {
         var ended = 0;
+        var holdsSlot = false;
         try
         {
             using (client)
             {
-                if (Silent)
+                if (OneSlot)
+                {
+                    var ticket = Interlocked.Increment(ref _ticket);
+                    while (Silent || Interlocked.Read(ref _serving) != ticket - 1 || !_slot.Wait(0))
+                    {
+                        if (Interlocked.Read(ref _serving) == ticket - 1 && ClosedByClient(client))
+                        {
+                            Interlocked.Increment(ref _serving); // its turn, but its client is gone: next
+                            return;
+                        }
+                        await Task.Delay(20, _stop.Token);
+                    }
+                    holdsSlot = true;
+                }
+                else if (Silent)
                 {
                     var sink = new byte[256];
                     while (await client.GetStream().ReadAsync(sink, _stop.Token) > 0) { }
@@ -236,7 +258,21 @@ public sealed class Ps5Fake : IAsyncDisposable
             }
         }
         catch (Exception) { /* connection gone */ }
-        finally { End(ref ended, client); }
+        finally
+        {
+            End(ref ended, client);
+            if (holdsSlot)
+            {
+                Interlocked.Increment(ref _serving);
+                _slot.Release();
+            }
+        }
+    }
+
+    private static bool ClosedByClient(TcpClient c)
+    {
+        try { return c.Client.Poll(0, SelectMode.SelectRead) && c.Client.Available == 0; }
+        catch (Exception) { return true; }
     }
 
     /// <summary>Client → server, one command line at a time; disabled commands are answered 502 here.</summary>

@@ -367,7 +367,14 @@ public sealed class TransferQueue : IAsyncDisposable
                         await SafeDisposeAsync(remote);
                         remote = null;
                         var fresh = _remoteFactory();
-                        await fresh.ConnectAsync(ct);
+                        try { await fresh.ConnectAsync(ct); }
+                        catch
+                        {
+                            // A half-made connection (TCP up, no greeting yet) must not stay open: on a PS5 it would be
+                            // served later and hold ftpsrv's only session.
+                            await SafeDisposeAsync(fresh);
+                            throw;
+                        }
                         remote = fresh;
                     }
                     var outcome = item.Direction == TransferDirection.Download

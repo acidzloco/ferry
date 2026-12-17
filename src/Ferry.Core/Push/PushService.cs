@@ -585,9 +585,11 @@ public sealed class PushService : IAsyncDisposable
     private void UpdateStatus()
     {
         string? log = null;
+        var notAnswering = false;
         lock (_lock)
         {
             var (status, text) = Compute();
+            notAnswering = status == PushStatus.NotAnswering;
             if (status != _status)
             {
                 log = status switch
@@ -599,6 +601,12 @@ public sealed class PushService : IAsyncDisposable
             }
             _status = status;
             _statusText = text;
+        }
+        if (log != null && notAnswering)
+        {
+            // Who has ftpsrv's one session? If it's this PC, say so (the preflight's own connection is closed by now).
+            var others = Ps5Preflight.OtherConnections(_profile.Host, _profile.Port);
+            if (others > 0) log += $" — {others} other {(others == 1 ? "connection" : "connections")} from this PC to it";
         }
         if (log != null) Log?.Invoke(log);
         Changed?.Invoke();

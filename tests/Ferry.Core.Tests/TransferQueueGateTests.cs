@@ -19,6 +19,7 @@ public class TransferQueueGateTests
         public bool Available = true;
         public Exception? Refuse;
         public int Entered, Released;
+        public int FailConnects; // the next N connects fail (the PS5 accepted TCP but never greeted, say)
 
         public ItemGate Gate => (item, ct) =>
         {
@@ -31,7 +32,8 @@ public class TransferQueueGateTests
         public Func<IRemoteFileSystem> Factory(MemoryServer server) => () =>
         {
             Log.Enqueue("open");
-            return new Tracked(server.Connect(), () => Log.Enqueue("close"));
+            return new Tracked(server.Connect(), () => Log.Enqueue("close"),
+                () => Interlocked.Decrement(ref FailConnects) >= 0 ? new IOException("Timed out waiting for the greeting.") : null);
         };
 
         private sealed class Lease(Recorder r, TransferItem item) : IItemLease
@@ -46,10 +48,10 @@ public class TransferQueueGateTests
         }
     }
 
-    private sealed class Tracked(IRemoteFileSystem inner, Action onClose) : IRemoteFileSystem
+    private sealed class Tracked(IRemoteFileSystem inner, Action onClose, Func<Exception?>? connectFails = null) : IRemoteFileSystem
     {
         private int _closed;
-        public Task ConnectAsync(CancellationToken ct) => inner.ConnectAsync(ct);
+        public Task ConnectAsync(CancellationToken ct) => connectFails?.Invoke() is { } e ? Task.FromException(e) : inner.ConnectAsync(ct);
         public bool IsConnected => inner.IsConnected;
         public string? Fingerprint => inner.Fingerprint;
         public Task<IReadOnlyList<RemoteEntry>> ListAsync(string path, CancellationToken ct) => inner.ListAsync(path, ct);
@@ -119,6 +121,20 @@ public class TransferQueueGateTests
         q.EnqueueUpload(File(dir, "b.bin", 1000, out _), "/b.bin");
         await DriveAsync(q, time);
         Assert.Equal(["gate-in", "open", "close", "gate-out:Completed", "gate-in", "open", "close", "gate-out:Completed"], rec.Log.ToArray());
+    }
+
+    [Fact]
+    public async Task A_connection_that_failed_to_connect_is_closed_too()
+    {
+        // A half-made connection left open would keep the PS5's only ftpsrv session busy.
+        using var dir = new TempDir();
+        var server = new MemoryServer();
+        var rec = new Recorder { FailConnects = 1 };
+        var time = new FakeTimeProvider();
+        await using var q = new TransferQueue(rec.Factory(server), 1, time: time, gate: rec.Gate);
+        q.EnqueueUpload(File(dir, "a.bin", 1000, out _), "/a.bin");
+        await DriveAsync(q, time);
+        Assert.Equal(["gate-in", "open", "close", "open", "close", "gate-out:Completed"], rec.Log.ToArray());
     }
 
     [Fact]

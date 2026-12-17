@@ -49,6 +49,15 @@ public sealed class TransferItem : INotifyPropertyChanged
     public TransferState State { get => _state; internal set => Set(ref _state, value); }
     public string? Error { get => _error; internal set => Set(ref _error, value); }
     public int Attempts { get => _attempts; internal set => Set(ref _attempts, value); }
+    /// <summary>Why the item failed (the last exception), set with <see cref="TransferState.Failed"/>.</summary>
+    public Exception? Failure { get; internal set; }
+    /// <summary>An existing target of exactly the same size that Ferry didn't write counts as already there
+    /// (<see cref="TransferState.Skipped"/> with <see cref="AlreadyThere"/>) instead of asking.</summary>
+    public bool SameSizeIsDone { get; set; }
+    /// <summary>Skipped because an equal-size file was already there.</summary>
+    public bool AlreadyThere { get; internal set; }
+    /// <summary>After an upload, read the file back and compare SHA-256 (slow on big files).</summary>
+    public bool VerifyReadBack { get; set; }
 
     public string Name => Path.GetFileName(Direction == TransferDirection.Upload ? LocalPath : RemotePath.Replace('/', Path.DirectorySeparatorChar));
 

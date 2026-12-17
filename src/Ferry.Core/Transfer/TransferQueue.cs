@@ -30,6 +30,13 @@ public sealed class TransferQueue : IAsyncDisposable
     private readonly Task[] _workers;
     private readonly Lock _itemsLock = new();
     private readonly IFileSystem _local;
+    private readonly ItemGate? _gate;
+
+    /// <summary>An item left Queued/Running for good or for now: Completed, Failed, Skipped, Cancelled, Paused or
+    /// NeedsDecision. Raised on a worker thread after the item's connection and gate were released.</summary>
+    public event Action<TransferItem>? ItemSettled;
+    /// <summary>The item's first write to the remote target succeeded (from then on, data there is Ferry's own).</summary>
+    public event Action<TransferItem>? TargetWriteStarted;
 
     private enum StopReason { None, Pause, Cancel }
 
@@ -50,9 +57,13 @@ public sealed class TransferQueue : IAsyncDisposable
         }
     }
 
+    /// <param name="gate">Optional per-item gate (e.g. a site's one-connection lease). With a gate every item opens its
+    /// own connection and closes it before the gate is released.</param>
     public TransferQueue(Func<IRemoteFileSystem> remoteFactory, int parallelism,
-        ConflictAction defaultConflict = ConflictAction.Ask, TimeProvider? time = null, IFileSystem? local = null)
+        ConflictAction defaultConflict = ConflictAction.Ask, TimeProvider? time = null, IFileSystem? local = null,
+        ItemGate? gate = null)
     {
+        _gate = gate;
         _local = local ?? LocalDiskFileSystem.Instance;
         if (parallelism < 1) throw new ArgumentOutOfRangeException(nameof(parallelism));
         _remoteFactory = remoteFactory;
@@ -63,8 +74,13 @@ public sealed class TransferQueue : IAsyncDisposable
 
     public ObservableCollection<TransferItem> Items { get; } = [];
 
-    public TransferItem EnqueueUpload(string localPath, string remotePath) =>
-        Enqueue(new TransferItem(TransferDirection.Upload, localPath, remotePath, _defaultConflict));
+    /// <param name="configure">Runs before the item is queued (e.g. its conflict rule or verify option).</param>
+    public TransferItem EnqueueUpload(string localPath, string remotePath, Action<TransferItem>? configure = null)
+    {
+        var item = new TransferItem(TransferDirection.Upload, localPath, remotePath, _defaultConflict);
+        configure?.Invoke(item);
+        return Enqueue(item);
+    }
 
     public TransferItem EnqueueDownload(string remotePath, string localPath) =>
         Enqueue(new TransferItem(TransferDirection.Download, localPath, remotePath, _defaultConflict));
@@ -213,7 +229,9 @@ public sealed class TransferQueue : IAsyncDisposable
             await foreach (var item in _channel.Reader.ReadAllAsync(_shutdown.Token))
             {
                 if (item.State != TransferState.Queued) continue;
-                remote = await RunItemAsync(item, remote);
+                remote = await RunItemAsync(item, _gate == null ? remote : null);
+                if (_gate != null) remote = null; // closed by RunItemAsync before the gate was released
+                ItemSettled?.Invoke(item);
             }
         }
         catch (OperationCanceledException) { /* shutdown */ }
@@ -229,10 +247,22 @@ public sealed class TransferQueue : IAsyncDisposable
         _running[item.Id] = control;
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(control.Token, _shutdown.Token);
         var ct = linked.Token;
-        item.State = TransferState.Running;
-        item.Error = null;
+        IItemLease? lease = null;
         try
         {
+            if (_gate != null)
+            {
+                try { lease = await _gate(item, ct); }
+                catch (SiteUnavailableException e)
+                {
+                    item.Error = e.Message;
+                    item.State = TransferState.Paused; // not the file's fault: no attempt spent
+                    return remote;
+                }
+            }
+            item.State = TransferState.Running;
+            item.Error = null;
+            item.Failure = null;
             while (true)
             {
                 item.Attempts++;
@@ -260,9 +290,17 @@ public sealed class TransferQueue : IAsyncDisposable
                     await SafeDisposeAsync(remote);
                     remote = null;
                     if (e is ResumeNotSupportedException) item.ForceRestart = true;
+                    if (lease != null && !IsPermanent(e) && await lease.UnavailableReasonAsync(ct) is { } gone)
+                    {
+                        item.Attempts--; // the site went away: not the file's fault
+                        item.Error = gone;
+                        item.State = TransferState.Paused;
+                        return remote;
+                    }
                     if (IsPermanent(e) || item.Attempts >= MaxAttempts)
                     {
                         item.Error = e.Message;
+                        item.Failure = e;
                         item.State = TransferState.Failed;
                         return remote;
                     }
@@ -291,7 +329,26 @@ public sealed class TransferQueue : IAsyncDisposable
         finally
         {
             _running.TryRemove(item.Id, out _);
+            if (lease != null)
+            {
+                // Every path (done, failed, paused, cancelled, shutdown): close the connection, then free the gate.
+                await SafeDisposeAsync(remote);
+                await lease.DisposeAsync();
+            }
         }
+    }
+
+    /// <summary>Reads the uploaded file back and compares SHA-256 with the local file (slow: reads the whole file).</summary>
+    private async Task<bool> SameContentAsync(IRemoteFileSystem remote, TransferItem item, CancellationToken ct)
+    {
+        using var localHash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+        using var remoteHash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+        var buffer = new byte[BufferSize];
+        await using (var file = _local.OpenRead(item.LocalPath, 0))
+            for (int n; (n = await file.ReadAsync(buffer, ct)) > 0;) localHash.AppendData(buffer, 0, n);
+        await using (var copy = await remote.OpenReadAsync(item.RemotePath, 0, ct))
+            for (int n; (n = await copy.ReadAsync(buffer, ct)) > 0;) remoteHash.AppendData(buffer, 0, n);
+        return localHash.GetHashAndReset().AsSpan().SequenceEqual(remoteHash.GetHashAndReset());
     }
 
     private static bool IsPermanent(Exception e) =>
@@ -364,6 +421,11 @@ public sealed class TransferQueue : IAsyncDisposable
         if (dst is { IsDirectory: true }) throw new IOException($"{item.RemotePath} is a folder on the server.");
         if (dst != null && !item.TargetStarted)
         {
+            if (item.SameSizeIsDone && dst.Size == local.Size)
+            {
+                item.AlreadyThere = true;
+                return TransferState.Skipped;
+            }
             switch (DecideExisting(item))
             {
                 case ConflictAction.Ask: return TransferState.NeedsDecision;
@@ -389,7 +451,9 @@ public sealed class TransferQueue : IAsyncDisposable
         {
             await using var file = _local.OpenRead(item.LocalPath, offset);
             await using var stream = await remote.OpenWriteAsync(item.RemotePath, offset, ct);
+            var first = !item.TargetStarted;
             item.TargetStarted = true;
+            if (first) TargetWriteStarted?.Invoke(item);
             item.ForceRestart = false;
             await CopyAsync(file, stream, item, offset, ct);
         }
@@ -397,6 +461,11 @@ public sealed class TransferQueue : IAsyncDisposable
         var after = await remote.StatAsync(item.RemotePath, ct);
         if (after?.Size != local.Size)
             throw new IOException($"Size mismatch after upload: server has {after?.Size}, expected {local.Size}.");
+        if (item.VerifyReadBack && !await SameContentAsync(remote, item, ct))
+        {
+            item.ForceRestart = true; // the copy is complete but wrong: next attempt writes it again from 0
+            throw new IOException("Checksum mismatch after upload.");
+        }
         return TransferState.Completed;
     }
 

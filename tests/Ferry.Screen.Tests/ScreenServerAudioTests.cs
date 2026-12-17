@@ -159,13 +159,34 @@ public class ScreenServerAudioTests
     }
 
     [Fact]
+    public async Task A_missing_frame_or_two_does_not_stop_sound()
+    {
+        // The encoder can return no frame when the GPU is busy (a game running): not a pause.
+        var clock = new FakeTimeProvider();
+        await using var h = await ScreenHost.StartAsync(o => o.ShareSound = true, clock);
+        await using var v = await Viewer(h, AudioViewer);
+        await Collect(v, l => l.Any(m => m is Audio));
+        h.Log.Unavailable = true; // no frames, the desktop is showing, and less than the grace passes on the clock
+        clock.Advance(ScreenServer.SoundPauseGrace - TimeSpan.FromMilliseconds(50));
+        var during = await Quiet(v, 300);
+        h.Log.Unavailable = false;
+        var after = await Frames(v, 5);
+        Assert.DoesNotContain(during.Concat(after), m => m is AudioState);
+        Assert.Equal(0, h.AudioLog.Stops);
+    }
+
+    [Fact]
     public async Task A_short_picture_pause_without_a_lock_still_stops_sound_and_logs_it()
     {
-        // Capture lost for a moment (display mode change, a fullscreen app): the picture pauses, so sound does too.
-        await using var h = await ScreenHost.StartAsync(o => o.ShareSound = true);
+        // Capture lost for a moment (display mode change, a fullscreen app): once the picture is gone for the grace,
+        // sound pauses too, and comes back with the first new frame.
+        var clock = new FakeTimeProvider();
+        await using var h = await ScreenHost.StartAsync(o => o.ShareSound = true, clock);
         await using var v = await Viewer(h, AudioViewer);
         await Collect(v, l => l.Any(m => m is Audio));
         h.Log.Unavailable = true; // no picture, desktop not locked
+        await Quiet(v, 100); // the loop sees the missing picture
+        clock.Advance(ScreenServer.SoundPauseGrace + TimeSpan.FromMilliseconds(50));
         await Collect(v, l => l.Contains(new AudioState(false)));
         Assert.Contains(h.Activity, a => a.Contains("picture paused"));
         Assert.Contains(h.Activity, a => a.Contains("sound off"));

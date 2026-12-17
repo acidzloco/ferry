@@ -28,7 +28,7 @@ public sealed class FtpServer : IAsyncDisposable
         Users = users;
         Certificate = certificate;
         IsTrusted = isTrusted;
-        Throttle = new LoginThrottle();
+        Throttle = new LoginThrottle(time: options.Time);
         PassivePorts = new PassivePortPool(options.PassiveFirst, options.PassiveLast);
     }
 

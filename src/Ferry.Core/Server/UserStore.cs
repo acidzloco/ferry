@@ -62,6 +62,11 @@ public sealed class UserStore
         }
     }
 
+    public bool Contains(string name)
+    {
+        lock (_lock) return _users.Any(u => Same(u.Name, name));
+    }
+
     public FtpUser? Authenticate(string name, string password)
     {
         FtpUser? user;

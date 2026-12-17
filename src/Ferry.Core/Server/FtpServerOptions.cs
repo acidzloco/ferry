@@ -36,6 +36,8 @@ public sealed class FtpServerOptions
     public int MaxAddressesPerUser { get; set; } = 2;
     /// <summary>Where completed changes are recorded (who, when, path); null records nothing.</summary>
     public WriteLog? WriteLog { get; set; }
+    /// <summary>The clock for login throttling (tests use a fake one).</summary>
+    public TimeProvider Time { get; set; } = TimeProvider.System;
     /// <summary>Test aid: commands answered with 502, to emulate limited servers.</summary>
     internal HashSet<string> DisabledCommands { get; } = new(StringComparer.OrdinalIgnoreCase);
 }

@@ -213,10 +213,14 @@ internal sealed class FtpSession
     private async Task<bool> PassAsync(string password, CancellationToken ct)
     {
         if (_pendingUser == null) { await ReplyAsync(503, "Send USER first.", ct); return true; }
+        // Guesses spread over many addresses still meet a per-account brake (right or wrong password alike).
+        var wait = _server.Throttle.AccountDelay(_pendingUser);
+        if (wait > TimeSpan.Zero) await Task.Delay(wait, _server.Throttle.Time, ct);
         var user = _server.Users.Authenticate(_pendingUser, password);
         if (user == null || Fs.Stat(user.RootPath) is not { IsFolder: true })
         {
             _server.Throttle.RecordFailure(_remote.Address);
+            if (_server.Users.Contains(_pendingUser)) _server.Throttle.RecordAccountFailure(_pendingUser);
             _server.Log($"Failed login for '{_pendingUser}' from {_remote.Address}");
             _pendingUser = null;
             await ReplyAsync(530, "Login incorrect.", ct);

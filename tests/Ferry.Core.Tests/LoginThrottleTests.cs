@@ -82,4 +82,21 @@ public class LoginThrottleTests
         for (var i = 0; i < 5; i++) t.RecordFailure(IPAddress.Parse("::ffff:8.8.8.8"));
         Assert.True(t.IsBlocked(Ip));
     }
+
+    [Fact]
+    public void Failures_on_one_account_from_many_addresses_slow_that_account_down()
+    {
+        // One attacker with a /48 has 65,536 /64s: the per-address block alone doesn't slow them.
+        var clock = new FakeTimeProvider();
+        var t = new LoginThrottle(time: clock);
+        for (var i = 0; i < 5; i++) t.RecordAccountFailure("ali");
+        Assert.Equal(TimeSpan.Zero, t.AccountDelay("ali"));      // a few typos cost nothing
+        t.RecordAccountFailure("ali");
+        Assert.Equal(TimeSpan.FromSeconds(1), t.AccountDelay("ALI"));
+        for (var i = 0; i < 10; i++) t.RecordAccountFailure("ali");
+        Assert.Equal(LoginThrottle.MaxAccountDelay, t.AccountDelay("ali")); // capped: slowed, never locked out
+        Assert.Equal(TimeSpan.Zero, t.AccountDelay("abu"));      // other accounts unaffected
+        clock.Advance(TimeSpan.FromMinutes(16));
+        Assert.Equal(TimeSpan.Zero, t.AccountDelay("ali"));      // forgotten after the window
+    }
 }

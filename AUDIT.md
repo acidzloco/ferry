@@ -54,9 +54,10 @@ Every line has tests; the 0.8.0 audit added the ones marked ★.
 7. Outside the trusted network: AUTH TLS before USER/PASS, **and file data only over TLS (PROT P)** — a PROT C data
    command gets 521 before any byte moves or any file is opened ★.
 8. A data connection is only accepted from / made to the control connection's address, never to a port below 1024
-   (no FTP bounce, no PASV theft) ★.
-9. Wrong passwords are throttled (5 per address per window; IPv6 counted per /64; the table is bounded and pruned) ★
-   and never logged.
+   (no FTP bounce; a PASV port taken by another address is refused, and a failed upload leaves the file as it was) ★.
+9. Wrong passwords are throttled: 5 per address per window (IPv6 counted per /64; the table is bounded and pruned),
+   and per account from any address — after 5 failures in 15 minutes every login for that account waits 1 s, doubling
+   to 8 s (slowed, never locked out) ★. Passwords are never logged.
 10. A server whose certificate or host key changed is never trusted silently.
 11. Saved passwords and device keys live only in `secrets.dat` (DPAPI). No password or one-time code reaches any file
     Ferry writes — checked end to end over every file in the data folder ★.
@@ -87,8 +88,14 @@ Every line has tests; the 0.8.0 audit added the ones marked ★.
 - **Local attacker races the jail.** Someone already on the PC who swaps a folder for a junction *between* the path
   check and the open can win the race (check-then-open on Windows). Cost: needs local access, which already gives them
   the files. Swaps between commands are refused (tested).
-- **Botnet vs. throttle.** The throttle counts per address (/64 for IPv6) with a bounded table; a large botnet gets 5
-  tries per address. Mitigation: strong passwords, TLS, trusted-network-only default.
+- **Distributed guessing.** One attacker with an IPv6 /48 (free tunnels, many VPS plans) has 65,536 /64 sources, so
+  the per-address block alone doesn't stop them; the per-account brake (≤ 8 s per try, at most 50 connections at once)
+  limits them to roughly 6 guesses a second per account. Use a long password; keep the default trusted-network-only
+  setting unless the server must be reachable from the internet. No lockout on purpose (it would let anyone lock the
+  owner out).
+- **PASV from the same address.** Another device behind the same public address (shared NAT, CGNAT) can still reach a
+  PASV port first: the data TLS session is not tied to the control session. The real client gets 425 and the file is
+  untouched (tested), but a download's data could go to that device. Outside the LAN use Tailscale.
 - **Loopback counts as local.** A local tunnel (ngrok etc.) on the PC makes outside clients look local, so the TLS
   rules don't apply. Running such a tunnel is the owner's choice.
 - **Remote screen on an untrusted network.** It is meant for the home network / Tailscale; the default refuses others.

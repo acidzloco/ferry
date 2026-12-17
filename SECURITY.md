@@ -11,8 +11,9 @@ you talk about the problem in public.
 
 **Never put secrets in a report or an issue**: no passwords, one-time screen codes, private
 keys, `secrets.dat`, `users.json` or `server.pfx` contents, real host names or public IP
-addresses. Logs from `%AppData%\Ferry\logs` are safe to share (they never contain passwords
-or codes), but look them over first.
+addresses. Logs from `%AppData%\Ferry\logs` never contain passwords or codes, but they do contain
+user names, folder paths and client IP addresses: don't post them in public — attach them to the
+private report, after looking them over.
 
 ## In scope
 

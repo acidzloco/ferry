@@ -1,4 +1,4 @@
-# Ferry
+# <img src="docs/ferry-logo.svg" width="104" align="center" alt="Ferry logo"> Ferry
 
 Your own WinSCP-style file mover: **FTP/FTPS/SFTP client and FTP/FTPS server in one app**,
 for Windows and Android (macOS later). Move files between your PCs, phone and a jailbroken PS5

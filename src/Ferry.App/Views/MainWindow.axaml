@@ -9,10 +9,8 @@
                        IsBackButtonVisible="False" OpenPaneLength="220">
     <ui:FANavigationView.PaneHeader>
       <StackPanel Orientation="Horizontal" Spacing="10" Margin="16,14,0,10" VerticalAlignment="Center">
-        <Border Width="28" Height="28" CornerRadius="8" Background="{DynamicResource Ferry.Mint}">
-          <TextBlock Text="F" FontWeight="Bold" FontSize="16" Foreground="{DynamicResource Ferry.OnMint}"
-                     HorizontalAlignment="Center" VerticalAlignment="Center" />
-        </Border>
+        <Image x:Name="FerryMark" Source="avares://Ferry.App/Assets/ferry.png" Width="28" Height="28" Stretch="Uniform"
+               RenderOptions.BitmapInterpolationMode="HighQuality" VerticalAlignment="Center" />
         <TextBlock Text="Ferry" FontSize="19" FontWeight="SemiBold" Foreground="{DynamicResource Ferry.Ink}" VerticalAlignment="Center" />
       </StackPanel>
     </ui:FANavigationView.PaneHeader>

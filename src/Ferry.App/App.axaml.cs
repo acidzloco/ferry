@@ -1,4 +1,4 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
@@ -52,6 +52,10 @@ public partial class App : Application
 
     /// <summary>Finds and starts Moonlight / chiaki-ng / PS Remote Play for "Play" (set by the platform head).</summary>
     public static Func<Services.IAppLauncher>? CreateLauncher { get; set; }
+
+    /// <summary>Opens the AI helpers pipe for a serve loop (stream, client pid, ct) and returns what closes it (set by the
+    /// platform head; null = no AI helpers on this platform).</summary>
+    public static Func<Func<Stream, int, CancellationToken, Task>, IAsyncDisposable>? CreateMcpPipe { get; set; }
 
     /// <summary>Command-line arguments (e.g. --tray when started at sign-in).</summary>
     public static string[] LaunchArgs { get; set; } = [];

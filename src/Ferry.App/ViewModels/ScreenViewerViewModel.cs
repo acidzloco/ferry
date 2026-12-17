@@ -244,6 +244,9 @@ public sealed partial class ScreenViewerViewModel : ObservableObject, IAsyncDisp
     {
         if (_audio is not { Playing: true } audio) return "";
         if (_soundProblem is { } problem) return problem;
+        // Silence on the host sends nothing, and the offset below only changes when a packet arrives: say so rather
+        // than show a stale number.
+        if (audio.LastPacketMs is not { } last || audio.Now - last > 1000) return "no sound coming in";
         var offset = audio.OffsetMs;
         if (audio.OverCap != _overCapLogged)
         {

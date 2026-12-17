@@ -20,10 +20,10 @@ public class VersionTests
     }
 
     [Fact]
-    public void Version_is_0_7_0()
+    public void Version_is_0_7_1()
     {
-        Assert.Equal("0.7.0", ProductVersion());
-        Assert.Equal("Ferry 0.7.0", SettingsViewModel.AppVersionText);
+        Assert.Equal("0.7.1", ProductVersion());
+        Assert.Equal("Ferry 0.7.1", SettingsViewModel.AppVersionText);
     }
 
     [Fact]

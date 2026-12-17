@@ -107,6 +107,52 @@ public class WindowsAudioTests
     }
 
     [Fact]
+    public async Task Short_buffers_half_flagged_silent_still_make_a_packet_every_20_ms()
+    {
+        // The owner's PC: 5 ms loopback buffers, every other one flagged Silent while a video plays.
+        var clock = new FakeTimeProvider();
+        var cap = new FakeCapture(48000, 2);
+        var src = new WasapiLoopbackSource(() => cap, new FakeNotifier(), clock);
+        src.Start();
+        long pos = 0;
+        for (var i = 0; i < 200; i++) // 1 s
+        {
+            clock.Advance(TimeSpan.FromMilliseconds(5));
+            if (i % 2 == 0) cap.Raise(Tone(48000, 2, 5, ref pos));
+            else { cap.Raise(new float[240 * 2], silentFlag: true); pos += 240; }
+        }
+        Assert.Equal(50, src.Stats.Packets);
+        var packets = new List<EncodedAudio>();
+        for (var i = 0; i < 50; i++) packets.Add(await src.NextAsync(CancellationToken.None).AsTask().WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Equal(Enumerable.Range(0, 50).Select(i => i * 20L), packets.Select(p => p.PtsMs));
+        src.Stop();
+    }
+
+    [Fact]
+    public void Sound_then_silence_then_sound_skips_only_the_silent_frames()
+    {
+        var clock = new FakeTimeProvider();
+        var cap = new FakeCapture(48000, 2);
+        var src = new WasapiLoopbackSource(() => cap, new FakeNotifier(), clock);
+        src.Start();
+        long pos = 0;
+        void Feed(int ms, bool sound)
+        {
+            for (var i = 0; i < ms / 5; i++)
+            {
+                clock.Advance(TimeSpan.FromMilliseconds(5));
+                if (sound) cap.Raise(Tone(48000, 2, 5, ref pos));
+                else { cap.Raise(new float[240 * 2], silentFlag: true); pos += 240; }
+            }
+        }
+        Feed(200, true);   // 10 frames
+        Feed(1000, false); // a pause in the video: nothing sent
+        Feed(200, true);   // 10 frames
+        Assert.InRange(src.Stats.Packets, 20, 21); // the frame where sound fades into silence may carry a tail
+        src.Stop();
+    }
+
+    [Fact]
     public void Missing_callbacks_send_nothing()
     {
         var src = new WasapiLoopbackSource(() => new FakeCapture(48000, 2), new FakeNotifier(), new FakeTimeProvider());

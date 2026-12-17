@@ -120,4 +120,27 @@ public class JailedFileSystemTests
         Refused(() => fs.OpenWriteAt(dir.Combine("a.txt:secret"), 0).Dispose());
         Refused(() => fs.OpenWriteAt(dir.Path + "\\x\u202Etxt.exe", 0).Dispose());
     }
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern uint GetShortPathNameW(string longPath, System.Text.StringBuilder shortPath, uint size);
+
+    [Fact]
+    public void A_short_name_is_the_same_destination_as_the_long_name()
+    {
+        // LONGFO~1\x.txt and LongFolderNameHere\x.txt are one file: they must be one lock, or "busy" would miss the other
+        // writer. (GetFullPath expands existing 8.3 names on Windows; this pins it.)
+        if (!OperatingSystem.IsWindows()) return;
+        using var dir = new TempDir();
+        var root = dir.Combine("ai");
+        var longDir = Path.Combine(root, "LongFolderNameHere");
+        Directory.CreateDirectory(longDir);
+        File.WriteAllText(Path.Combine(longDir, "LongFileNameHere.txt"), "x");
+        var sb = new System.Text.StringBuilder(1024);
+        Assert.True(GetShortPathNameW(Path.Combine(longDir, "LongFileNameHere.txt"), sb, 1024) > 0);
+        var shortPath = sb.ToString();
+        if (shortPath.EndsWith("LongFileNameHere.txt", StringComparison.OrdinalIgnoreCase)) return; // no 8.3 names on this volume
+        Assert.Equal(DestinationKey.Local(Path.Combine(longDir, "LongFileNameHere.txt")), DestinationKey.Local(shortPath));
+        var fs = new JailedFileSystem(() => [new AiFolder("AI", root, ReadOnly: false)]);
+        Assert.Equal("AI", fs.FolderOf(shortPath).Name);
+    }
 }

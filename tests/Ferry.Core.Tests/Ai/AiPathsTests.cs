@@ -17,6 +17,8 @@ public class AiPathsTests
     [InlineData("a\u2066b")]
     [InlineData("a\nb")]
     [InlineData("a\u0000b")]
+    [InlineData("a.txt\U000E0041")]
+    [InlineData("x\U000E0001")]
     public void Refuses_for_both_sides(string path)
     {
         Assert.Equal(AiText.OutsideReach, Assert.Throws<AiRefusedException>(() => AiPaths.Segments(path, local: true)).Message);
@@ -59,5 +61,12 @@ public class AiPathsTests
         Assert.Equal("/data/ferry/games/x.pkg", AiPaths.RemoteJoin("/data/ferry/", ["games", "x.pkg"]));
         Assert.Equal("/games/x.pkg", AiPaths.RemoteJoin("/", ["games", "x.pkg"]));
         Assert.Equal("/data/ferry", AiPaths.RemoteJoin("/data/ferry", []));
+    }
+
+    [Fact]
+    public void A_lone_surrogate_half_is_refused() // (as a Fact: test-case serialization would replace the half)
+    {
+        Assert.Throws<AiRefusedException>(() => AiPaths.Segments("d\uD800e", local: true));
+        Assert.Throws<AiRefusedException>(() => AiPaths.Segments("d\uDC00e", local: false));
     }
 }

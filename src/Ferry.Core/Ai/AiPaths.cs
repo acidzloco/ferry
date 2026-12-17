@@ -27,8 +27,7 @@ public static class AiPaths
     private static bool Allowed(string seg, bool local)
     {
         if (seg.Length == 0 || seg is "." or "..") return false;
-        foreach (var c in seg)
-            if (c is '\\' or ':' || SafeText.IsHidden(c)) return false;
+        if (seg.AsSpan().IndexOfAny('\\', ':') >= 0 || SafeText.HasHidden(seg)) return false;
         if (!local) return true;
         if (seg.EndsWith('.') || seg.EndsWith(' ')) return false;
         if (seg.AsSpan().IndexOfAny(InvalidLocal) >= 0) return false;

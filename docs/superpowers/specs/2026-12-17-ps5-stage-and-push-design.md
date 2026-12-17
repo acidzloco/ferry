@@ -51,7 +51,7 @@ files into the staging folder on the PC (Browse or Explorer).
   policy), `FtpRemote` (FluentFTP; homebrew compatibility: no MLSD/EPSV, maybe no SIZE/APPE), `ConnectionViewModel`
   (Browse keeps one listing connection open + queue workers open their own — **today that is already 2 connections
   to a PS5**), `SiteKind.PS5` and the PS5 preset (MaxConnections 1), the server's write record (STOR vs
-  STOR (incomplete)), `FtpServerOptions.HomebrewCompat` (emulates ftpsrv in tests).
+  STOR (incomplete)), `FtpServerOptions.LegacyMode` (emulates ftpsrv in tests).
 - Tests on loopback only, with fake clocks for anything timed (owner rule). No real PS5 in automated tests; the owner
   runs a short live checklist on the console.
 - Logs never contain file contents; paths and names are fine (as today).
@@ -82,8 +82,10 @@ files into the staging folder on the PC (Browse or Explorer).
 
 ### Offline (Core)
 
-- Before taking the connection: a **TCP connect preflight with a ~2 s timeout** (fake clock in tests). Refused or
-  timed out → "PS5 offline", no FTP attempt, nothing counted against the file's retries.
+- Preflight, **under the lease** (so it never makes a second connection): TCP connect **and the FTP `220` greeting**
+  within ~2 s (fake clock in tests). Refused / timed out → "PS5 offline"; connected but no greeting (another device
+  is talking to ftpsrv directly) → "PS5 not answering (busy?)"; both go on the offline schedule, no retries used
+  (*call*). The PS5 card's Online/Offline comes from the last preflight; there is no separate status probe.
 - While files are waiting and the PS5 is offline, Push re-checks on a schedule: 10 s, then 30 s, then every 60 s;
   back to 10 s when something new fails or a new file is staged (*owner*). It never gives up while Push is on.
 - **Logging** (*owner*): one log/activity line **per change of push state** (online → offline → pushing → all sent →
@@ -93,7 +95,9 @@ files into the staging folder on the PC (Browse or Explorer).
   |---|---|---|
   | TCP connect refused / timed out (preflight ~2 s) | **PS5 offline**, re-check on the schedule | none used |
   | Login refused (530 / 534) | **"login refused"** — a configuration error; **Push stops** for this site until the owner fixes the site and turns Push on again | none, no offline loop |
-  | 550 on CWD / SIZE / STOR of the **target folder** at the start of a push | try **MKD once** (creating missing parents); MKD fails → **"target folder problem: <server reply>"**, **Push paused** for this site | none, no offline loop |
+  | 550 on CWD of the **target folder** (it doesn't exist) | try **MKD once** (creating missing parents); MKD fails → **"target folder problem: <server reply>"**, **Push paused** for this site | none, no offline loop |
+  | 550 on **STOR/APPE into an existing target folder** at the start of a file (disk full, write-protected) | **"target folder problem: <server reply>"**, Push paused | none |
+  | 550 on **SIZE / listing of a file** | normal: the file isn't on the PS5 yet → push it (*call*) | — |
   | 550 or other error **mid-file** | normal per-file rules (5 attempts 1/2/4/8 s, resume; permanent → the file shows Failed with the server's text; owner can Retry) | per file |
   | Connection lost mid-file, then preflight fails | back to the offline schedule | the lost attempt isn't counted |
 
@@ -107,8 +111,11 @@ files into the staging folder on the PC (Browse or Explorer).
 - **Server uploads**: the FTP server raises an in-process "file written" event with the physical path and
   complete/incomplete (the same signal that writes `STOR` vs `STOR (incomplete)` to the write log; also APPE and
   RNTO). A file under a staging folder is pushed **only after a complete event**, and is held back while any session
-  is still writing it. An incomplete upload is **not** pushed (the phone can resume it; the next complete event
-  releases it).
+  is still writing it, **and** it must also pass the local-drop check below (5 s stable, no open handle — covers a
+  phone that cancels cleanly, which FTP can't tell from a finished upload) (*call*). An incomplete upload is **not**
+  pushed: the "incomplete" mark is **saved in the push record** and beats the local-drop rule on rescans and after a
+  restart; the file shows "waiting for the upload to finish" until a complete event arrives or the owner presses
+  **"Push anyway"** (*call*).
 - **Local drops** (Browse/Explorer, or files present at start-up): ready when **unchanged (size + last-write) for 5 s
   and openable with no other handle** (exclusive open succeeds). FileSystemWatcher + a rescan on start and every 60 s
   (watchers miss events).
@@ -116,15 +123,23 @@ files into the staging folder on the PC (Browse or Explorer).
   can't see or edit it): relative path + size + last-write + when sent + verified how. A changed file (size or
   last-write differs) is pushed again. Never stores contents or checksums of other people's files beyond what verify
   needs.
+- The same record also keeps, **per file version** (path + size + last-write), survives restarts (*call*):
+  "push in progress" (Ferry started writing this version on the PS5 — the only case where resume is allowed, see
+  below), "incomplete upload" (held), and the owner's **Cancel / Skip** and a **Failed** result. A remembered choice
+  stands until the file changes or the owner presses Retry, so rescans never bring a skipped file back.
 
 ### Push behaviour (Core)
 
 - Order: oldest ready file first (*call*), one at a time.
-- Target exists on the PS5:
-  - smaller → resume (APPE); no APPE → restart from 0;
-  - same size → mark sent (already there), no transfer (*owner*; the optional read-back verify covers doubt);
-  - **bigger → don't touch**: the file shows "PS5 has a bigger file — choose" with Overwrite / Skip in the queue
-    (*owner*: the owner decides, never automatic).
+- Target exists on the PS5 (*owner*, after the builder check — resuming data Ferry didn't write can corrupt a pkg:
+  APPE adds new bytes after old content and the size check then passes):
+  - the push record shows **Ferry started this exact version** (same size + last-write) and was interrupted →
+    **resume** (APPE from the PS5's size); no APPE → restart from 0;
+  - the record shows **Ferry pushed an earlier version** there → **send from 0, overwriting** (Ferry's own file);
+  - **same size, no record** → mark sent (already there), no transfer; the optional read-back verify covers doubt;
+  - **any other size, origin unknown** (smaller or bigger, no record) → **never touched**: the file shows "PS5 already
+    has a different <name> — choose" with **Overwrite / Skip** in the queue; the owner decides.
+  - Accepted cost: if `%AppData%\Ferry\push` is lost, Ferry asks about those files instead of resuming.
 - Mid-file errors: existing queue schedule (5 attempts, 1/2/4/8 s), resume from the PS5's size. Connection loss that
   turns out to be the PS5 going offline drops back to the offline schedule without using up attempts.
 - **Verify**: size on the PS5 (SIZE, or the listing when SIZE is missing) must equal the staged size, else the file is
@@ -148,7 +163,7 @@ files into the staging folder on the PC (Browse or Explorer).
 
 ## Testing (what the plan must cover; loopback + fake clocks)
 
-- **PS5 fake**: a loopback single-connection FTP server (Ferry's own server in HomebrewCompat mode or a dedicated
+- **PS5 fake**: a loopback single-connection FTP server (Ferry's own server in LegacyMode or a dedicated
   fake) that **records concurrent TCP connections**, can refuse new connections (offline), can answer 550 (offline
   simulation), can drop mid-transfer, and can run with or without SIZE/APPE.
 - **Key test (owner)**: push + Browse listing + a forced retry running together → **max concurrent connections == 1**.
@@ -165,7 +180,9 @@ files into the staging folder on the PC (Browse or Explorer).
   local drop waits 5 s stable + no open handle; ignored names/Hidden+System/links never pushed; nothing outside the
   staging folder is ever read.
 - Resume: drop mid-file → resumes with APPE from the PS5's size; no-APPE server → restarts from 0; verify size.
-- Bigger file on PS5 → waits for the owner; same size → marked sent without transfer.
+- A smaller or bigger file Ferry didn't write → waits for Overwrite/Skip, never APPE (would corrupt); Ferry's own
+  earlier version → sent from 0; same size, no record → marked sent without transfer.
+- Skip / Cancel / Failed and "incomplete upload" holds survive a rescan and a restart; a changed file clears them.
 - Sent record survives restart; changed file is pushed again; staged files are never deleted.
 - Idle release: Browse releases the PS5 connection after 10 s idle (fake clock) and reconnects on next use.
 - PC sites unchanged: Browse keeps its connection and parallel transfers exactly as today.

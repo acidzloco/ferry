@@ -62,6 +62,19 @@ public sealed class ServerFixture : IAsyncDisposable
 public class ServerViewModelTests
 {
     [Fact]
+    public async Task Changes_in_shared_folders_are_recorded_in_the_logs_folder()
+    {
+        await using var f = new ServerFixture();
+        await f.Vm.AddUserAsync("ali", "rahsia123", f.Share.Path, false);
+        await f.Vm.StartCommand.ExecuteAsync(null);
+        await using (var r = await f.LoginAsync()) await r.CreateDirectoryAsync("/baru", CancellationToken.None);
+        var log = File.ReadAllText(Path.Combine(new AppPaths(f.Dir.Path).Logs, "server-writes.log"));
+        Assert.Contains("\tali\t", log);
+        Assert.Contains("\tMKD\t/baru", log);
+        await f.Vm.StopCommand.ExecuteAsync(null);
+    }
+
+    [Fact]
     public async Task A_folder_that_would_expose_the_PC_is_refused_with_the_reason()
     {
         if (!OperatingSystem.IsWindows()) return;

@@ -21,6 +21,18 @@ public sealed class RawFtp : IDisposable
         return (c, await c.ReadReplyAsync());
     }
 
+    /// <summary>Connects to the loopback server from another local address (e.g. 127.0.0.2: "another PC").</summary>
+    public static async Task<RawFtp> ConnectFromAsync(IPAddress local, int port)
+    {
+        var c = new RawFtp();
+        c._tcp.Client.Bind(new IPEndPoint(local, 0));
+        await c._tcp.ConnectAsync("127.0.0.1", port);
+        c._stream = c._tcp.GetStream();
+        c._reader = new StreamReader(c._stream, new UTF8Encoding(false));
+        await c.ReadReplyAsync();
+        return c;
+    }
+
     public async Task<string> SendAsync(string command)
     {
         var bytes = Encoding.UTF8.GetBytes(command + "\r\n");

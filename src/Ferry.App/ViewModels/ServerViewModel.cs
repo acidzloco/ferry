@@ -163,6 +163,7 @@ public sealed partial class ServerViewModel : ObservableObject, IAsyncDisposable
         Fingerprint = CertificateProvider.Fingerprint(_certificate);
         var options = s.ToOptions();
         if (_trust != null) options.Trust = _trust;
+        options.WriteLog = new WriteLog(_paths.ServerWrites);
         ConfigureOptions?.Invoke(options);
         var server = new FtpServer(options, _users, _certificate);
         server.Activity += message => _ui.Post(() => AddActivity(message));

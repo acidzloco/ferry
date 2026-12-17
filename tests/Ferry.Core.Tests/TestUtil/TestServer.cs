@@ -21,6 +21,9 @@ public sealed class TestServer : IAsyncDisposable
     public FtpServerOptions Options { get; }
     public X509Certificate2 Certificate => SharedCert.Value;
     public int Port => Server.Port;
+    private readonly System.Collections.Concurrent.ConcurrentQueue<string> _activity = new();
+    /// <summary>Everything the server logged so far.</summary>
+    public IReadOnlyCollection<string> Activity => _activity.ToArray();
 
     public TestServer(Action<FtpServerOptions>? configure = null, Func<IPAddress, bool>? isLan = null, bool readOnly = false)
     {
@@ -34,6 +37,7 @@ public sealed class TestServer : IAsyncDisposable
         Server = isLan == null
             ? new FtpServer(Options, Users, Certificate)
             : new FtpServer(Options, Users, Certificate, isLan);
+        Server.Activity += _activity.Enqueue;
     }
 
     public static async Task<TestServer> StartAsync(Action<FtpServerOptions>? configure = null, Func<IPAddress, bool>? isLan = null, bool readOnly = false)

@@ -30,6 +30,12 @@ public sealed class FtpServerOptions
     public TimeSpan LoginTimeout { get; set; } = TimeSpan.FromSeconds(60);
     public int MaxConnections { get; set; } = 50;
     public int MaxConnectionsPerIp { get; set; } = 10;
+    /// <summary>Logged-in sessions one account may have at once (a client opens a few for parallel transfers).</summary>
+    public int MaxSessionsPerUser { get; set; } = 8;
+    /// <summary>Different addresses one account may be logged in from at once, so a shared login can't serve a crowd.</summary>
+    public int MaxAddressesPerUser { get; set; } = 2;
+    /// <summary>Where completed changes are recorded (who, when, path); null records nothing.</summary>
+    public WriteLog? WriteLog { get; set; }
     /// <summary>Test aid: commands answered with 502, to emulate limited servers.</summary>
     internal HashSet<string> DisabledCommands { get; } = new(StringComparer.OrdinalIgnoreCase);
 }

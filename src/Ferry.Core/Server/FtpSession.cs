@@ -32,7 +32,7 @@ internal sealed class FtpSession
     private FtpUser? _user;
     private VirtualFileSystem? _vfs;
     private long _restOffset;
-    private string? _renameFrom;
+    private string? _renameFrom, _renameFromVirtual;
     private TcpListener? _pasvListener;
     private int _pasvPort;
     private IPEndPoint? _activeEndpoint;
@@ -52,6 +52,8 @@ internal sealed class FtpSession
     private DateTimeOffset Since { get; } = DateTimeOffset.UtcNow;
 
     public IPAddress RemoteAddress => _remote.Address;
+
+    internal string? UserName => _user?.Name;
 
     public SessionInfo Info => new(Id, _remote, _user?.Name, _tls, _currentTransfer, Since);
 
@@ -234,7 +236,19 @@ internal sealed class FtpSession
             await ReplyAsync(530, "This account's shared folder is not allowed; the server owner must change it.", ct);
             return true;
         }
-        _user = user;
+        string? busy;
+        lock (_server.LoginGate)
+        {
+            busy = _server.LoginRefusal(this, user.Name);
+            if (busy == null) _user = user;
+        }
+        if (busy != null)
+        {
+            _server.Log($"{user.Name}: login from {_remote.Address} refused — the account {busy}");
+            _pendingUser = null;
+            await ReplyAsync(530, "This account is already in use (too many sessions or another place).", ct);
+            return true;
+        }
         _vfs = new VirtualFileSystem(user.RootPath, Fs);
         _server.Log($"{user.Name} logged in from {_remote.Address}{(_tls ? " (TLS)" : "")}");
         _server.Changed(this);
@@ -350,6 +364,7 @@ internal sealed class FtpSession
         {
             Fs.DeleteFile(f.Path);
             _server.Log($"{_user!.Name} deleted {arg}");
+            Record("DELE", arg);
             await ReplyAsync(250, "Deleted.", ct);
         }
         else await ReplyAsync(550, "No such file.", ct);
@@ -361,6 +376,7 @@ internal sealed class FtpSession
         if (_vfs!.TryResolve(arg, out var p, out var virt) && Fs.Stat(p) is not { IsFolder: false })
         {
             Fs.CreateFolder(p);
+            Record("MKD", arg);
             await ReplyAsync(257, $"\"{virt.Replace("\"", "\"\"")}\" created.", ct);
         }
         else await ReplyAsync(550, "Cannot create directory.", ct);
@@ -371,11 +387,17 @@ internal sealed class FtpSession
         if (await DenyIfReadOnlyAsync(ct)) return;
         if (Resolve(arg) is { } p && Fs.Stat(p) is { IsFolder: true } && !IsRoot(p))
         {
-            try { Fs.DeleteFolder(p, recursive: false); await ReplyAsync(250, "Directory removed.", ct); }
+            try { Fs.DeleteFolder(p, recursive: false); Record("RMD", arg); await ReplyAsync(250, "Directory removed.", ct); }
             catch (IOException) { await ReplyAsync(550, "Directory not empty.", ct); }
         }
         else await ReplyAsync(550, "No such directory.", ct);
     }
+
+    /// <summary>The user's own path for <paramref name="arg"/> (never the real folder on this PC).</summary>
+    private string Virtual(string arg) => _vfs!.TryResolve(arg, out _, out var virt) ? virt : "?";
+
+    /// <summary>Records a completed change in the write log, if the owner keeps one.</summary>
+    private void Record(string verb, string arg) => _server.Options.WriteLog?.Record(_user!.Name, _remote.Address, verb, Virtual(arg));
 
     /// <summary>The user's root folder itself: never removed or renamed over FTP.</summary>
     private bool IsRoot(string physical) => string.Equals(Path.GetFullPath(physical), _vfs!.RootPath, StringComparison.OrdinalIgnoreCase);
@@ -386,6 +408,7 @@ internal sealed class FtpSession
         if (Resolve(arg) is { } p && Fs.Stat(p) != null && !IsRoot(p))
         {
             _renameFrom = p;
+            _renameFromVirtual = Virtual(arg);
             await ReplyAsync(350, "Ready for RNTO.", ct);
         }
         else await ReplyAsync(550, "No such file or directory.", ct);
@@ -399,6 +422,7 @@ internal sealed class FtpSession
         if (from == null) { await ReplyAsync(503, "Send RNFR first.", ct); return; }
         if (Resolve(arg) is not { } to || Fs.Stat(to) != null) { await ReplyAsync(553, "Target name not allowed or exists.", ct); return; }
         Fs.Move(from, to, overwrite: false);
+        _server.Options.WriteLog?.Record(_user!.Name, _remote.Address, "RNTO", _renameFromVirtual ?? "?", Virtual(arg));
         await ReplyAsync(250, "Renamed.", ct);
     }
 
@@ -632,6 +656,7 @@ internal sealed class FtpSession
             if (data == null) return;
             ok = await TransferAsync($"⬆ {arg}", data, file, ct);
         }
+        Record(ok.Value ? (append ? "APPE" : "STOR") : (append ? "APPE (incomplete)" : "STOR (incomplete)"), arg);
         await ReplyTransferResultAsync(ok.Value, ct); // only after the file handle is closed
     }
 

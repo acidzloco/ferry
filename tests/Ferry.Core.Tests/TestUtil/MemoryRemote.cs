@@ -19,6 +19,8 @@ public sealed class MemoryServer
     public bool FailOpenWriteOnce { get; set; }
     /// <summary>Server cannot append (like an FTP server without APPE).</summary>
     public bool AppendUnsupported { get; set; }
+    /// <summary>Changes what an upload stores (simulates corruption on the server); null = store as sent.</summary>
+    public Func<byte[], byte[]>? OnCommit { get; set; }
     public int OpenWriteCalls;
     public TimeSpan ChunkDelay { get; set; }
     public SemaphoreSlim? Gate { get; set; }
@@ -78,7 +80,7 @@ public sealed class MemoryRemote(MemoryServer s) : IRemoteFileSystem
         if (offset > 0 && s.AppendUnsupported) throw new ResumeNotSupportedException(path);
         var p = Norm(path);
         var existing = s.Files.GetValueOrDefault(p) ?? [];
-        var ms = new CommitStream(bytes => s.Files[p] = bytes, s.FailWriteAfterBytesOnce);
+        var ms = new CommitStream(bytes => s.Files[p] = s.OnCommit?.Invoke(bytes) ?? bytes, s.FailWriteAfterBytesOnce);
         s.FailWriteAfterBytesOnce = -1;
         ms.Write(existing, 0, (int)Math.Min(offset, existing.Length));
         ms.Armed = true;

@@ -100,6 +100,38 @@
                       </StackPanel>
                     </Grid>
                     <TextBlock Classes="mono meta" Text="{Binding Address}" TextTrimming="CharacterEllipsis" />
+                    <!-- PS5 push: staged files go to the console when it is on -->
+                    <Border x:Name="PushPanel" IsVisible="{Binding HasPush}" Background="{DynamicResource Ferry.LineInner}"
+                            CornerRadius="10" Padding="10,8">
+                      <StackPanel Spacing="6">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                          <TextBlock x:Name="PushLineText" Classes="meta" Text="{Binding PushLine}" VerticalAlignment="Center"
+                                     TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding PushLine}" />
+                          <CheckBox x:Name="PushToggle" Grid.Column="1" Content="Push" IsChecked="{Binding PushOn}"
+                                    ToolTip.Tip="Send staged files to this PS5 when it is on" />
+                        </Grid>
+                        <ItemsControl ItemsSource="{Binding Held}" IsVisible="{Binding HasHeld}">
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:HeldFileViewModel">
+                              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" Margin="0,2">
+                                <TextBlock Classes="meta" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                           Text="{Binding Name, StringFormat='{}{0} — upload stopped part-way'}"
+                                           ToolTip.Tip="Held until the upload to Ferry's server finishes" />
+                                <Button Grid.Column="1" Classes="ghost small" Content="Push anyway" CommandParameter="{Binding}"
+                                        Command="{Binding $parent[UserControl].((vm:OverviewViewModel)DataContext).PushAnywayCommand}" />
+                              </Grid>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <WrapPanel ItemSpacing="8" LineSpacing="6">
+                          <Button Classes="ghost small" Content="Open staging folder" CommandParameter="{Binding}"
+                                  Command="{Binding $parent[UserControl].((vm:OverviewViewModel)DataContext).OpenStagingFolderCommand}" />
+                          <Button Classes="ghost small" Content="Rescan now" CommandParameter="{Binding}"
+                                  ToolTip.Tip="Look at the staging folder and the PS5 now"
+                                  Command="{Binding $parent[UserControl].((vm:OverviewViewModel)DataContext).RescanNowCommand}" />
+                        </WrapPanel>
+                      </StackPanel>
+                    </Border>
                     <WrapPanel ItemSpacing="8" LineSpacing="8">
                       <Button Classes="small" Content="Files" CommandParameter="{Binding}"
                               Command="{Binding $parent[UserControl].((vm:OverviewViewModel)DataContext).FilesCommand}" />

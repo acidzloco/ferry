@@ -151,4 +151,21 @@ public class SiteStoreTests
         store.Save("Rig", new ConnectionProfile("10.0.0.5", 2121, Protocol.Ftp, "ali", "x"), id: site.Id);
         Assert.Equal(2300, store.Sites.Single().ScreenPort); // not given: unchanged
     }
+
+    [Fact]
+    public void Push_settings_persist_and_survive_an_edit()
+    {
+        using var dir = new TempDir();
+        var json = dir.Combine("sites.json");
+        var store = new SiteStore(json, new InMemorySecretStore());
+        var changes = 0;
+        store.Changed += () => changes++;
+        var site = store.Save("PS5", new ConnectionProfile("192.168.1.5", 2121, Protocol.Ftp, "anonymous", null, MaxConnections: 1), kind: SiteKind.PS5);
+        store.UpdatePush(site.Id, @"D:\Staging\PS5", "/data/games", enabled: true, verifyReadBack: true);
+        store.Save("PS5 Ruang Tamu", new ConnectionProfile("192.168.1.5", 2121, Protocol.Ftp, "anonymous", null, MaxConnections: 1), id: site.Id);
+        var s = Assert.Single(new SiteStore(json, new InMemorySecretStore()).Sites);
+        Assert.Equal(("PS5 Ruang Tamu", @"D:\Staging\PS5", "/data/games", true, true),
+            (s.Name, s.StagingFolder, s.PushTarget, s.PushEnabled, s.PushVerifyReadBack));
+        Assert.Equal(3, changes);
+    }
 }

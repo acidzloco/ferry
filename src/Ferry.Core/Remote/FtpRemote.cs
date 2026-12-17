@@ -116,18 +116,18 @@ public sealed class FtpRemote(ConnectionProfile profile, ICertificateTrust trust
     private Task Guarded(Func<Task> call) => Guarded(profile.Host, async () => { await call(); return true; });
 
     public async Task<Stream> OpenReadAsync(string path, long offset, CancellationToken ct) =>
-        new ReplyAwaitingStream(await Guarded(profile.Host, () => Client.OpenRead(path, FtpDataType.Binary, offset, true, ct)), Client);
+        new ReplyAwaitingStream(this, ct, await Guarded(profile.Host, () => Client.OpenRead(path, FtpDataType.Binary, offset, true, ct)), Client);
 
     public async Task<Stream> OpenWriteAsync(string path, long offset, CancellationToken ct)
     {
-        if (offset == 0) return new ReplyAwaitingStream(await Guarded(profile.Host, () => Client.OpenWrite(path, FtpDataType.Binary, true, ct)), Client);
+        if (offset == 0) return new ReplyAwaitingStream(this, ct, await Guarded(profile.Host, () => Client.OpenWrite(path, FtpDataType.Binary, true, ct)), Client);
         // -1 = server has no SIZE command (homebrew servers): trust the offset, which came from the listing.
         var size = await Guarded(profile.Host, () => Client.GetFileSize(path, -1, ct));
         if (size >= 0 && size != offset)
             throw new IOException($"Cannot resume {path}: remote has {size} bytes, expected {offset}.");
         try
         {
-            return new ReplyAwaitingStream(await Guarded(profile.Host, () => Client.OpenAppend(path, FtpDataType.Binary, false, ct)), Client);
+            return new ReplyAwaitingStream(this, ct, await Guarded(profile.Host, () => Client.OpenAppend(path, FtpDataType.Binary, false, ct)), Client);
         }
         catch (FtpCommandException e) when (e.CompletionCode is "500" or "502" or "504")
         {
@@ -150,10 +150,14 @@ public sealed class FtpRemote(ConnectionProfile profile, ICertificateTrust trust
 
     public async ValueTask DisposeAsync() => await DisposeClientAsync();
 
+    /// <summary>A transfer was aborted: the control connection is out of step, so close it without QUIT.</summary>
+    private volatile bool _broken;
+
     private async Task DisposeClientAsync()
     {
         if (_client == null) return;
-        try { if (_client.IsConnected) await _client.Disconnect(); } catch { /* best effort */ }
+        if (_broken) _client.Config.DisconnectWithQuit = false;
+        try { if (_client.IsConnected && !_broken) await _client.Disconnect(); } catch { /* best effort */ }
         _client.Dispose();
         _client = null;
     }
@@ -169,9 +173,41 @@ public sealed class FtpRemote(ConnectionProfile profile, ICertificateTrust trust
     /// FluentFTP needs GetReply() after a data stream closes; this waits for the server's 226 on dispose,
     /// so the transfer is really finished (and errors are surfaced) when the caller's using block ends.
     /// </summary>
-    private sealed class ReplyAwaitingStream(Stream inner, AsyncFtpClient client) : Stream
+    private sealed class ReplyAwaitingStream : Stream
     {
+        private readonly FtpRemote owner;
+        private readonly Stream inner;
+        private readonly AsyncFtpClient client;
+        private readonly CancellationTokenRegistration _lifetime;
+
+        /// <param name="ct">The transfer's token: cancelling it at any point (writing, or waiting for the final reply)
+        /// aborts the transfer.</param>
+        public ReplyAwaitingStream(FtpRemote owner, CancellationToken ct, Stream inner, AsyncFtpClient client)
+        {
+            this.owner = owner;
+            this.inner = inner;
+            this.client = client;
+            _lifetime = OnCancel(ct);
+        }
+
         private bool _disposed;
+        private volatile bool _aborted;
+
+        /// <summary>A cancelled transfer: close the data connection now (a stalled server may never read the rest or
+        /// answer), and tell the owner its control connection is no longer in step.</summary>
+        private void Abort()
+        {
+            if (_aborted) return;
+            _aborted = true;
+            owner._broken = true;
+            try { inner.Dispose(); } catch (Exception) { /* already broken */ }
+            // The final reply may never come from a stalled server: closing the control connection ends that wait.
+            try { client.Config.DisconnectWithQuit = false; client.Dispose(); } catch (Exception) { /* already broken */ }
+        }
+
+        private CancellationTokenRegistration OnCancel(CancellationToken ct) =>
+            ct.CanBeCanceled ? ct.UnsafeRegister(static s => ((ReplyAwaitingStream)s!).Abort(), this) : default;
+
         public override bool CanRead => inner.CanRead;
         public override bool CanSeek => false;
         public override bool CanWrite => inner.CanWrite;
@@ -180,11 +216,19 @@ public sealed class FtpRemote(ConnectionProfile profile, ICertificateTrust trust
         public override void Flush() => inner.Flush();
         public override Task FlushAsync(CancellationToken ct) => inner.FlushAsync(ct);
         public override int Read(byte[] buffer, int offset, int count) => inner.Read(buffer, offset, count);
-        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default) => inner.ReadAsync(buffer, ct);
-        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken ct) => inner.ReadAsync(buffer, offset, count, ct);
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default)
+        {
+            await using var _ = OnCancel(ct);
+            return await inner.ReadAsync(buffer, ct);
+        }
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken ct) => ReadAsync(buffer.AsMemory(offset, count), ct).AsTask();
         public override void Write(byte[] buffer, int offset, int count) => inner.Write(buffer, offset, count);
-        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken ct = default) => inner.WriteAsync(buffer, ct);
-        public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken ct) => inner.WriteAsync(buffer, offset, count, ct);
+        public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken ct = default)
+        {
+            await using var _ = OnCancel(ct);
+            await inner.WriteAsync(buffer, ct);
+        }
+        public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken ct) => WriteAsync(buffer.AsMemory(offset, count), ct).AsTask();
         public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
         public override void SetLength(long value) => throw new NotSupportedException();
 
@@ -198,9 +242,19 @@ public sealed class FtpRemote(ConnectionProfile profile, ICertificateTrust trust
         {
             if (_disposed) return;
             _disposed = true;
-            await inner.DisposeAsync();
-            var reply = await client.GetReply(CancellationToken.None);
-            if (!reply.Success) throw new IOException($"Transfer failed: {reply.Code} {reply.Message}");
+            try
+            {
+                if (_aborted) return; // closed by Abort; no reply will come in step
+                await inner.DisposeAsync();
+                FtpReply reply;
+                try { reply = await client.GetReply(CancellationToken.None); }
+                catch (Exception) when (_aborted) { throw new OperationCanceledException("Transfer aborted."); }
+                if (!reply.Success) throw new IOException($"Transfer failed: {reply.Code} {reply.Message}");
+            }
+            finally
+            {
+                await _lifetime.DisposeAsync();
+            }
         }
     }
 }

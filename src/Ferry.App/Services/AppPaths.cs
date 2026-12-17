@@ -17,4 +17,7 @@ public sealed class AppPaths(string root)
     public string ServerWrites => Path.Combine(Logs, "server-writes.log");
     /// <summary>Devices the user chose to "Always allow" for remote screen (public keys only).</summary>
     public string ScreenDevices => Path.Combine(Root, "screen-devices.json");
+    /// <summary>Per-PS5-site push records (what was sent, per file version; no contents).</summary>
+    public string PushRecords => Path.Combine(Root, "push");
+    public string PushRecord(Guid siteId) => Path.Combine(PushRecords, $"{siteId}.json");
 }

@@ -8,8 +8,10 @@ public sealed record NavItem(string Key, string Title, string Icon);
 public sealed partial class MainViewModel : ObservableObject
 {
     public MainViewModel(BrowseViewModel? browse = null, ServerViewModel? server = null, SitesViewModel? sites = null, SettingsViewModel? settings = null,
-        RemoteScreenViewModel? screen = null, Func<MainViewModel, OverviewViewModel>? overview = null)
+        RemoteScreenViewModel? screen = null, Func<MainViewModel, OverviewViewModel>? overview = null,
+        Ferry.App.Services.PushHub? push = null)
     {
+        Push = push;
         Screen = screen;
         Browse = browse;
         Server = server;
@@ -26,6 +28,9 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     public OverviewViewModel? Overview { get; }
+
+    /// <summary>PS5 push services (one per PS5 site with a staging folder).</summary>
+    public Ferry.App.Services.PushHub? Push { get; }
 
     /// <summary>The running app's version for the sidebar.</summary>
     public string VersionText => AppVersionText;

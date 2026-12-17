@@ -35,7 +35,8 @@ public sealed class AppServices
         IStartupRegistration? startup = null, NetworkTrust? trust = null, Func<Ferry.Screen.Host.IScreenSource>? screenSource = null,
         Func<IReadOnlyList<string>>? monitors = null, Func<Ferry.Screen.Viewer.IScreenDecoder>? decoder = null,
         Action<ScreenViewerViewModel>? showViewer = null, IAppLauncher? launcher = null, MachineInfo? machine = null,
-        Func<Ferry.Screen.Host.IAudioSource>? audioSource = null, Func<Ferry.Screen.Viewer.IAudioOutput>? audioOutput = null)
+        Func<Ferry.Screen.Host.IAudioSource>? audioSource = null, Func<Ferry.Screen.Viewer.IAudioOutput>? audioOutput = null,
+        Func<string, int, CancellationToken, Task<Ferry.Core.Push.PreflightResult>>? pushPreflight = null)
     {
         log ??= new FileLog(paths.Logs);
         startup ??= NoStartup.Instance;
@@ -49,9 +50,15 @@ public sealed class AppServices
         var users = LoadOrReset(paths.Users, p => new UserStore(p));
         AppServices? self = null;
         void Save(AppSettings s) => self?._settingsStore.Save(s);
+        // One connection at a time per PS5, shared by Browse, its queue and Push.
+        var leases = new Ferry.Core.Push.SiteLeaseRegistry();
+        var push = new PushHub(sites, leases, paths, sites.Resolve, TimeProvider.System, preflight: pushPreflight);
+        push.Log += line => log.Info(line);
+        var serverVm = new ServerViewModel(paths, () => settings, Save, users, ui, dialogs, startup, trust, () => sites.Sites);
+        serverVm.ServerChanged += push.AttachServer;
         var main = new MainViewModel(
-            new BrowseViewModel(sites, dialogs, ticker, () => settings),
-            new ServerViewModel(paths, () => settings, Save, users, ui, dialogs, startup, trust),
+            new BrowseViewModel(sites, dialogs, ticker, () => settings, leases, ui, push),
+            serverVm,
             new SitesViewModel(sites, dialogs, decoder == null || showViewer == null ? null : (target, savePin, saveMuted) =>
             {
                 var trust = new DialogCertificateTrust(dialogs);
@@ -63,7 +70,8 @@ public sealed class AppServices
             new SettingsViewModel(() => settings, Save, applyTheme),
             new RemoteScreenViewModel(paths, () => settings, Save, users, ui, dialogs, log, screenSource, monitors, trust, ticker,
                 audioSource: audioSource),
-            m => new OverviewViewModel(m, launcher ?? NoAppLauncher.Instance, machine ?? MachineInfo.Detect()));
+            m => new OverviewViewModel(m, launcher ?? NoAppLauncher.Instance, machine ?? MachineInfo.Detect(), ui),
+            push);
         self = new AppServices(paths, settings, store, main, log) { _startup = startup };
         return self;
     }
@@ -118,6 +126,8 @@ public sealed class AppServices
         if (browse.Connection.IsConnected)
             await Bounded.RunAsync("disconnect", () => browse.DisconnectCommand.ExecuteAsync(null), Left(), Log);
         if (ExtraShutdownStep is { } extra) await Bounded.RunAsync("extra step", extra, Left(), Log);
+        // Push pauses its file (resumed with APPE next start) and lets go of each PS5.
+        if (Main.Push is { } push) await Bounded.RunAsync("stop push", () => push.DisposeAsync().AsTask(), Left(), Log);
         await Bounded.RunAsync("stop server", () => Main.Server!.DisposeAsync().AsTask(), Left(), Log);
         await Bounded.RunAsync("stop remote screen", () => Main.Screen!.DisposeAsync().AsTask(), Left(), Log);
         Log.Info("Ferry closed");

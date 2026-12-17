@@ -8,6 +8,8 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Ferry.App\Ferry.App.csproj" />
     <ProjectReference Include="..\..\src\Ferry.Desktop\Ferry.Desktop.csproj" />
+    <!-- The PS5 stand-in (Ferry.Core + BCL only), shared with the Core tests. -->
+    <Compile Include="..\Ferry.Core.Tests\TestUtil\Ps5Fake.cs" Link="TestUtil\Ps5Fake.cs" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia.Headless.XUnit" Version="12.2.2" />

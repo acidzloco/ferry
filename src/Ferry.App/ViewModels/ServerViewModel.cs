@@ -27,10 +27,12 @@ public sealed partial class ServerViewModel : ObservableObject, IAsyncDisposable
     private FtpServer? _server;
     private X509Certificate2? _certificate;
     private readonly NetworkTrust? _trust;
+    private readonly Func<IEnumerable<Ferry.Core.Sites.Site>>? _sites;
 
     public ServerViewModel(AppPaths paths, Func<AppSettings> settings, Action<AppSettings> save, UserStore users, IUiDispatcher ui, IDialogService dialogs,
-        IStartupRegistration? startup = null, NetworkTrust? trust = null)
+        IStartupRegistration? startup = null, NetworkTrust? trust = null, Func<IEnumerable<Ferry.Core.Sites.Site>>? sites = null)
     {
+        _sites = sites;
         _startup = startup ?? NoStartup.Instance;
         _trust = trust;
         _paths = paths;
@@ -168,12 +170,14 @@ public sealed partial class ServerViewModel : ObservableObject, IAsyncDisposable
         var server = new FtpServer(options, _users, _certificate);
         server.Activity += message => _ui.Post(() => AddActivity(message));
         server.SessionChanged += _ => _ui.Post(RefreshSessions);
+        ServerChanged?.Invoke(server); // before the first client can upload
         try
         {
             await server.StartAsync(CancellationToken.None);
         }
         catch (SocketException e)
         {
+            ServerChanged?.Invoke(null);
             await server.DisposeAsync();
             Error = e.SocketErrorCode == SocketError.AddressAlreadyInUse
                 ? $"Port {options.Port} is in use by another program. Pick another port."
@@ -208,8 +212,12 @@ public sealed partial class ServerViewModel : ObservableObject, IAsyncDisposable
         Stopped();
     }
 
+    /// <summary>The running server (null when stopped), for features that follow its uploads (PS5 push).</summary>
+    public event Action<FtpServer?>? ServerChanged;
+
     private void Stopped()
     {
+        ServerChanged?.Invoke(null);
         IsRunning = false;
         RestartNeeded = false;
         StatusText = "Stopped";
@@ -298,7 +306,7 @@ public sealed partial class ServerViewModel : ObservableObject, IAsyncDisposable
         Users.Clear();
         foreach (var u in _users.Users.OrderBy(u => u.Name, StringComparer.OrdinalIgnoreCase))
         {
-            var row = new UserRowViewModel(u);
+            var row = new UserRowViewModel(u) { PushHint = PushHints.For(u.RootPath, _sites?.Invoke() ?? []) };
             Users.Add(row);
             // Counting a big folder takes a while: off the UI thread, shown when done.
             _ = Task.Run(() =>

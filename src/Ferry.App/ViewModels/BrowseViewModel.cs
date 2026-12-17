@@ -13,13 +13,15 @@ public sealed partial class BrowseViewModel : ObservableObject
     private bool _portTyped;
     private bool _settingPort;
 
-    public BrowseViewModel(SiteStore sites, IDialogService dialogs, ITicker ticker, Func<AppSettings> settings)
+    public BrowseViewModel(SiteStore sites, IDialogService dialogs, ITicker ticker, Func<AppSettings> settings,
+        Ferry.Core.Push.SiteLeaseRegistry? leases = null, IUiDispatcher? ui = null, PushHub? push = null)
     {
         _sites = sites;
-        Connection = new ConnectionViewModel(sites, dialogs, settings);
+        Connection = new ConnectionViewModel(sites, dialogs, settings, leases, ui: ui);
         Local = new LocalPaneViewModel(dialogs);
         Remote = new RemotePaneViewModel(Connection, dialogs);
         Queue = new QueueViewModel(ticker, dialogs);
+        Queue.AttachPush(push);
         Local.TransferRequested = entries => UploadPathsAsync(entries.Select(e => e.FullPath).ToList(), Remote.Path);
         Remote.TransferRequested = entries => DownloadEntriesAsync(entries, Local.Path);
         Connection.Connected += () => Queue.Attach(Connection.Queue);
@@ -134,7 +136,7 @@ public sealed partial class BrowseViewModel : ObservableObject
             {
                 var name = Path.GetFileName(path.TrimEnd('\\', '/'));
                 var target = remoteDir.TrimEnd('/') + "/" + name;
-                if (Directory.Exists(path)) await q.EnqueueFolderUploadAsync(path, target, CancellationToken.None);
+                if (Directory.Exists(path)) await Connection.WalkAsync(r => q.EnqueueFolderUploadAsync(path, target, r, CancellationToken.None));
                 else q.EnqueueUpload(path, target);
             }
         }
@@ -170,7 +172,7 @@ public sealed partial class BrowseViewModel : ObservableObject
             foreach (var e in entries)
             {
                 var target = Path.Combine(localDir, e.Name);
-                if (e.IsDirectory) await q.EnqueueFolderDownloadAsync(e.FullPath, target, CancellationToken.None);
+                if (e.IsDirectory) await Connection.WalkAsync(r => q.EnqueueFolderDownloadAsync(e.FullPath, target, r, CancellationToken.None));
                 else q.EnqueueDownload(e.FullPath, target);
             }
         }

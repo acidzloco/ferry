@@ -8,7 +8,7 @@ namespace Ferry.Core.Tests;
 
 public class FtpServerTests
 {
-    private static AsyncFtpClient Client(TestServer s, bool tls = false, string user = TestServer.User, string pass = TestServer.Pass)
+    internal static AsyncFtpClient Client(TestServer s, bool tls = false, string user = TestServer.User, string pass = TestServer.Pass)
     {
         var c = new AsyncFtpClient("127.0.0.1", user, pass, s.Port);
         c.Config.EncryptionMode = tls ? FtpEncryptionMode.Explicit : FtpEncryptionMode.None;

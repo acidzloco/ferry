@@ -1,3 +1,5 @@
+using System.Net;
+using System.Net.Security;
 using System.Net.Sockets;
 using System.Text;
 
@@ -44,6 +46,26 @@ public sealed class RawFtp : IDisposable
     }
 
     public Task<string> ReadAsync() => ReadReplyAsync();
+
+    /// <summary>AUTH TLS, then the control channel runs over TLS (any certificate accepted: tests only).</summary>
+    public async Task StartTlsAsync()
+    {
+        var reply = await SendAsync("AUTH TLS");
+        if (!reply.StartsWith("234", StringComparison.Ordinal)) throw new IOException(reply);
+        var ssl = new SslStream(_tcp.GetStream(), false, (_, _, _, _) => true);
+        await ssl.AuthenticateAsClientAsync("127.0.0.1");
+        _stream = ssl;
+        _reader = new StreamReader(_stream, new UTF8Encoding(false));
+    }
+
+    /// <summary>PASV, returning the data endpoint it names.</summary>
+    public async Task<IPEndPoint> PasvAsync()
+    {
+        var reply = await SendAsync("PASV");
+        if (!reply.StartsWith("227", StringComparison.Ordinal)) throw new IOException(reply);
+        var n = reply[(reply.IndexOf('(') + 1)..reply.IndexOf(')')].Split(',').Select(int.Parse).ToArray();
+        return new IPEndPoint(new IPAddress([(byte)n[0], (byte)n[1], (byte)n[2], (byte)n[3]]), n[4] * 256 + n[5]);
+    }
 
     private async Task<string> ReadReplyAsync()
     {

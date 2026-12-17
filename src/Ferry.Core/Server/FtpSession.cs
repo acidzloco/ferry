@@ -473,10 +473,26 @@ internal sealed class FtpSession
         _pasvPort = 0;
     }
 
+    /// <summary>Whether a data connection may be opened now; replies 425 (no PASV/PORT) or 521 (clear data from outside
+    /// the LAN) when not. Checked before a file is opened, so a refused upload leaves the file as it was.</summary>
+    private async Task<bool> DataAllowedAsync(CancellationToken ct)
+    {
+        if (_pasvListener == null && _activeEndpoint == null) { await ReplyAsync(425, "Use PASV or PORT first.", ct); return false; }
+        if (!_protectData && _server.Options.RequireTlsForNonLan && !_server.IsTrusted(_local.Address, _remote.Address))
+        {
+            // Outside the LAN file data needs TLS too, not just the commands (RFC 4217: 521).
+            ClosePassive();
+            _activeEndpoint = null;
+            await ReplyAsync(521, "Data connections from outside the local network must be protected: send PROT P.", ct);
+            return false;
+        }
+        return true;
+    }
+
     /// <summary>Sends 150, opens the data connection (with TLS if PROT P), or returns null after replying 425.</summary>
     private async Task<Stream?> OpenDataAsync(string what, CancellationToken ct)
     {
-        if (_pasvListener == null && _activeEndpoint == null) { await ReplyAsync(425, "Use PASV or PORT first.", ct); return null; }
+        if (!await DataAllowedAsync(ct)) return null;
         await ReplyAsync(150, $"Opening data connection for {what}.", ct);
         TcpClient? data = null;
         try
@@ -602,6 +618,7 @@ internal sealed class FtpSession
         { await ReplyAsync(553, "File name not allowed.", ct); return; }
         var existing = Fs.Stat(p)?.Size ?? 0;
         if (!append && offset > existing) { await ReplyAsync(554, "Restart offset beyond end of file.", ct); return; }
+        if (!await DataAllowedAsync(ct)) return;
 
         Stream file;
         // Append adds to the end; otherwise keep the first `offset` bytes (resume) or truncate (offset 0).

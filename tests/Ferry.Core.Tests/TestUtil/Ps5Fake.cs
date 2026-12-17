@@ -1,8 +1,5 @@
 using System.Net;
 using System.Net.Sockets;
-using System.Runtime.Versioning;
-using System.Security.AccessControl;
-using System.Security.Principal;
 using System.Text;
 using Ferry.Core.Remote;
 using Ferry.Core.Server;
@@ -24,7 +21,7 @@ public sealed class Ps5Fake : IAsyncDisposable
     private readonly FtpServer _server;
     private readonly string _data;
     private readonly HashSet<string> _disabled;
-    private readonly List<Action> _undo = [];
+    private readonly List<string> _denied = [];
     private readonly CancellationTokenSource _stop = new();
     private readonly Lock _gate = new();
     private readonly List<TcpClient> _open = [];
@@ -110,31 +107,38 @@ public sealed class Ps5Fake : IAsyncDisposable
     /// <summary>Cuts the next data transfer after <paramref name="bytes"/> bytes (a dropped connection mid-file).</summary>
     public void DropAfter(long bytes) => Interlocked.Exchange(ref _dropAfter, bytes);
 
-    /// <summary>Makes a folder (virtual path, e.g. "/data") refuse new files and folders: MKD/STOR inside it get 550.</summary>
+    /// <summary>Makes a folder (virtual path, e.g. "/data") refuse new files and folders the way ftpsrv does: STOR/APPE/
+    /// MKD inside it (or MKD of it) are answered <c>550 Permission denied.</c> at once.</summary>
     public void DenyFolder(string virtualPath)
     {
-        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
-        var dir = Path.Combine(Root, virtualPath.Trim('/').Replace('/', Path.DirectorySeparatorChar));
-        Directory.CreateDirectory(dir);
-        Deny(dir);
+        lock (_gate) _denied.Add("/" + virtualPath.Trim('/'));
     }
 
-    [SupportedOSPlatform("windows")]
-    private void Deny(string dir)
+    private bool Denied(string verb, string fullPath)
     {
-        var info = new DirectoryInfo(dir);
-        var rule = new FileSystemAccessRule(WindowsIdentity.GetCurrent().User!,
-            FileSystemRights.CreateFiles | FileSystemRights.CreateDirectories | FileSystemRights.AppendData,
-            InheritanceFlags.None, PropagationFlags.None, AccessControlType.Deny);
-        var acl = info.GetAccessControl();
-        acl.AddAccessRule(rule);
-        info.SetAccessControl(acl);
-        _undo.Add(() =>
+        lock (_gate)
+            return _denied.Any(d => verb == "MKD"
+                ? fullPath.Equals(d, StringComparison.OrdinalIgnoreCase) || fullPath.StartsWith(d + "/", StringComparison.OrdinalIgnoreCase)
+                : fullPath.StartsWith(d + "/", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private bool ParentExists(string virtualPath)
+    {
+        var parent = virtualPath[..Math.Max(1, virtualPath.LastIndexOf('/'))];
+        return Directory.Exists(Path.Combine(Root, parent.Trim('/').Replace('/', Path.DirectorySeparatorChar)));
+    }
+
+    private static string Resolve(string cwd, string arg)
+    {
+        var path = arg.StartsWith('/') ? arg : cwd.TrimEnd('/') + "/" + arg;
+        var parts = new List<string>();
+        foreach (var seg in path.Split('/', StringSplitOptions.RemoveEmptyEntries))
         {
-            var a = info.GetAccessControl();
-            a.RemoveAccessRule(rule);
-            info.SetAccessControl(a);
-        });
+            if (seg == ".") continue;
+            if (seg == "..") { if (parts.Count > 0) parts.RemoveAt(parts.Count - 1); continue; }
+            parts.Add(seg);
+        }
+        return "/" + string.Join('/', parts);
     }
 
     private static TcpListener Listen(int port)
@@ -196,14 +200,28 @@ public sealed class Ps5Fake : IAsyncDisposable
     /// <summary>Client → server, one command line at a time; disabled commands are answered 502 here.</summary>
     private async Task PumpCommandsAsync(Stream from, Stream to, CancellationToken ct)
     {
+        var cwd = "/";
         while (await ReadLineAsync(from, ct) is { } line)
         {
-            var verb = line.Split(' ', 2)[0];
+            var split = line.Split(' ', 2);
+            var verb = split[0].ToUpperInvariant();
+            var arg = split.Length > 1 ? split[1] : "";
             if (_disabled.Contains(verb))
             {
                 await WriteLineAsync(from, "502 Command not implemented.", ct);
                 continue;
             }
+            if (verb is "STOR" or "APPE" or "MKD" or "XMKD" && Denied(verb is "XMKD" ? "MKD" : verb, Resolve(cwd, arg)))
+            {
+                await WriteLineAsync(from, "550 Permission denied.", ct);
+                continue;
+            }
+            if (verb is "STOR" or "APPE" && !ParentExists(Resolve(cwd, arg)))
+            {
+                await WriteLineAsync(from, "550 No such file or directory.", ct); // ftpsrv doesn't create folders on STOR
+                continue;
+            }
+            if (verb == "CWD" && arg.Length > 0) cwd = Resolve(cwd, arg); // best effort: enough for absolute-path clients
             await WriteLineAsync(to, line, ct);
         }
     }
@@ -303,7 +321,6 @@ public sealed class Ps5Fake : IAsyncDisposable
             foreach (var c in _open) c.Dispose();
         }
         await _server.DisposeAsync();
-        foreach (var undo in _undo) try { undo(); } catch (Exception) { }
         foreach (var dir in new[] { Root, _data }) try { Directory.Delete(dir, recursive: true); } catch (Exception) { }
     }
 

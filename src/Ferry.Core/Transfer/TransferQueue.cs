@@ -191,6 +191,7 @@ public sealed class TransferQueue : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        if (_disposed) return; // a second dispose (owner toggled push off, then app shutdown) does nothing
         _disposed = true;
         await _shutdown.CancelAsync();
         _channel.Writer.TryComplete();
@@ -354,6 +355,7 @@ public sealed class TransferQueue : IAsyncDisposable
     private static bool IsPermanent(Exception e) =>
         e is FileNotFoundException or DirectoryNotFoundException or UnauthorizedAccessException
             or FingerprintMismatchException or System.Security.Authentication.AuthenticationException
+            or Push.LoginRefusedException or Push.TargetFolderProblemException
             // Wrong password / TLS required: retrying only gets the IP blocked by the server.
             or FluentFTP.Exceptions.FtpAuthenticationException or Renci.SshNet.Common.SshAuthenticationException
         || e is FluentFTP.Exceptions.FtpCommandException { CompletionCode: "530" or "534" }

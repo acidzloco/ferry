@@ -35,7 +35,8 @@ public sealed class AppServices
         IStartupRegistration? startup = null, NetworkTrust? trust = null, Func<Ferry.Screen.Host.IScreenSource>? screenSource = null,
         Func<IReadOnlyList<string>>? monitors = null, Func<Ferry.Screen.Viewer.IScreenDecoder>? decoder = null,
         Action<ScreenViewerViewModel>? showViewer = null, IAppLauncher? launcher = null, MachineInfo? machine = null,
-        Func<Ferry.Screen.Host.IAudioSource>? audioSource = null, Func<Ferry.Screen.Viewer.IAudioOutput>? audioOutput = null)
+        Func<Ferry.Screen.Host.IAudioSource>? audioSource = null, Func<Ferry.Screen.Viewer.IAudioOutput>? audioOutput = null,
+        Func<string, int, CancellationToken, Task<Ferry.Core.Push.PreflightResult>>? pushPreflight = null)
     {
         log ??= new FileLog(paths.Logs);
         startup ??= NoStartup.Instance;
@@ -51,7 +52,7 @@ public sealed class AppServices
         void Save(AppSettings s) => self?._settingsStore.Save(s);
         // One connection at a time per PS5, shared by Browse, its queue and Push.
         var leases = new Ferry.Core.Push.SiteLeaseRegistry();
-        var push = new PushHub(sites, leases, paths, sites.Resolve, TimeProvider.System);
+        var push = new PushHub(sites, leases, paths, sites.Resolve, TimeProvider.System, preflight: pushPreflight);
         push.Log += line => log.Info(line);
         var serverVm = new ServerViewModel(paths, () => settings, Save, users, ui, dialogs, startup, trust, () => sites.Sites);
         serverVm.ServerChanged += push.AttachServer;

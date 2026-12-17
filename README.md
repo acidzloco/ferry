@@ -180,7 +180,34 @@ Without `FERRY_SFTP_TEST` the SFTP tests return early and print "SFTP tests skip
 
 ## PS5
 
-Just a normal FTP site: host = PS5 IP, port **2121**, protocol FTP, max connections **1**.
+A PS5 site is an FTP site with the **PS5** preset: host = PS5 IP, port **2121**, protocol FTP, max connections **1**.
+The console's FTP server (ftpsrv) serves one client at a time, so for a PS5 site Ferry uses **one connection in all**:
+Browse, its transfers and Push take turns. While someone else has it, Browse shows *PS5 busy: pushing x.pkg (34%)*
+(a status, not an error) and continues when it's free; Browse lets the connection go after 10 s without use.
+
+### PS5 push (stage-and-push)
+
+Put files in the PS5's **staging folder** on this PC and Ferry sends them to the console when it is on.
+
+- Each PS5 site has a staging folder (default `C:\FerryStaging\<site name>`, created when you save the site) and a
+  target folder on the console (default `/data/ferry`, created once if missing). Push is **off** until you tick it
+  (Sites → edit, or the Push box on the PS5 card). *Verify by reading back* is optional and slow.
+- The PS5 card shows the state: *All sent*, *3 waiting · pushing x.pkg 34%*, *PS5 offline — 3 waiting*,
+  *PS5 not answering (busy?)*, *Login refused — check the site*, *Target folder problem: …*, *Push off*.
+  **Open staging folder**, **Rescan now** (look again now, retry a fixed target folder) and, for uploads that stopped
+  part-way, **Push anyway**.
+- A file is pushed once it has been unchanged for 5 s and nothing else has it open. Partial files (`*.ferrypart`,
+  `*.tmp`), dot-files and dot-folders, hidden+system files and links are never pushed.
+- Upload from your phone straight into the staging folder: add a Ferry server user whose folder is (or contains) the
+  staging folder; the Server page marks it *→ PS5 name*. A phone upload is pushed only after it **completes**; one that
+  stops part-way is held until it finishes or you press *Push anyway*.
+- PS5 off: Ferry checks it (connect + greeting within 2 s) every 10 s, then 30 s, then 60 s — back to 10 s when a new
+  file is staged. One log line per change.
+- Resume: an interrupted push of the same file version continues where it stopped (APPE). A file Ferry pushed in an
+  earlier version is replaced. A file already on the PS5 that Ferry didn't put there is left alone: same size counts
+  as sent; otherwise the Transfers list asks **Overwrite / Skip** in the row.
+- Ferry never deletes staged files. What was sent is kept in `%AppData%\Ferry\push\<site id>.json` (names, sizes,
+  times — no contents).
 
 ## Manual test checklist (real hardware)
 
@@ -190,7 +217,7 @@ Just a normal FTP site: host = PS5 IP, port **2121**, protocol FTP, max connecti
 - [ ] FTPS from outside via Tailscale: first connect shows the fingerprint = the one on the Server page.
 - [ ] PS5 site (+ PS5 preset): browse, upload a .pkg, download a save; note whether resume works (SIZE/APPE).
 - [ ] PS5: open an **empty** folder (Ferry checks it exists with PWD/CWD; an error here = ftpsrv lacks them).
-- [ ] PS5: browse while a transfer runs (Ferry uses 2 connections: browse + 1 transfer). Refused = needs a fix.
+- [ ] PS5: browse while a transfer runs → *PS5 busy: transferring x (n%)*, then the listing (one connection in all).
 - [ ] PS5: switch the PS5 off while browsing → pane should show "Disconnected / Reconnect", not a hang.
 - [ ] Server page: kick a session; turn TLS off → warning shows.
 - [ ] Tray: server on → X hides to the tray (notice the first time) → tray icon opens it again → right-click Exit quits.
@@ -199,6 +226,22 @@ Just a normal FTP site: host = PS5 IP, port **2121**, protocol FTP, max connecti
 - [ ] Move Ferry.exe to another folder, run it once → sign out/in → it still starts (Run entry repaired).
 - [ ] Sign out of Windows while Ferry runs (with a transfer going) → sign-out is not blocked.
 - [ ] Open Ferry twice → the second opens the first window instead of a new copy.
+
+### PS5 push on the real console
+
+- [ ] New PS5 site: staging folder defaults to `C:\FerryStaging\<name>` and exists after Save; target `/data/ferry`.
+- [ ] Tick Push, drop a .pkg in the staging folder → card *1 waiting · pushing …%* → *All sent*; file on the PS5 at
+      `/data/ferry` with the same size (and hash, with Verify on).
+- [ ] Server user rooted at the staging folder (Server page shows *→ PS5 name*); upload a file from the phone → pushed
+      only after the phone's upload finishes.
+- [ ] Kill the phone's Wi-Fi mid-upload → card lists it under *upload stopped part-way*; not pushed; *Push anyway* sends it.
+- [ ] Console off (rest mode / off) → *PS5 offline — N waiting* within ~2 s of the first try; activity log has one
+      line, not one per retry.
+- [ ] Console back on → push starts by itself within 10–60 s (or at once with *Rescan now*).
+- [ ] Browse the PS5 during a push → *PS5 busy: pushing x.pkg (n%)*, then the listing; never two connections.
+- [ ] Pull the network cable mid-.pkg → item retries; after reconnect it **resumes** (APPE) — compare hashes.
+- [ ] Put a different file with the same name on the PS5 first → the Transfers row asks Overwrite / Skip; Skip leaves it.
+- [ ] Close Ferry mid-.pkg → reopen → the push resumes; the PS5 is not left with a stuck session.
 
 ### Remote screen (real hardware)
 

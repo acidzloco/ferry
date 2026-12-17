@@ -64,7 +64,20 @@ public sealed class PushRecord
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(_path))!);
             var tmp = _path + ".tmp";
             File.WriteAllText(tmp, text);
-            File.Move(tmp, _path, overwrite: true);
+            // Antivirus or the indexer may hold the old file open for a moment: retry the replace briefly
+            // (≈0.8 s in all), then let the caller log it; the marks stay in memory for the next save.
+            for (var wait = 25; ; wait *= 2)
+            {
+                try
+                {
+                    File.Move(tmp, _path, overwrite: true);
+                    return;
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException && wait <= 400)
+                {
+                    Thread.Sleep(wait);
+                }
+            }
         }
     }
 }

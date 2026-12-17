@@ -274,6 +274,7 @@ public sealed class PushService : IAsyncDisposable
             item.SameSizeIsDone = true;
         }
         item.VerifyReadBack = _site.PushVerifyReadBack;
+        item.TotalBytes = file.Size; // shown while it waits (the queue sets it again when it starts)
         var t = new Tracked(item, file);
         item.PropertyChanged += (_, e) => OnProgress(t, e);
         lock (_lock)

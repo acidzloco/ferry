@@ -83,6 +83,7 @@ public sealed partial class QueueViewModel : ObservableObject
             row.Refresh(item);
             row.Source = $"Push → {service.Site.Name}";
             row.IsPushDecision = item.State == TransferState.NeedsDecision;
+            if (item.State == TransferState.Paused) row.StateText = "Waiting for the PS5"; // offline, busy or Push off
         }
         Summary = Summarize([.. items, .. pushed.Select(p => p.Item)]);
         // "Do this for all remaining files" covers the batch it was given in; once nothing is left to do, ask again next time.

@@ -123,14 +123,21 @@ public class ScreenshotTests
         Directory.CreateDirectory(paths.Root);
         var store = new SiteStore(paths.Sites, new InMemorySecretStore());
         store.Save("Rig 4090", new ConnectionProfile("192.168.1.30", 2121, Protocol.Ftp, "ali"), kind: SiteKind.PC);
-        store.Save("PS5", new ConnectionProfile("192.168.1.40", 2121, Protocol.Ftp, ""), kind: SiteKind.PS5);
+        var ps5 = store.Save("PS5", new ConnectionProfile("192.168.1.40", 2121, Protocol.Ftp, "", MaxConnections: 1), kind: SiteKind.PS5);
+        // Push on with two staged files; the console "answers" offline without any network (see pushPreflight below).
+        var staging = Path.Combine(DemoRoot, "FerryStaging", "PS5");
+        Directory.CreateDirectory(staging);
+        File.WriteAllBytes(Path.Combine(staging, "game-update.pkg"), new byte[2_000_000]);
+        File.WriteAllBytes(Path.Combine(staging, "clip.mp4"), new byte[800_000]);
+        store.UpdatePush(ps5.Id, staging, Site.DefaultPushTarget, enabled: true, verifyReadBack: false);
         store.Save("Phone", new ConnectionProfile("192.168.1.50", 2221, Protocol.Sftp, "ali"), kind: SiteKind.Phone);
 
         var ui = new RecordingDispatcher();
         var services = AppServices.Create(paths, new InMemorySecretStore(), ui,
             new ManualTicker(), new FakeDialogs(), Ferry.App.App.ApplyTheme,
             screenSource: () => new FakeScreenSource(), monitors: () => ["Monitor 1 — 3840×2160", "Monitor 2 — 2560×1440"],
-            decoder: () => new FakeDecoder(), showViewer: _ => { }, machine: DemoMachine);
+            decoder: () => new FakeDecoder(), showViewer: _ => { }, machine: DemoMachine,
+            pushPreflight: (_, _, _) => Task.FromResult(Ferry.Core.Push.PreflightResult.Offline)); // never touches the network
         var screen = services.Main.Screen!;
         screen.ConfigureOptions = o => { o.Port = 0; o.BindAddress = System.Net.IPAddress.Loopback; }; // never listens on the LAN
         screen.Mode = Ferry.Screen.Host.ScreenMode.AskEveryTime;
@@ -141,6 +148,11 @@ public class ScreenshotTests
         // The folder size is counted in the background: wait for it, so the Users row shows it.
         for (var i = 0; i < 250 && services.Main.Server.Users.Any(u => u.Used == ""); i++) { await Task.Delay(20); ui.RunAll(); }
         await services.Main.Browse!.Local.NavigateAsync(demo);
+        // Staged files count as ready after 5 s unchanged; wait for the card's "PS5 offline — 2 waiting".
+        var card = services.Main.Overview!.Devices.Single(d => d.IsPs5);
+        for (var i = 0; i < 600 && card.PushLine != "PS5 offline — 2 waiting"; i++) { await Task.Delay(50); ui.RunAll(); }
+        Assert.Equal("PS5 offline — 2 waiting", card.PushLine);
+        await services.Main.Browse.Queue.TickAsync(); // the transfer list shows Push's two files
         // One window per page, opened on that page: the sidebar's selection bar has no animation to catch mid-way.
         void Shoot(string key, string file)
         {
@@ -160,5 +172,6 @@ public class ScreenshotTests
         finally { app.RequestedThemeVariant = theme; }
 
         await screen.DisposeAsync();
+        await services.Main.Push!.DisposeAsync();
     }
 }

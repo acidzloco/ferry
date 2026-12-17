@@ -75,6 +75,18 @@ Every line has tests; the 0.8.0 audit added the ones marked ★.
     received file; the only program it starts is an installed streaming app for "Play" ★.
 16. Resume never corrupts a file: Ferry only resumes bytes it wrote itself.
 
+**PS5 push (0.9.0)**
+17. The staging walk never leaves the staging folder: links/junctions, hidden+system items, dot-files/folders and
+    partial files are skipped; every path is compared by where it really leads.
+18. Push never sends a half upload: a file must be unchanged for 5 s and openable exclusively; an upload to Ferry's
+    server that stops part-way is held (persisted) until it completes or the owner presses *Push anyway*.
+19. One connection per PS5 at a time (Browse, its queue, Push and the offline check share one lease), released on every
+    path — error, cancel, Push off, disconnect, app close — also while waiting for a busy console.
+20. A file on the PS5 that Ferry didn't put there is never overwritten or appended to without the owner's Overwrite.
+    Ferry never deletes staged files.
+21. The push record (`%AppData%\Ferry\push\<site id>.json`) holds names, sizes and times only, is written atomically
+    (temp + move), and a damaged one is treated as empty (worst case: a re-push or a question), never a crash.
+
 ## Rules for later features (decided now)
 
 - **Input control (v2 remote screen):** Allow is per session only — never "always allow" control; a visible banner

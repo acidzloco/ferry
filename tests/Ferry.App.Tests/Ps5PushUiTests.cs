@@ -47,6 +47,7 @@ public class Ps5PushUiTests
             r.Hub = new PushHub(r.Sites, leases, paths, r.Sites.Resolve, r.Time,
                 remoteFactory: p => RemoteFactory.Create(p, Ps5Fake.NoTrust),
                 preflight: (host, port, ct) => Ps5Preflight.CheckAsync(host, port, new FakeTimeProvider(), ct));
+            r.Hub.Log += r.Logs.Enqueue;
             var users = new UserStore(paths.Users);
             var ui = new ImmediateDispatcher();
             r.Main = new MainViewModel(
@@ -75,11 +76,22 @@ public class Ps5PushUiTests
             var sw = Stopwatch.StartNew();
             while (!done())
             {
-                if (sw.Elapsed > TimeSpan.FromSeconds(60)) throw new TimeoutException(what);
+                if (sw.Elapsed > TimeSpan.FromSeconds(60)) throw new TimeoutException($"{what} — {State()}");
                 Time.Advance(TimeSpan.FromSeconds(1));
                 await Task.Delay(20, Ct);
             }
         }
+
+        /// <summary>What the push looked like when a wait timed out (names, states, errors; no contents).</summary>
+        public string State()
+        {
+            var service = Hub.For(Site.Id);
+            if (service == null) return "no service";
+            var items = string.Join("; ", service.Queue.Snapshot().Select(i => $"{i.Name}={i.State} a{i.Attempts} {i.Error}"));
+            return $"line '{Card.PushLine}', status {service.Status}, items [{items}], fake current {Fake.Current} accepted {Fake.Accepted}, log [{string.Join(" | ", Logs)}]";
+        }
+
+        public readonly System.Collections.Concurrent.ConcurrentQueue<string> Logs = new();
 
         public async ValueTask DisposeAsync()
         {
@@ -202,6 +214,21 @@ public class Ps5PushUiTests
         await r.Queue.TickAsync();
         Assert.False(Row("a.pkg")!.IsPushDecision);
         Assert.Empty(r.Dialogs.Conflicts); // inline, never the pop-up
+    }
+
+    [Fact]
+    public async Task Waiting_push_rows_show_their_size_and_why()
+    {
+        await using var r = await Rig.StartAsync(before: f => f.Offline = true);
+        r.Put("a.pkg", 2_000_000);
+        TransferRowViewModel? Row() => r.Queue.Rows.FirstOrDefault(x => x.Name == "a.pkg");
+        await r.UntilAsync(() =>
+        {
+            r.Queue.TickAsync().GetAwaiter().GetResult();
+            return Row() is { State: Ferry.Core.Transfer.TransferState.Paused };
+        }, "waiting offline");
+        Assert.EndsWith("/ " + Format.Bytes(2_000_000), Row()!.ProgressText); // not "0 B / 0 B"
+        Assert.Equal("Waiting for the PS5", Row()!.StateText);
     }
 
     [Fact]

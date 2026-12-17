@@ -37,10 +37,10 @@ public sealed partial class SitesViewModel : ObservableObject
 {
     private readonly SiteStore _store;
     private readonly IDialogService _dialogs;
-    private readonly Action<ScreenViewerTarget, Action<string>>? _viewScreen;
+    private readonly Action<ScreenViewerTarget, Action<string>, Action<bool>>? _viewScreen;
 
-    /// <param name="viewScreen">Opens a remote-screen viewer (target, save-the-pin); null where viewing isn't available.</param>
-    public SitesViewModel(SiteStore store, IDialogService dialogs, Action<ScreenViewerTarget, Action<string>>? viewScreen = null)
+    /// <param name="viewScreen">Opens a remote-screen viewer (target, save-the-pin, save-the-mute); null where viewing isn't available.</param>
+    public SitesViewModel(SiteStore store, IDialogService dialogs, Action<ScreenViewerTarget, Action<string>, Action<bool>>? viewScreen = null)
     {
         _store = store;
         _dialogs = dialogs;
@@ -111,8 +111,8 @@ public sealed partial class SitesViewModel : ObservableObject
         if (_viewScreen == null || row == null || Current(row) is not { } site) return;
         var profile = _store.Resolve(site);
         var target = new ScreenViewerTarget(site.Name, profile.Host, site.ScreenPort, site.ScreenFingerprint,
-            string.IsNullOrEmpty(profile.User) ? null : profile.User, profile.Password);
-        _viewScreen(target, pin => _store.UpdateScreen(site.Id, fingerprint: pin));
+            string.IsNullOrEmpty(profile.User) ? null : profile.User, profile.Password, site.ScreenMuted);
+        _viewScreen(target, pin => _store.UpdateScreen(site.Id, fingerprint: pin), muted => _store.UpdateScreen(site.Id, muted: muted));
     }
 
     private static string? NullIfEmpty(string s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();

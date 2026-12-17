@@ -12,12 +12,14 @@ namespace Ferry.App.ViewModels;
 
 public enum ViewerState { Connecting, Waiting, Streaming, Ended, Failed }
 
-/// <summary>Where to connect: the site's host and screen port, its screen pin, and its login to prefill the prompt.</summary>
-public sealed record ScreenViewerTarget(string Title, string Host, int Port, string? Pin, string? User, string? Password);
+/// <summary>Where to connect: the site's host and screen port, its screen pin, its login to prefill the prompt, and
+/// whether its sound was muted last time.</summary>
+public sealed record ScreenViewerTarget(string Title, string Host, int Port, string? Pin, string? User, string? Password, bool Muted = false);
 
 /// <summary>
 /// One "View screen" window: connects (key login first; asks for user/password or a share code only when the host
-/// doesn't know this device), waits for the host to allow, then decodes frames for the window. View only.
+/// doesn't know this device), waits for the host to allow, then decodes frames for the window. View only. When the
+/// host shares sound it plays here in step with the picture (<see cref="ScreenAudio"/>), with Mute.
 /// </summary>
 public sealed partial class ScreenViewerViewModel : ObservableObject, IAsyncDisposable
 {
@@ -28,6 +30,16 @@ public sealed partial class ScreenViewerViewModel : ObservableObject, IAsyncDisp
     private readonly IUiDispatcher _ui;
     private readonly Action<string> _savePin;
     private readonly TimeProvider _time;
+    private readonly Action<bool>? _saveMuted;
+    private readonly Func<IAudioOutput>? _createAudio;
+    private readonly ScreenAudio? _audio;
+    private readonly Lock _soundGate = new();
+    private IAudioOutput? _output;
+    /// <summary>Why there's no sound although the host sends it ("no sound device", "sound unavailable",
+    /// "sound stopped"); null while sound works.</summary>
+    private string? _soundProblem;
+    private readonly ILog _log;
+    private bool _overCapLogged;
     private readonly CancellationTokenSource _life = new();
     private IScreenConnection? _connection;
     private Task? _loop;
@@ -35,7 +47,8 @@ public sealed partial class ScreenViewerViewModel : ObservableObject, IAsyncDisp
     private int _disposed;
 
     public ScreenViewerViewModel(ScreenViewerTarget target, Func<string?, IScreenConnection> connect, Func<IScreenDecoder> createDecoder,
-        IDialogService dialogs, IUiDispatcher ui, Action<string> savePin, TimeProvider? time = null)
+        IDialogService dialogs, IUiDispatcher ui, Action<string> savePin, TimeProvider? time = null,
+        Action<bool>? saveMuted = null, Func<IAudioOutput>? createAudio = null, ILog? log = null)
     {
         _target = target;
         _connect = connect;
@@ -44,6 +57,11 @@ public sealed partial class ScreenViewerViewModel : ObservableObject, IAsyncDisp
         _ui = ui;
         _savePin = savePin;
         _time = time ?? TimeProvider.System;
+        _saveMuted = saveMuted;
+        _createAudio = createAudio;
+        _log = log ?? NullLog.Instance;
+        _audio = createAudio == null ? null : new ScreenAudio(_time);
+        IsMuted = target.Muted;
         Title = $"{target.Title} — screen";
     }
 
@@ -57,6 +75,32 @@ public sealed partial class ScreenViewerViewModel : ObservableObject, IAsyncDisp
     [ObservableProperty] public partial bool IsHostPaused { get; private set; }
 
     public const string PausedText = "Host screen locked — waiting…";
+
+    /// <summary>The host is sending sound and it is playing here (the Mute button shows).</summary>
+    [ObservableProperty] public partial bool HasSound { get; private set; }
+
+    /// <summary>Mute for this site, remembered; the sound keeps arriving so unmuting is instant.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(MuteTip))]
+    public partial bool IsMuted { get; private set; }
+
+    public string MuteTip => IsMuted ? "Unmute sound" : "Mute sound";
+
+    /// <summary>"sound 60 ms behind" / "sound 20 ms ahead" while playing, "no sound device", or empty.</summary>
+    [ObservableProperty] public partial string SoundText { get; private set; } = "";
+
+    partial void OnIsMutedChanged(bool value)
+    {
+        lock (_soundGate)
+            if (_output != null) _output.Muted = value;
+    }
+
+    [RelayCommand]
+    private void ToggleMute()
+    {
+        IsMuted = !IsMuted;
+        _saveMuted?.Invoke(IsMuted);
+    }
 
     /// <summary>A decoded picture for the window, raised on the UI thread (only the newest if the UI falls behind).</summary>
     public event Action<DecodedFrame>? FrameReady;
@@ -113,15 +157,101 @@ public sealed partial class ScreenViewerViewModel : ObservableObject, IAsyncDisp
         }
 
         if ((connection.AcceptedFingerprint ?? accepted) is { } pinNow) _savePin(pinNow);
-        connection.PausedChanged += on => _ui.Post(() =>
+        connection.PausedChanged += on =>
         {
-            if (State != ViewerState.Streaming) return; // a late note after the end must not cover the reason
-            IsHostPaused = on;
-            StatusText = on ? PausedText : "Streaming";
-        });
+            if (!on) _audio?.Reset(); // the picture is back: measure the lag again, drop sound queued before
+            _ui.Post(() =>
+            {
+                if (State != ViewerState.Streaming) return; // a late note after the end must not cover the reason
+                IsHostPaused = on;
+                StatusText = on ? PausedText : "Streaming";
+            });
+        };
+        if (_audio != null)
+        {
+            connection.AudioStateChanged += OnAudioState;
+            connection.AudioReceived += packet => { if (Volatile.Read(ref _disposed) == 0) _audio.OnAudio(packet, _audio.Now); };
+        }
         State = ViewerState.Streaming;
         StatusText = "Streaming";
         _loop = Task.Run(() => ReceiveAsync(connection, _life.Token));
+    }
+
+    /// <summary>The host started or stopped sending sound (reader thread). The output opens on the first start.</summary>
+    private void OnAudioState(AudioState state)
+    {
+        var audio = _audio!;
+        audio.OnState(state);
+        bool playing;
+        lock (_soundGate)
+        {
+            if (Volatile.Read(ref _disposed) != 0) return;
+            if (audio.Playing && _output == null && _soundProblem == null)
+            {
+                IAudioOutput? output = null;
+                try
+                {
+                    output = _createAudio!();
+                    output.Muted = IsMuted;
+                    output.Failed += reason => OnOutputFailed(output, reason);
+                    output.Start(buffer => audio.Read(buffer.Span));
+                    audio.OutputLatencyMs = output.LatencyMs;
+                    _output = output;
+                }
+                catch (AudioUnavailableException)
+                {
+                    output?.Dispose();
+                    _soundProblem = "no sound device";
+                }
+                catch (Exception e)
+                {
+                    // Whatever went wrong with sound, the picture goes on.
+                    try { output?.Dispose(); } catch { /* already broken */ }
+                    _soundProblem = "sound unavailable";
+                    _log.Info($"Remote screen: sound unavailable: {e.Message}");
+                }
+            }
+            playing = audio.Playing && _output != null;
+        }
+        var text = audio.Playing && _soundProblem != null ? _soundProblem : "";
+        _ui.Post(() =>
+        {
+            HasSound = playing;
+            SoundText = text;
+        });
+    }
+
+    /// <summary>The output stopped by itself (device removed, audio service restarted): drop it, say so once.</summary>
+    private void OnOutputFailed(IAudioOutput output, string reason)
+    {
+        lock (_soundGate)
+        {
+            if (Volatile.Read(ref _disposed) != 0 || _output != output) return;
+            _output = null;
+            _soundProblem = "sound stopped";
+        }
+        _ = Task.Run(() => { try { output.Dispose(); } catch { /* gone */ } }); // not on the device's own thread
+        _log.Info($"Remote screen: sound stopped: {reason}");
+        _ui.Post(() =>
+        {
+            HasSound = false;
+            SoundText = "sound stopped";
+        });
+    }
+
+    /// <summary>The readout for the status line: how far the sound is behind (+) or ahead of (−) the picture.</summary>
+    private string SoundReadout()
+    {
+        if (_audio is not { Playing: true } audio) return "";
+        if (_soundProblem is { } problem) return problem;
+        var offset = audio.OffsetMs;
+        if (audio.OverCap != _overCapLogged)
+        {
+            // Once per episode: sound would have to wait more than 400 ms for its picture, so it runs ahead.
+            _overCapLogged = audio.OverCap;
+            if (audio.OverCap) _log.Info($"Remote screen: the picture is more than 400 ms late; sound runs {-offset} ms ahead of it");
+        }
+        return offset >= 0 ? $"sound {offset} ms behind" : $"sound {-offset} ms ahead";
     }
 
     private string Describe(Exception e) => e switch
@@ -163,7 +293,11 @@ public sealed partial class ScreenViewerViewModel : ObservableObject, IAsyncDisp
         long? minDelay = null;
         long lastDelay = 0;
         string? ended = null;
-        connection.ConfigChanged += _ => minDelay = null; // new stream timing after a monitor switch
+        connection.ConfigChanged += _ =>
+        {
+            minDelay = null; // new stream timing after a monitor switch
+            _audio?.Reset();
+        };
         try
         {
             await foreach (var frame in connection.FramesAsync(ct))
@@ -172,6 +306,7 @@ public sealed partial class ScreenViewerViewModel : ObservableObject, IAsyncDisp
                 var delay = arrival - frame.PtsMs;
                 minDelay = minDelay is { } m ? Math.Min(m, delay) : delay;
                 lastDelay = delay - minDelay.Value;
+                _audio?.OnVideoArrived(frame.PtsMs, _audio.Now);
                 frames++;
                 bytes += frame.Data.Length;
                 if (decoder.Decode(frame) is { } picture && Interlocked.Exchange(ref _pending, picture) == null)
@@ -179,8 +314,14 @@ public sealed partial class ScreenViewerViewModel : ObservableObject, IAsyncDisp
                 var elapsed = _time.GetElapsedTime(windowStart);
                 if (elapsed >= TimeSpan.FromSeconds(1))
                 {
-                    var text = $"{frames / elapsed.TotalSeconds:F0} fps · {bytes * 8 / elapsed.TotalSeconds / 1e6:F1} Mbit/s · lag {lastDelay} ms";
-                    _ui.Post(() => { if (State == ViewerState.Streaming && !IsHostPaused) StatusText = text; });
+                    var sound = SoundReadout();
+                    var text = $"{frames / elapsed.TotalSeconds:F0} fps · {bytes * 8 / elapsed.TotalSeconds / 1e6:F1} Mbit/s · lag {lastDelay} ms"
+                        + (sound == "" ? "" : $" · {sound}");
+                    _ui.Post(() =>
+                    {
+                        SoundText = sound;
+                        if (State == ViewerState.Streaming && !IsHostPaused) StatusText = text;
+                    });
                     (windowStart, frames, bytes) = (_time.GetTimestamp(), 0, 0);
                 }
             }
@@ -211,7 +352,9 @@ public sealed partial class ScreenViewerViewModel : ObservableObject, IAsyncDisp
 
     private void Deliver()
     {
-        if (Interlocked.Exchange(ref _pending, null) is { } frame) FrameReady?.Invoke(frame);
+        if (Interlocked.Exchange(ref _pending, null) is not { } frame) return;
+        _audio?.OnVideoShown(frame.PtsMs, _audio.Now);
+        FrameReady?.Invoke(frame);
     }
 
     [RelayCommand]
@@ -241,6 +384,11 @@ public sealed partial class ScreenViewerViewModel : ObservableObject, IAsyncDisp
             try { await _loop.WaitAsync(TimeSpan.FromSeconds(3)); } catch { /* closing anyway */ }
         }
         if (_connection != null) await _connection.DisposeAsync(); // no-op if the loop already did it
+        lock (_soundGate)
+        {
+            _output?.Dispose();
+            _output = null;
+        }
     }
 
     private sealed class Status(ScreenViewerViewModel vm) : IProgress<string>

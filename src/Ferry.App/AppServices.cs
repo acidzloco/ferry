@@ -34,7 +34,8 @@ public sealed class AppServices
     public static AppServices Create(AppPaths paths, ISecretStore secrets, IUiDispatcher ui, ITicker ticker, IDialogService dialogs, Action<string> applyTheme, ILog? log = null,
         IStartupRegistration? startup = null, NetworkTrust? trust = null, Func<Ferry.Screen.Host.IScreenSource>? screenSource = null,
         Func<IReadOnlyList<string>>? monitors = null, Func<Ferry.Screen.Viewer.IScreenDecoder>? decoder = null,
-        Action<ScreenViewerViewModel>? showViewer = null, IAppLauncher? launcher = null, MachineInfo? machine = null)
+        Action<ScreenViewerViewModel>? showViewer = null, IAppLauncher? launcher = null, MachineInfo? machine = null,
+        Func<Ferry.Screen.Host.IAudioSource>? audioSource = null, Func<Ferry.Screen.Viewer.IAudioOutput>? audioOutput = null)
     {
         log ??= new FileLog(paths.Logs);
         startup ??= NoStartup.Instance;
@@ -51,15 +52,17 @@ public sealed class AppServices
         var main = new MainViewModel(
             new BrowseViewModel(sites, dialogs, ticker, () => settings),
             new ServerViewModel(paths, () => settings, Save, users, ui, dialogs, startup, trust),
-            new SitesViewModel(sites, dialogs, decoder == null || showViewer == null ? null : (target, savePin) =>
+            new SitesViewModel(sites, dialogs, decoder == null || showViewer == null ? null : (target, savePin, saveMuted) =>
             {
                 var trust = new DialogCertificateTrust(dialogs);
                 showViewer(new ScreenViewerViewModel(target,
-                    pin => new Ferry.Screen.Viewer.ScreenClient(target.Host, target.Port, pin, trust, identity.Value, Environment.MachineName),
-                    decoder, dialogs, ui, savePin));
+                    pin => new Ferry.Screen.Viewer.ScreenClient(target.Host, target.Port, pin, trust, identity.Value, Environment.MachineName,
+                        wantAudio: audioOutput != null),
+                    decoder, dialogs, ui, savePin, saveMuted: saveMuted, createAudio: audioOutput, log: log));
             }),
             new SettingsViewModel(() => settings, Save, applyTheme),
-            new RemoteScreenViewModel(paths, () => settings, Save, users, ui, dialogs, log, screenSource, monitors, trust, ticker),
+            new RemoteScreenViewModel(paths, () => settings, Save, users, ui, dialogs, log, screenSource, monitors, trust, ticker,
+                audioSource: audioSource),
             m => new OverviewViewModel(m, launcher ?? NoAppLauncher.Instance, machine ?? MachineInfo.Detect()));
         self = new AppServices(paths, settings, store, main, log) { _startup = startup };
         return self;

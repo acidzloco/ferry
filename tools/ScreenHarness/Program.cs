@@ -4,12 +4,17 @@
 //                                  with timings. Never touches the screen.
 //   --monitors                     Lists monitors (names, positions, adapters). Reads no pixels.
 //   --lockprobe <seconds>          Prints the lock signals every 0.5 s (input desktop, session lock, LogonUI). Reads no pixels.
+//   --sound <seconds>              LISTENS TO WHAT THIS PC PLAYS (WASAPI loopback of the default output device, never a
+//                                  microphone). For the owner only. Prints per second: callbacks, silent buffers, packets,
+//                                  peak level (dBFS) and mean Opus encode time. Nothing is saved.
+//   --speaker-check                Opens the default output device and plays 1 s of silence (checks the playback path).
 //   --capture <seconds> <out.bmp>  CAPTURES THE REAL SCREEN. For the owner to run on their own machine only;
 //                                  never run by tests, CI or automation. Saves the last frame as a BMP.
 using System.Diagnostics;
 using Ferry.Screen.Host;
 using Ferry.Screen.Windows.Capture;
 using Ferry.Screen.Windows.Codec;
+using Ferry.Screen.Windows.Sound;
 
 if (args.Length == 0) return Usage();
 switch (args[0])
@@ -29,6 +34,17 @@ switch (args[0])
         }
         return 0;
     }
+    case "--sound" when args.Length >= 2 && int.TryParse(args[1], out var soundSeconds):
+        return Sound(soundSeconds);
+    case "--speaker-check":
+    {
+        using var output = new WasapiAudioOutput { Muted = true };
+        output.Start(buffer => buffer.Length);
+        Console.WriteLine($"Output opened (latency {output.LatencyMs} ms, follows the default device: " +
+            $"{(output.FollowsDefaultDevice ? "yes" : "no")}); playing 1 s of silence.");
+        Thread.Sleep(1000);
+        return 0;
+    }
     case "--monitors":
         foreach (var m in DxgiDuplicationSet.ListMonitors())
             Console.WriteLine($"Monitor {m.Index + 1}: {m.Rect.Width}x{m.Rect.Height} at ({m.Rect.X},{m.Rect.Y}) {m.Rotation} on {m.Adapter}");
@@ -40,9 +56,34 @@ switch (args[0])
         return Usage();
 }
 
+static int Sound(int seconds)
+{
+    var source = new WasapiLoopbackSource();
+    source.Unavailable += r => Console.WriteLine($"sound unavailable: {r}");
+    source.DeviceChanged += d => Console.WriteLine($"sound device changed: {d}");
+    using var stop = new CancellationTokenSource();
+    source.Start();
+    var drain = Task.Run(async () => { try { while (true) await source.NextAsync(stop.Token); } catch { } });
+    var last = source.Stats;
+    for (var s = 1; s <= seconds; s++)
+    {
+        Thread.Sleep(1000);
+        var now = source.Stats;
+        Console.WriteLine($"{s,3}s callbacks {now.Callbacks - last.Callbacks,4}  silent {now.SilentBuffers - last.SilentBuffers,4}  " +
+            $"packets {now.Packets - last.Packets,3}  peak so far {now.PeakDbfs,6:F1} dBFS  encode {now.EncodeMsMean:F2} ms/frame");
+        last = now;
+    }
+    stop.Cancel();
+    source.Stop();
+    drain.Wait(1000);
+    Console.WriteLine("Silence on this PC shows as: " + (last.Callbacks == 0 ? "no callbacks" : "callbacks with silent/zero buffers") +
+        " (both send nothing). Target encode < 2 ms/frame.");
+    return 0;
+}
+
 static int Usage()
 {
-    Console.Error.WriteLine("Usage: ScreenHarness --pattern [seconds] | --monitors | --capture <seconds> <out.bmp> [monitor]");
+    Console.Error.WriteLine("Usage: ScreenHarness --pattern [seconds] | --monitors | --sound <seconds> | --speaker-check | --capture <seconds> <out.bmp> [monitor]");
     return 2;
 }
 

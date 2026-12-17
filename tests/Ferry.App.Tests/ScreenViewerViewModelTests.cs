@@ -21,6 +21,11 @@ namespace Ferry.App.Tests;
 
 public sealed class FakeConnection : IScreenConnection
 {
+    public event Action<Ferry.Screen.Protocol.AudioState>? AudioStateChanged;
+    public event Action<Ferry.Screen.Protocol.Audio>? AudioReceived;
+    public void RaiseAudioState(Ferry.Screen.Protocol.AudioState s) => AudioStateChanged?.Invoke(s);
+    public void RaiseAudio(Ferry.Screen.Protocol.Audio a) => AudioReceived?.Invoke(a);
+
     public Func<ScreenCredentials, IProgress<string>?, Task<VideoConfig>> OnConnect { get; set; } =
         (_, status) => { status?.Report("Streaming"); return Task.FromResult(new VideoConfig("h264", 1280, 720, 30, 4_000_000)); };
     public List<ScreenCredentials> Credentials { get; } = [];

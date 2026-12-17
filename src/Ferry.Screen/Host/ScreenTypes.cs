@@ -24,6 +24,29 @@ public interface IScreenSource
     void SetBitrate(int bps);
     /// <summary>Releases capture and encoder. Final.</summary>
     void Stop();
+
+    /// <summary>The host's own desktop isn't showing (locked, UAC, sign-in). Sound stops on this — not on a missing frame,
+    /// which can also be an encoder hiccup. Sources that can't tell say false.</summary>
+    bool ScreenLocked => false;
+}
+
+/// <param name="PtsMs">Ms since this source's <see cref="IAudioSource.Start"/> at the packet's first sample.</param>
+/// <param name="Data">One Opus packet (20 ms, 48 kHz stereo).</param>
+public sealed record EncodedAudio(long PtsMs, ReadOnlyMemory<byte> Data);
+
+/// <summary>What this PC plays (never a microphone), as Opus packets. Made fresh each time sound starts; nothing is
+/// captured before <see cref="Start"/>.</summary>
+public interface IAudioSource
+{
+    void Start();
+    /// <summary>The next packet; simply waits while nothing plays.</summary>
+    ValueTask<EncodedAudio> NextAsync(CancellationToken ct);
+    /// <summary>Releases the capture. Final.</summary>
+    void Stop();
+    /// <summary>The default output device changed and capture moved to it (the format on the wire is unchanged).</summary>
+    event Action<string>? DeviceChanged;
+    /// <summary>Sound can't be captured (e.g. "no output device"); the picture is unaffected.</summary>
+    event Action<string>? Unavailable;
 }
 
 public enum Approval { AllowOnce, AlwaysAllow, Deny }
@@ -31,7 +54,8 @@ public enum Approval { AllowOnce, AlwaysAllow, Deny }
 public interface IScreenApprover
 {
     /// <summary>Ask the host user. Cancellation (timeout, host switched off) counts as Deny.</summary>
-    Task<Approval> AskAsync(string deviceName, IPAddress ip, CancellationToken ct);
+    /// <param name="withSound">The viewer would also hear this PC's sound (switch on and the viewer plays sound).</param>
+    Task<Approval> AskAsync(string deviceName, IPAddress ip, bool withSound, CancellationToken ct);
 }
 
 /// <param name="Sent">Frames sent.</param><param name="Acked">Frames the viewer confirmed.</param>
@@ -61,4 +85,8 @@ public sealed class ScreenServerOptions
     public TimeSpan UnavailableTimeout { get; set; } = TimeSpan.FromSeconds(30);
     /// <summary>Tell viewers that ask for it when the picture pauses (false only to model a Ferry 0.5 host in tests).</summary>
     public bool SendPaused { get; set; } = true;
+    /// <summary>Share what this PC plays with viewers that can play it. Off by default; read live during a session.</summary>
+    public bool ShareSound { get; set; }
+    /// <summary>False only to model a host from before sound in tests.</summary>
+    public bool SendAudio { get; set; } = true;
 }

@@ -16,11 +16,17 @@ namespace Ferry.Screen.Tests.TestUtil;
 public sealed class FakeScreenSource(FakeSourceLog log) : IScreenSource
 {
     private long _pts;
+    private long _started;
     private volatile bool _key = true;
 
     public VideoConfig Start(ScreenScope scope, int maxBitrate)
     {
         if (log.FailStart) throw new InvalidOperationException("no such monitor");
+        if (log.Clock is { } clock)
+        {
+            if (!log.Starts.IsEmpty) clock.Advance(log.RestartDelay); // restarting capture takes time
+            _started = clock.GetTimestamp();
+        }
         log.Starts.Enqueue(scope);
         return new VideoConfig("h264", scope.MonitorIndex is { } i ? 1000 + i : 1920, 1080, 20, maxBitrate);
     }
@@ -31,11 +37,12 @@ public sealed class FakeScreenSource(FakeSourceLog log) : IScreenSource
         if (log.Unavailable) return null; // locked / monitor gone
         var key = _key;
         _key = false;
-        _pts += 50;
+        _pts = log.Clock is { } clock ? (long)clock.GetElapsedTime(_started).TotalMilliseconds : _pts + 50;
         return new EncodedFrame(_pts, key, new byte[] { 0, 0, 0, 1, (byte)(key ? 0x65 : 0x41) });
     }
 
     public void RequestKeyframe() => _key = true;
+    public bool ScreenLocked => log.Locked;
     public void SetBitrate(int bps) => log.Bitrates.Enqueue(bps);
     public void Stop() => Interlocked.Increment(ref log.Stops);
 }
@@ -47,6 +54,12 @@ public sealed class FakeSourceLog
     public int Stops;
     public volatile bool Unavailable;
     public volatile bool FailStart;
+    /// <summary>The desktop isn't showing (lock/UAC). Set together with <see cref="Unavailable"/> for a real lock.</summary>
+    public volatile bool Locked;
+    /// <summary>When set, frames are stamped from this clock (ms since this source's Start), like the real source.</summary>
+    public Microsoft.Extensions.Time.Testing.FakeTimeProvider? Clock;
+    /// <summary>How far a restart (second and later Start) moves <see cref="Clock"/> on.</summary>
+    public TimeSpan RestartDelay;
 }
 
 public sealed class FakeApprover : IScreenApprover
@@ -54,9 +67,12 @@ public sealed class FakeApprover : IScreenApprover
     public Func<string, Task<Approval>> Answer { get; set; } = _ => Task.FromResult(Approval.AllowOnce);
     public ConcurrentQueue<string> Asked { get; } = new();
 
-    public async Task<Approval> AskAsync(string deviceName, IPAddress ip, CancellationToken ct)
+    public ConcurrentQueue<bool> WithSound { get; } = new();
+
+    public async Task<Approval> AskAsync(string deviceName, IPAddress ip, bool withSound, CancellationToken ct)
     {
         Asked.Enqueue(deviceName);
+        WithSound.Enqueue(withSound);
         return await Answer(deviceName).WaitAsync(ct);
     }
 }
@@ -67,6 +83,8 @@ public sealed class ScreenHost : IAsyncDisposable
     public const string User = "ali", Pass = "rahsia123";
     public TempDir Dir { get; } = new();
     public FakeSourceLog Log { get; } = new();
+    public FakeAudioLog AudioLog { get; } = new();
+    public ScreenServerOptions Options { get; }
     public FakeApprover Approver { get; } = new();
     public AllowedDevices Allowed { get; }
     public ShareCodes Codes { get; } = new();
@@ -74,7 +92,8 @@ public sealed class ScreenHost : IAsyncDisposable
     public ConcurrentQueue<string> Activity { get; } = new();
     public string Fingerprint { get; }
 
-    public ScreenHost(Action<ScreenServerOptions>? configure = null)
+    public ScreenHost(Action<ScreenServerOptions>? configure = null, TimeProvider? time = null,
+        Func<IScreenSource>? source = null, Func<IAudioSource>? audio = null)
     {
         var users = new UserStore(Dir.Combine("users.json"));
         users.AddOrUpdate(User, Pass, Dir.Path, false);
@@ -87,13 +106,16 @@ public sealed class ScreenHost : IAsyncDisposable
             ApprovalTimeout = TimeSpan.FromSeconds(5), IdleTimeout = TimeSpan.FromSeconds(2),
         };
         configure?.Invoke(options);
-        Server = new ScreenServer(options, users, cert, Allowed, Codes, () => new FakeScreenSource(Log), Approver);
+        Options = options;
+        Server = new ScreenServer(options, users, cert, Allowed, Codes, source ?? (() => new FakeScreenSource(Log)), Approver, time: time,
+            audioFactory: audio ?? (() => AudioLog.CreateFails ? throw new System.Runtime.InteropServices.COMException("audio service down") : new FakeAudioSource(AudioLog)));
         Server.Activity += m => Activity.Enqueue(m);
     }
 
-    public static async Task<ScreenHost> StartAsync(Action<ScreenServerOptions>? configure = null)
+    public static async Task<ScreenHost> StartAsync(Action<ScreenServerOptions>? configure = null, TimeProvider? time = null,
+        Func<IScreenSource>? source = null, Func<IAudioSource>? audio = null)
     {
-        var h = new ScreenHost(configure);
+        var h = new ScreenHost(configure, time, source, audio);
         await h.Server.StartAsync(CancellationToken.None);
         return h;
     }
@@ -184,4 +206,42 @@ public sealed class RawViewer : IAsyncDisposable
         try { await Ssl.DisposeAsync(); } catch { }
         _tcp.Dispose();
     }
+}
+
+/// <summary>Synthetic sound: a 5-byte "packet" every 20 ms (pacing only — tests assert order and counts, not time).</summary>
+public sealed class FakeAudioSource(FakeAudioLog log) : IAudioSource
+{
+    private long _started, _pts = -20;
+    public event Action<string>? DeviceChanged;
+    public event Action<string>? Unavailable;
+
+    public void Start()
+    {
+        Interlocked.Increment(ref log.Starts);
+        log.Current = this;
+        if (log.Clock is { } clock) _started = clock.GetTimestamp();
+        if (log.UnavailableReason is { } r) Unavailable?.Invoke(r);
+    }
+
+    public async ValueTask<EncodedAudio> NextAsync(CancellationToken ct)
+    {
+        await Task.Delay(20, ct);
+        _pts = log.Clock is { } clock ? (long)clock.GetElapsedTime(_started).TotalMilliseconds : _pts + 20;
+        return new EncodedAudio(_pts, new byte[] { 1, 2, 3, 4, 5 });
+    }
+
+    public void Stop() => Interlocked.Increment(ref log.Stops);
+    public void RaiseDeviceChanged(string name) => DeviceChanged?.Invoke(name);
+    public void RaiseUnavailable(string reason) => Unavailable?.Invoke(reason);
+}
+
+public sealed class FakeAudioLog
+{
+    public int Starts, Stops;
+    public volatile FakeAudioSource? Current;
+    public Microsoft.Extensions.Time.Testing.FakeTimeProvider? Clock;
+    /// <summary>Raised from Start, e.g. "no output device".</summary>
+    public volatile string? UnavailableReason;
+    /// <summary>The factory throws (e.g. the Windows audio service is down).</summary>
+    public volatile bool CreateFails;
 }

@@ -39,7 +39,7 @@ public class OverviewViewModelTests
             Main = new MainViewModel(
                 withBrowse ? new BrowseViewModel(Store, dialogs, new ManualTicker(), () => Settings) : null,
                 new ServerViewModel(paths, () => Settings, _ => { }, users, ui, dialogs),
-                new SitesViewModel(Store, dialogs, (target, _) => Viewed.Add(target)),
+                new SitesViewModel(Store, dialogs, (target, _, _) => Viewed.Add(target)),
                 new SettingsViewModel(() => Settings, _ => { }, _ => { }),
                 new RemoteScreenViewModel(paths, () => Settings, _ => { }, users, ui, dialogs, NullLog.Instance,
                     () => new FakeScreenSource(), () => ["Monitor 1 — 1920×1080"]),

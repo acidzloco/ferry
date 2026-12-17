@@ -29,6 +29,7 @@ public sealed partial class RemoteScreenViewModel : ObservableObject, IAsyncDisp
     private readonly IDialogService _dialogs;
     private readonly ILog _log;
     private readonly Func<IScreenSource>? _sourceFactory;
+    private readonly Func<IAudioSource>? _audioSource;
     private readonly NetworkTrust? _trust;
     private readonly TimeProvider _time;
     private readonly ITicker? _ticker;
@@ -42,7 +43,8 @@ public sealed partial class RemoteScreenViewModel : ObservableObject, IAsyncDisp
 
     public RemoteScreenViewModel(AppPaths paths, Func<AppSettings> settings, Action<AppSettings> save, UserStore users,
         IUiDispatcher ui, IDialogService dialogs, ILog log, Func<IScreenSource>? sourceFactory,
-        Func<IReadOnlyList<string>>? monitors = null, NetworkTrust? trust = null, ITicker? ticker = null, TimeProvider? time = null)
+        Func<IReadOnlyList<string>>? monitors = null, NetworkTrust? trust = null, ITicker? ticker = null, TimeProvider? time = null,
+        Func<IAudioSource>? audioSource = null)
     {
         _paths = paths;
         _settings = settings;
@@ -52,6 +54,7 @@ public sealed partial class RemoteScreenViewModel : ObservableObject, IAsyncDisp
         _dialogs = dialogs;
         _log = log;
         _sourceFactory = sourceFactory;
+        _audioSource = audioSource;
         _trust = trust;
         _time = time ?? TimeProvider.System;
         _codes = new ShareCodes(_time);
@@ -68,6 +71,7 @@ public sealed partial class RemoteScreenViewModel : ObservableObject, IAsyncDisp
         Mode = sourceFactory == null ? ScreenMode.Off : s.Mode;
         Port = s.Port;
         SelectedMonitor = s.MonitorIndex is { } i && i >= 0 && i + 1 < MonitorChoices.Count ? i + 1 : 0;
+        ShareSound = s.ShareSound;
         _loading = false;
         ReloadDevices();
         RefreshStatus();
@@ -94,6 +98,9 @@ public sealed partial class RemoteScreenViewModel : ObservableObject, IAsyncDisp
     [ObservableProperty] public partial ScreenMode Mode { get; set; }
     [ObservableProperty] public partial int Port { get; set; }
     [ObservableProperty] public partial int SelectedMonitor { get; set; }
+
+    /// <summary>"Share sound (what this PC plays)": saved; a running session starts or stops its sound right away.</summary>
+    [ObservableProperty] public partial bool ShareSound { get; set; }
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(NewCodeCommand))]
     public partial bool IsListening { get; private set; }
@@ -107,6 +114,8 @@ public sealed partial class RemoteScreenViewModel : ObservableObject, IAsyncDisp
 
     [ObservableProperty] public partial bool IsSharing { get; internal set; }
     [ObservableProperty] public partial string SessionDevice { get; private set; } = "";
+    /// <summary>"{device} is viewing your screen", plus " · with sound" while sound is being sent (page, banner, tray).</summary>
+    [ObservableProperty] public partial string SessionText { get; private set; } = "";
     [ObservableProperty] public partial string SessionAddress { get; private set; } = "";
     [ObservableProperty] public partial string SessionSince { get; private set; } = "";
     [ObservableProperty] public partial string SessionStats { get; private set; } = "";
@@ -157,6 +166,13 @@ public sealed partial class RemoteScreenViewModel : ObservableObject, IAsyncDisp
         if (_loading) return;
         Save(s => s.MonitorIndex = value <= 0 ? null : value - 1);
         _server?.SetScope(Scope());
+    }
+
+    partial void OnShareSoundChanged(bool value)
+    {
+        if (_loading) return;
+        Save(s => s.ShareSound = value);
+        if (_options != null) _options.ShareSound = value; // the session checks it with every frame
     }
 
     private ScreenScope Scope() => SelectedMonitor <= 0 ? ScreenScope.AllMonitors : new ScreenScope(SelectedMonitor - 1);
@@ -224,10 +240,11 @@ public sealed partial class RemoteScreenViewModel : ObservableObject, IAsyncDisp
             return null;
         }
         var s = _settings().Screen;
-        _options = new ScreenServerOptions { Port = Port, Mode = Mode, Scope = Scope() };
+        _options = new ScreenServerOptions { Port = Port, Mode = Mode, Scope = Scope(), ShareSound = ShareSound };
         if (_trust != null) _options.Trust = _trust;
         ConfigureOptions?.Invoke(_options);
-        var server = new ScreenServer(_options, _users, _certificate, _allowed, _codes, _sourceFactory!, new DialogApprover(_ui, _dialogs));
+        var server = new ScreenServer(_options, _users, _certificate, _allowed, _codes, _sourceFactory!, new DialogApprover(_ui, _dialogs),
+            audioFactory: _audioSource);
         server.ActiveChanged += () => _ui.Post(RefreshSession);
         server.Activity += message =>
         {
@@ -253,6 +270,7 @@ public sealed partial class RemoteScreenViewModel : ObservableObject, IAsyncDisp
         var active = _server?.Active;
         IsSharing = active != null;
         SessionDevice = active?.Device ?? "";
+        SessionText = active == null ? "" : $"{active.Device} is viewing your screen" + (_server?.ActiveHasSound == true ? " · with sound" : "");
         SessionAddress = active?.Ip.ToString() ?? "";
         SessionSince = active?.SinceUtc.ToLocalTime().ToString("HH:mm:ss") ?? "";
         SessionStats = _server?.Stats is { } st ? $"{st.Bitrate / 1e6:F1} Mbit/s · {st.Sent} frames · {st.Dropped} skipped" : "";
@@ -340,13 +358,13 @@ public sealed partial class RemoteScreenViewModel : ObservableObject, IAsyncDisp
     /// <summary>Asks on the UI thread; a host that doesn't answer (or switches off) denies.</summary>
     private sealed class DialogApprover(IUiDispatcher ui, IDialogService dialogs) : IScreenApprover
     {
-        public Task<Approval> AskAsync(string deviceName, IPAddress ip, CancellationToken ct)
+        public Task<Approval> AskAsync(string deviceName, IPAddress ip, bool withSound, CancellationToken ct)
         {
             var answer = new TaskCompletionSource<Approval>(TaskCreationOptions.RunContinuationsAsynchronously);
             var registration = ct.Register(() => answer.TrySetResult(Approval.Deny));
             ui.Post(async () =>
             {
-                try { answer.TrySetResult(await dialogs.ApproveScreenAsync(deviceName, ip.ToString(), ct)); }
+                try { answer.TrySetResult(await dialogs.ApproveScreenAsync(deviceName, ip.ToString(), withSound, ct)); }
                 catch (Exception) { answer.TrySetResult(Approval.Deny); }
                 finally { registration.Dispose(); }
             });

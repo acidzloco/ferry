@@ -1,6 +1,8 @@
 using System.Net.Security;
 using System.Net.Sockets;
 using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
+using System.Threading.Channels;
 using System.Security.Authentication;
 using Ferry.Core.Remote;
 using Ferry.Core.Server;
@@ -33,7 +35,7 @@ public sealed class ScreenEndedException(string reason) : IOException($"Screen s
 /// first when the host offers it; acks every frame after the consumer has taken it, plus a heartbeat every 2 s.
 /// </summary>
 public sealed class ScreenClient(string host, int port, string? pinnedFingerprint, ICertificateTrust trust,
-    DeviceIdentity identity, string deviceName) : IScreenConnection
+    DeviceIdentity identity, string deviceName, bool wantAudio = false) : IScreenConnection
 {
     private static readonly TimeSpan Heartbeat = TimeSpan.FromSeconds(2);
     private readonly SemaphoreSlim _write = new(1, 1);
@@ -41,6 +43,10 @@ public sealed class ScreenClient(string host, int port, string? pinnedFingerprin
     private TcpClient? _tcp;
     private SslStream? _ssl;
     private Task? _heartbeat;
+    private Task? _reader;
+    /// <summary>Video-path messages (frames, config, paused, bye) in arrival order, for <see cref="FramesAsync"/>.</summary>
+    private readonly Channel<ScreenMessage> _inbox = Channel.CreateUnbounded<ScreenMessage>(new() { SingleReader = true, SingleWriter = true });
+    private Exception? _readError;
 
     /// <summary>The fingerprint the user accepted on first contact (save it as the site's pin); null if it was already pinned.</summary>
     public string? AcceptedFingerprint { get; private set; }
@@ -50,6 +56,8 @@ public sealed class ScreenClient(string host, int port, string? pinnedFingerprin
     /// <summary>Raised (on the reading thread) when the host changes resolution / shared monitor.</summary>
     public event Action<VideoConfig>? ConfigChanged;
     public event Action<bool>? PausedChanged;
+    public event Action<AudioState>? AudioStateChanged;
+    public event Action<Audio>? AudioReceived;
 
     public async Task<VideoConfig> ConnectAsync(ScreenCredentials credentials, IProgress<string>? status, CancellationToken ct)
     {
@@ -83,7 +91,7 @@ public sealed class ScreenClient(string host, int port, string? pinnedFingerprin
             AcceptedFingerprint = seen;
         }
 
-        await SendAsync(new Hello(ScreenProtocol.Version, deviceName, identity.PublicKey) { Features = [ScreenProtocol.FeaturePaused] }, ct);
+        await SendAsync(new Hello(ScreenProtocol.Version, deviceName, identity.PublicKey) { Features = wantAudio ? [ScreenProtocol.FeaturePaused, ScreenProtocol.FeatureAudio] : [ScreenProtocol.FeaturePaused] }, ct);
         var first = await ScreenCodec.ReadAsync(_ssl, ct);
         var challenge = first switch
         {
@@ -118,6 +126,7 @@ public sealed class ScreenClient(string host, int port, string? pinnedFingerprin
                     Config = cfg;
                     status?.Report("Streaming");
                     _heartbeat = HeartbeatAsync(_life.Token);
+                    _reader = Task.Run(() => ReadLoopAsync(_ssl, _life.Token));
                     return cfg;
                 case Bye b:
                     throw new ScreenRefusedException(b.Reason);
@@ -127,13 +136,49 @@ public sealed class ScreenClient(string host, int port, string? pinnedFingerprin
         }
     }
 
-    /// <summary>Frames in order. Each is acked when the consumer asks for the next one. Ends with ScreenEndedException.</summary>
+    /// <summary>
+    /// The only reader of the connection once streaming. Sound goes straight to its events (so it never waits behind
+    /// video decoding); everything else goes to <see cref="FramesAsync"/> in order. A read error ends the inbox with it.
+    /// </summary>
+    private async Task ReadLoopAsync(SslStream ssl, CancellationToken ct)
+    {
+        try
+        {
+            while (true)
+            {
+                var m = await ScreenCodec.ReadAsync(ssl, ct);
+                switch (m)
+                {
+                    case Audio a: AudioReceived?.Invoke(a); break;
+                    case AudioState st: AudioStateChanged?.Invoke(st); break;
+                    default:
+                        _inbox.Writer.TryWrite(m);
+                        if (m is Bye) { _inbox.Writer.TryComplete(); return; }
+                        break;
+                }
+            }
+        }
+        catch (Exception e)
+        {
+            _readError = e;
+            _inbox.Writer.TryComplete(e);
+        }
+    }
+
+    /// <summary>Frames in order. Each is acked when the consumer asks for the next one (after it decoded this one), so
+    /// the host's flow control sees the viewer's real pace. Ends with ScreenEndedException.</summary>
     public async IAsyncEnumerable<EncodedFrame> FramesAsync([EnumeratorCancellation] CancellationToken ct)
     {
-        var ssl = _ssl ?? throw new InvalidOperationException("Not connected.");
+        if (_ssl == null || _reader == null) throw new InvalidOperationException("Not connected.");
         while (true)
         {
-            var m = await ScreenCodec.ReadAsync(ssl, ct);
+            ScreenMessage m;
+            try { m = await _inbox.Reader.ReadAsync(ct); }
+            catch (ChannelClosedException)
+            {
+                if (_readError != null) ExceptionDispatchInfo.Capture(_readError).Throw();
+                throw new IOException("The connection closed.");
+            }
             switch (m)
             {
                 case Frame f:
@@ -186,6 +231,7 @@ public sealed class ScreenClient(string host, int port, string? pinnedFingerprin
         }
         if (_heartbeat != null) try { await _heartbeat; } catch { }
         if (_ssl != null) try { await _ssl.DisposeAsync(); } catch { }
+        if (_reader != null) try { await _reader.WaitAsync(TimeSpan.FromSeconds(2)); } catch { }
         _tcp?.Dispose();
     }
 }

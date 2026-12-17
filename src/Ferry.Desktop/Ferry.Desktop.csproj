@@ -18,6 +18,11 @@
     <InternalsVisibleTo Include="Ferry.App.Tests" />
   </ItemGroup>
   <ItemGroup>
+    <!-- Licence notices (BSD-3-Clause asks for the text with binaries): next to Ferry.exe, outside the single file. -->
+    <Content Include="..\..\THIRD_PARTY_NOTICES.md" Link="THIRD_PARTY_NOTICES.md" CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="11.0.1" />
   </ItemGroup>

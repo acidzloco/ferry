@@ -34,7 +34,7 @@ public sealed class ScreenWorld : IAsyncDisposable
     public RemoteScreenViewModel Vm { get; }
     private readonly List<ScreenClient> _clients = [];
 
-    public ScreenWorld(TimeProvider? time = null, bool supported = true, AppSettings? settings = null)
+    public ScreenWorld(TimeProvider? time = null, bool supported = true, AppSettings? settings = null, bool soundDevice = true)
     {
         if (settings != null) Settings = settings;
         Paths = new AppPaths(Dir.Path);
@@ -42,16 +42,17 @@ public sealed class ScreenWorld : IAsyncDisposable
         users.AddOrUpdate("ali", "rahsia123", Dir.Path, readOnly: true);
         Vm = new RemoteScreenViewModel(Paths, () => Settings, s => { lock (SavedJson) SavedJson.Add(JsonSerializer.Serialize(s)); }, users,
             new ImmediateDispatcher(), Dialogs, Log, supported ? () => new FakeScreenSource() : null,
-            monitors: () => ["Monitor 1 — 1920×1080", "Monitor 2 — 2560×1440"], ticker: Ticker, time: time)
+            monitors: () => ["Monitor 1 — 1920×1080", "Monitor 2 — 2560×1440"], ticker: Ticker, time: time,
+            audioSource: soundDevice ? () => new FakeAppAudioSource() : null)
         {
             ConfigureOptions = o => { o.Port = 0; o.BindAddress = IPAddress.Loopback; },
         };
     }
 
-    public async Task<ScreenClient> ConnectAsync(ScreenCredentials credentials, string name = "Test phone")
+    public async Task<ScreenClient> ConnectAsync(ScreenCredentials credentials, string name = "Test phone", bool wantAudio = false)
     {
         var client = new ScreenClient("127.0.0.1", Vm.ActualPort, null, new TrustAll(),
-            DeviceIdentity.LoadOrCreate(new InMemorySecretStore()), name);
+            DeviceIdentity.LoadOrCreate(new InMemorySecretStore()), name, wantAudio);
         _clients.Add(client);
         await client.ConnectAsync(credentials, null, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
         return client;
@@ -256,7 +257,7 @@ public class RemoteScreenViewModelTests
     [Fact]
     public void The_approval_prompt_counts_down_and_a_timeout_is_deny()
     {
-        var prompt = new ApprovalPromptViewModel("Ali's phone", "192.168.1.20");
+        var prompt = new ApprovalPromptViewModel("Ali's phone", "192.168.1.20", withSound: false);
         var expired = 0;
         prompt.Expired += () => expired++;
         Assert.Equal(30, prompt.SecondsLeft);
@@ -267,7 +268,7 @@ public class RemoteScreenViewModelTests
         prompt.Tick();
         Assert.Equal(0, prompt.SecondsLeft);
         Assert.Equal(1, expired);
-        Assert.Contains("30", new ApprovalPromptViewModel("x", "y").CountdownText);
+        Assert.Contains("30", new ApprovalPromptViewModel("x", "y", withSound: false).CountdownText);
     }
 
     [Theory]

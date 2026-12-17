@@ -2,11 +2,19 @@ using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace Ferry.App.ViewModels;
 
-/// <summary>The "someone wants to view your screen" question: who, from where, and a 30 s countdown to Deny.</summary>
-public sealed partial class ApprovalPromptViewModel(string device, string ip, int seconds = 30) : ObservableObject
+/// <summary>The "someone wants to view your screen" question: who, from where, whether sound goes too, and a 30 s
+/// countdown to Deny.</summary>
+public sealed partial class ApprovalPromptViewModel(string device, string ip, bool withSound, int seconds = 30) : ObservableObject
 {
     public string Device { get; } = device;
     public string Ip { get; } = ip;
+    public bool WithSound { get; } = withSound;
+
+    /// <summary>The whole question, e.g. "ACIDZ (10.0.0.2) wants to view your screen with sound."</summary>
+    public string Question => $"{Device} ({Ip}){QuestionEnd}";
+
+    /// <summary>What follows "Device (ip)" in the dialog, where the name and address are styled apart.</summary>
+    public string QuestionEnd => WithSound ? ") wants to view your screen with sound." : ") wants to view your screen.";
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CountdownText))]

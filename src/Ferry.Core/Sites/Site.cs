@@ -25,4 +25,6 @@ public sealed record Site(Guid Id, string Name, ConnectionProfile ProfileWithout
     /// <summary>The host's remote-screen certificate, pinned on first accept. Separate from the FTP/SFTP pin: an SFTP
     /// host key is not a TLS certificate. Same canonical format (CertificateProvider.Fingerprint).</summary>
     public string? ScreenFingerprint { get; init; }
+    /// <summary>The viewer's Mute for this site's screen sound (a new site starts unmuted).</summary>
+    public bool ScreenMuted { get; init; }
 }

@@ -25,7 +25,7 @@ public sealed class SharingIndicator : IDisposable
 
     private void OnChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(RemoteScreenViewModel.IsSharing) or nameof(RemoteScreenViewModel.SessionDevice))
+        if (e.PropertyName is nameof(RemoteScreenViewModel.IsSharing) or nameof(RemoteScreenViewModel.SessionText))
             Dispatcher.UIThread.Post(Update);
     }
 
@@ -39,7 +39,7 @@ public sealed class SharingIndicator : IDisposable
                 Banner.Closed += (s, _) => { if (ReferenceEquals(Banner, s)) Banner = null; }; // the user may close it
                 Banner.Show();
             }
-            _setTooltip($"Ferry — {_screen.SessionDevice} is viewing your screen");
+            _setTooltip($"Ferry — {_screen.SessionText}");
         }
         else
         {

@@ -27,6 +27,8 @@ public sealed class ScreenSettings
     public int Port { get; set; } = 2122;
     /// <summary>Null = all monitors; otherwise the 0-based monitor shared.</summary>
     public int? MonitorIndex { get; set; }
+    /// <summary>Viewers also hear what this PC plays (loopback of the output device, never the microphone). Off by default.</summary>
+    public bool ShareSound { get; set; }
 }
 
 public sealed class ServerSettings

@@ -11,11 +11,17 @@ public static class ScreenProtocol
     /// <summary>In <see cref="Hello.Features"/>: the viewer understands <see cref="Paused"/>. Features, not a version bump:
     /// a 0.5 host refuses any Hello whose version isn't 1, and a 0.5 viewer fails on a message type it doesn't know.</summary>
     public const string FeaturePaused = "paused";
+
+    /// <summary>In <see cref="Hello.Features"/>: the viewer plays <see cref="Audio"/>. Only such viewers ever get sound.</summary>
+    public const string FeatureAudio = "audio";
+
+    /// <summary>Largest <see cref="Audio"/> payload (an Opus frame is at most 1275 bytes).</summary>
+    public const int MaxAudioBytes = 4096;
 }
 
 public enum MessageType : byte
 {
-    Hello = 1, AuthChallenge, AuthResponse, AuthResult, Waiting, VideoConfig, Frame, RequestKeyframe, Ack, Bye, Paused,
+    Hello = 1, AuthChallenge, AuthResponse, AuthResult, Waiting, VideoConfig, Frame, RequestKeyframe, Ack, Bye, Paused, AudioState, Audio,
 }
 
 /// <summary>One message on the screen channel. Only <see cref="Frame"/> carries a binary payload.</summary>
@@ -88,6 +94,20 @@ public sealed record Bye(string Reason) : ScreenMessage
 public sealed record Paused(bool On) : ScreenMessage
 {
     public override MessageType Type => MessageType.Paused;
+}
+
+/// <summary>Host → viewer: sound starts (On) or stops. Only sent to viewers with <see cref="ScreenProtocol.FeatureAudio"/>,
+/// after the first <see cref="VideoConfig"/>.</summary>
+public sealed record AudioState(bool On, string Codec = "opus", int SampleRate = 48000, int Channels = 2, int FrameMs = 20) : ScreenMessage
+{
+    public override MessageType Type => MessageType.AudioState;
+}
+
+/// <param name="PtsMs">On the same wire timeline as <see cref="Frame.PtsMs"/>.</param>
+/// <param name="Data">One Opus packet (binary payload).</param>
+public sealed record Audio(long PtsMs, [property: JsonIgnore] ReadOnlyMemory<byte> Data) : ScreenMessage
+{
+    public override MessageType Type => MessageType.Audio;
 }
 
 /// <summary>The peer broke the protocol (size, type, JSON or version). The connection must be closed.</summary>

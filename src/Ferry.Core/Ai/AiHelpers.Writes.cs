@@ -278,7 +278,11 @@ public sealed partial class AiHelpers
         foreach (var f in files) Take(call, DestinationKey.Local(f.Local), $"{toLocation} {Rel([.. targetSegs, .. f.Rel])}");
         var locksInOrder = call.Taken.ToList();
 
-        var staging = pushSites().FirstOrDefault(s => s.Kind == SiteKind.PS5 && s.StagingFolder is { Length: > 0 } sf && IsSameOrInside(destFolder, sf));
+        // Files land in destFolder\name\…: warn when that is a staging folder, inside one, or around one.
+        // Compared as the real paths (a staging folder may be named through a junction or short name).
+        var landing = Server.ShareRoot.RealPath(Path.Combine(destFolder, name));
+        var staging = pushSites().FirstOrDefault(s => s.Kind == SiteKind.PS5 && s.StagingFolder is { Length: > 0 } sf
+            && Server.ShareRoot.RealPath(sf) is var real && (IsSameOrInside(landing, real) || IsSameOrInside(real, landing)));
         var request = new AiWriteRequest(call.Caller.Identity, "download", Shown(fromLocation, fromSegs), Shown(toLocation, targetSegs),
             files.Sum(f => f.File.Size), isFolder ? files.Count : null, leftOut, already,
             staging == null ? null : SafeText.Escape($"this is the staging folder of PS5 '{staging.Name}': files will then be pushed to the PS5"));

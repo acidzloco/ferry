@@ -292,6 +292,39 @@ public class AiWriteToolsTests
         Assert.Null(f.Approver.Asked[1].StagingNote);
     }
 
+    [Theory]
+    [InlineData("ps5", "ps5")]          // the folder lands AS the staging folder (to = the folder above it)
+    [InlineData("ps5", "pkgs/ps5")]     // the folder lands around it: its subfolder is the staging folder
+    public async Task Download_whose_files_land_in_staging_carries_the_push_note(string remoteFolder, string stagingUnderWork)
+    {
+        await using var f = Setup();
+        var staging = Path.Combine([f.Work, .. stagingUnderWork.Split('/')]);
+        Directory.CreateDirectory(staging);
+        f.Sites.Add(new Site(Guid.NewGuid(), "PS5", new Remote.ConnectionProfile("10.0.0.5", 2121, Remote.Protocol.Ftp, "anon"), null, null, null)
+            { Kind = SiteKind.PS5, StagingFolder = staging });
+        var name = stagingUnderWork.Split('/')[0];
+        f.Remote.Dirs["/data/ferry/" + name] = true;
+        f.Remote.Files[$"/data/ferry/{stagingUnderWork}/game.pkg"] = [1, 2, 3];
+        if (name != remoteFolder) f.Remote.Dirs["/data/ferry/" + stagingUnderWork] = true;
+        await Assert.ThrowsAsync<AiRefusedException>(() => f.Helpers.QueueDownloadAsync(f.Caller, "site:Box", name, "local:Work", "/", null, Ct));
+        Assert.Equal("this is the staging folder of PS5 'PS5': files will then be pushed to the PS5", Assert.Single(f.Approver.Asked).StagingNote);
+    }
+
+    [Fact]
+    public async Task A_staging_folder_named_through_a_junction_still_carries_the_note()
+    {
+        await using var f = Setup();
+        Directory.CreateDirectory(Path.Combine(f.Work, "ps5"));
+        var alias = Path.Combine(f.Dir.Path, "staging-alias");
+        Assert.True(TestLinks.CreateDirectoryLink(alias, Path.Combine(f.Work, "ps5")), "could not create a junction");
+        f.Sites.Add(new Site(Guid.NewGuid(), "PS5", new Remote.ConnectionProfile("10.0.0.5", 2121, Remote.Protocol.Ftp, "anon"), null, null, null)
+            { Kind = SiteKind.PS5, StagingFolder = alias });
+        f.Remote.Dirs["/data/ferry/ps5"] = true;
+        f.Remote.Files["/data/ferry/ps5/game.pkg"] = [1, 2, 3];
+        await Assert.ThrowsAsync<AiRefusedException>(() => f.Helpers.QueueDownloadAsync(f.Caller, "site:Box", "ps5", "local:Work", "/", null, Ct));
+        Assert.NotNull(Assert.Single(f.Approver.Asked).StagingNote);
+    }
+
     [Fact]
     public async Task Delete_refuses_a_non_empty_folder()
     {

@@ -224,7 +224,7 @@ Just a normal FTP site: host = PS5 IP, port **2121**, protocol FTP, max connecti
       `-- --speaker-check` opens the default output and plays 1 s of silence (and says whether it follows the
       default device).
 - [ ] Share sound on → YouTube on the host (someone talking on camera) → lips and voice line up on the viewer; the
-      status line says "sound … ms behind" (about 60–100).
+      status line says "sound … ms behind" (about 60–100); while nothing plays on the host it says "no sound coming in".
 - [ ] MT5 alert on the host → heard on the viewer.
 - [ ] Plug headphones into the host mid-session → sound follows (log: "sound device changed"), picture unaffected.
 - [ ] Win+L with sound playing → sound stops with the picture; unlock → both come back together.

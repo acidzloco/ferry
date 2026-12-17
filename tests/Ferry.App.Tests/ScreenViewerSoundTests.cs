@@ -79,13 +79,14 @@ public class ScreenViewerSoundTests
         }
 
         /// <summary>20 ms of time: one picture (shown before going on) and one packet of a 1 kHz tone, same pts.</summary>
-        public async Task StepAsync()
+        public async Task StepAsync(bool sound = true)
         {
             Clock.Advance(TimeSpan.FromMilliseconds(20));
             _pts += 20;
             var before = Volatile.Read(ref Shown);
             await Connection.Frames.Writer.WriteAsync(new EncodedFrame(_pts, _pts == 20, new byte[10]));
             await UntilAsync(() => Volatile.Read(ref Shown) > before);
+            if (!sound) return;
             var packet = new byte[AudioFormat.MaxPacket];
             var n = _encoder.Encode(Tone(), packet);
             Connection.RaiseAudio(new Audio(_pts, packet.AsMemory(0, n).ToArray()));
@@ -186,6 +187,21 @@ public class ScreenViewerSoundTests
         Assert.Equal("sound 100 ms ahead", rig.Vm.SoundText); // waits the full 400 ms, still 100 ms before its picture
         var line = Assert.Single(rig.Log.Lines); // once per episode, not every second
         Assert.Equal("Remote screen: the picture is more than 400 ms late; sound runs 100 ms ahead of it", line);
+        await rig.Vm.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task Readout_says_when_no_sound_is_coming_in()
+    {
+        var rig = new Rig();
+        await rig.Vm.StartAsync();
+        rig.Connection.RaiseAudioState(new AudioState(true));
+        for (var i = 0; i < 60; i++) await rig.StepAsync();
+        Assert.Matches("^sound \\d+ ms behind$", rig.Vm.SoundText);
+        for (var i = 0; i < 110; i++) await rig.StepAsync(sound: false); // pictures still come, sound packets don't
+        Assert.Equal("no sound coming in", rig.Vm.SoundText);
+        for (var i = 0; i < 60; i++) await rig.StepAsync();
+        Assert.Matches("^sound \\d+ ms behind$", rig.Vm.SoundText);
         await rig.Vm.DisposeAsync();
     }
 

@@ -22,6 +22,9 @@ public sealed class ScreenAudio(TimeProvider time)
     public bool OverCap { get { lock (_gate) return _sync.OverCap; } }
     public int Late { get { lock (_gate) return _buffer.Late; } }
     public int QueuedMs { get { lock (_gate) return _buffer.QueuedMs(Now); } }
+    /// <summary>When the last sound packet arrived (viewer clock), null if none since sound went on.</summary>
+    public long? LastPacketMs { get { lock (_gate) return _lastPacket; } }
+    private long? _lastPacket;
 
     /// <summary>The viewer's clock in ms (same one callers pass as arrival / shown times).</summary>
     public long Now => (long)time.GetElapsedTime(_epoch).TotalMilliseconds;
@@ -34,6 +37,7 @@ public sealed class ScreenAudio(TimeProvider time)
                 && state.Channels == AudioFormat.Channels && state.FrameMs == AudioFormat.FrameMs;
             _buffer.Clear();
             _sync.Reset();
+            _lastPacket = null;
         }
     }
 
@@ -42,6 +46,7 @@ public sealed class ScreenAudio(TimeProvider time)
         lock (_gate)
         {
             if (!Playing) return;
+            _lastPacket = arrivalMs;
             var pcm = new short[AudioFormat.FrameSamples * AudioFormat.Channels];
             try { _decoder.Decode(packet.Data.Span, pcm); }
             catch (Exception) { return; } // a corrupt packet is skipped (concealed on playback)

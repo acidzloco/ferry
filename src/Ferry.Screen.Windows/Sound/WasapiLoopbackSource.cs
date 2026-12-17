@@ -169,20 +169,27 @@ public sealed class WasapiLoopbackSource : IAudioSource
         {
             if (_stopped || from != _capture || _converter == null) return;
             _callbacks++;
-            var samples = ToFloats(from.Format, data);
+            // A buffer flagged Silent still stands for its length of time: feed it as zeros so frames keep their 20 ms
+            // (some PCs deliver 5 ms buffers with every other one flagged while a video plays). Silence is skipped per
+            // whole frame below, never by throwing away part of one.
+            ReadOnlySpan<float> samples;
+            if (silentFlag)
+            {
+                var count = data.Length / (from.Format.Bits / 8);
+                if (_floats.Length < count) _floats = new float[count];
+                Array.Clear(_floats, 0, count);
+                samples = _floats.AsSpan(0, count);
+            }
+            else samples = ToFloats(from.Format, data);
             var peak = 0f;
             foreach (var v in samples) peak = Math.Max(peak, Math.Abs(v));
-            if (silentFlag || peak == 0f)
-            {
-                _silent++;
-                _converter.Clear();
-                return;
-            }
+            if (peak == 0f) _silent++;
             _peak = Math.Max(_peak, peak);
             _converter.Push(samples);
             var now = (long)_time.GetElapsedTime(_started).TotalMilliseconds;
             while (_converter.TryTakeFrame(_frame))
             {
+                if (!_frame.AsSpan().ContainsAnyExcept((short)0)) continue; // a silent 20 ms frame: nothing is sent
                 var t = _time.GetTimestamp();
                 var n = _encoder.Encode(_frame, _packet);
                 _encodeMs += _time.GetElapsedTime(t).TotalMilliseconds;

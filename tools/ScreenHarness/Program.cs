@@ -8,6 +8,9 @@
 //                                  microphone). For the owner only. Prints per second: callbacks, silent buffers, packets,
 //                                  peak level (dBFS) and mean Opus encode time. Nothing is saved.
 //   --speaker-check                Opens the default output device and plays 1 s of silence (checks the playback path).
+//   --play-check [seconds]         A synthetic tone through the viewer's sound path (Opus, A/V sync, jitter buffer, the
+//                                  real output device, MUTED) with a fake 30 fps picture; prints per second how many ms
+//                                  would be heard. Never listens to or shows anything real.
 //   --capture <seconds> <out.bmp>  CAPTURES THE REAL SCREEN. For the owner to run on their own machine only;
 //                                  never run by tests, CI or automation. Saves the last frame as a BMP.
 using System.Diagnostics;
@@ -45,6 +48,8 @@ switch (args[0])
         Thread.Sleep(1000);
         return 0;
     }
+    case "--play-check":
+        return PlayCheck(args.Length > 1 ? double.Parse(args[1]) : 10);
     case "--monitors":
         foreach (var m in DxgiDuplicationSet.ListMonitors())
             Console.WriteLine($"Monitor {m.Index + 1}: {m.Rect.Width}x{m.Rect.Height} at ({m.Rect.X},{m.Rect.Y}) {m.Rotation} on {m.Adapter}");
@@ -81,9 +86,66 @@ static int Sound(int seconds)
     return 0;
 }
 
+static int PlayCheck(double seconds)
+{
+    var audio = new Ferry.Screen.Viewer.ScreenAudio(TimeProvider.System);
+    audio.OnState(new Ferry.Screen.Protocol.AudioState(true));
+    long heardSamples = 0, reads = 0, pulledSamples = 0;
+    using var output = new WasapiAudioOutput { Muted = true };
+    output.Start(buffer =>
+    {
+        var n = audio.Read(buffer.Span);
+        var loud = 0;
+        foreach (var v in buffer.Span) if (Math.Abs((int)v) > 200) loud++;
+        Interlocked.Add(ref heardSamples, loud);
+        Interlocked.Add(ref pulledSamples, buffer.Length);
+        Interlocked.Increment(ref reads);
+        return n;
+    });
+    audio.OutputLatencyMs = output.LatencyMs;
+    Console.WriteLine($"Output latency {output.LatencyMs} ms, follows default: {(output.FollowsDefaultDevice ? "yes" : "no")}");
+    var enc = new Ferry.Screen.Sound.OpusFrameEncoder();
+    var packet = new byte[Ferry.Screen.Sound.AudioFormat.MaxPacket];
+    var pcm = new short[Ferry.Screen.Sound.AudioFormat.FrameSamples * 2];
+    var hostStart = Stopwatch.StartNew();
+    long nextVideo = 0, nextSound = 0, frame = 0;
+    var lastPrint = 0L;
+    double encodeMs = 0;
+    long encoded = 0;
+    while (hostStart.Elapsed.TotalSeconds < seconds)
+    {
+        var host = (long)hostStart.Elapsed.TotalMilliseconds;
+        for (; nextVideo <= host; nextVideo += 33)
+        {
+            audio.OnVideoArrived(nextVideo, audio.Now);
+            audio.OnVideoShown(nextVideo, audio.Now + 5);
+        }
+        for (; nextSound + 20 <= host; nextSound += 20, frame++)
+        {
+            for (var i = 0; i < 960; i++) pcm[2 * i] = pcm[2 * i + 1] = (short)(8000 * Math.Sin(2 * Math.PI * 440 * (frame * 960 + i) / 48000.0));
+            var t0 = Stopwatch.GetTimestamp();
+            var len = enc.Encode(pcm, packet);
+            encodeMs += Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
+            encoded++;
+            audio.OnAudio(new Ferry.Screen.Protocol.Audio(nextSound, packet.AsSpan(0, len).ToArray()), audio.Now);
+        }
+        if (host - lastPrint >= 1000)
+        {
+            lastPrint = host;
+            var heard = Interlocked.Exchange(ref heardSamples, 0);
+            var pulled = Interlocked.Exchange(ref pulledSamples, 0);
+            Console.WriteLine($"{host / 1000,3}s  reads {Interlocked.Exchange(ref reads, 0),4}  pulled {pulled / 96,5} ms  heard {heard / 96,5} ms  " +
+                $"late {audio.Late,5}  queued {audio.QueuedMs,4} ms  offset {audio.OffsetMs,4} ms  " +
+                $"encode {encodeMs / Math.Max(1, encoded):F2} ms/frame over {encoded}");
+        }
+        Thread.Sleep(2);
+    }
+    return 0;
+}
+
 static int Usage()
 {
-    Console.Error.WriteLine("Usage: ScreenHarness --pattern [seconds] | --monitors | --sound <seconds> | --speaker-check | --capture <seconds> <out.bmp> [monitor]");
+    Console.Error.WriteLine("Usage: ScreenHarness --pattern [seconds] | --monitors | --sound <seconds> | --speaker-check | --play-check [seconds] | --capture <seconds> <out.bmp> [monitor]");
     return 2;
 }
 

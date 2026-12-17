@@ -75,6 +75,17 @@ public class ServerViewModelTests
     }
 
     [Fact]
+    public async Task Each_user_row_shows_how_much_their_folder_holds()
+    {
+        await using var f = new ServerFixture();
+        File.WriteAllBytes(Path.Combine(f.Share.Path, "game.pkg"), new byte[3 * 1024 * 1024]);
+        File.WriteAllBytes(Path.Combine(f.Share.Path, "save.dat"), new byte[1024]);
+        await f.Vm.AddUserAsync("ali", "rahsia123", f.Share.Path, false);
+        await f.UntilAsync(() => f.Vm.Users.Single().Used != "");
+        Assert.Equal("3.0 MB · 2 files", f.Vm.Users.Single().Used);
+    }
+
+    [Fact]
     public async Task A_folder_that_would_expose_the_PC_is_refused_with_the_reason()
     {
         if (!OperatingSystem.IsWindows()) return;
@@ -201,10 +212,10 @@ public class ServerViewModelTests
         await using var f = new ServerFixture();
         await f.Vm.AddUserAsync("ali", "rahsia123", f.Share.Path, false);
         f.Dialogs.ConfirmAnswer = false;
-        await f.Vm.RemoveUserCommand.ExecuteAsync(f.Vm.Users.Single());
+        await f.Vm.RemoveUserCommand.ExecuteAsync(f.Vm.Users.Single().User);
         Assert.Single(f.Vm.Users);
         f.Dialogs.ConfirmAnswer = true;
-        await f.Vm.RemoveUserCommand.ExecuteAsync(f.Vm.Users.Single());
+        await f.Vm.RemoveUserCommand.ExecuteAsync(f.Vm.Users.Single().User);
         Assert.Empty(f.Vm.Users);
     }
 
@@ -338,12 +349,12 @@ public class ServerViewModelTests
         var vm = new ServerViewModel(new AppPaths(dir.Path), () => new AppSettings(), _ => { }, new UserStore(dir.Combine("u.json")), new RecordingDispatcher(), dialogs);
         await vm.AddUserAsync("ali", "lama123", share.Path, false);
         dialogs.UserAnswer = new UserEdit("abu", "baru123", share.Path, false);
-        await vm.EditUserCommand.ExecuteAsync(vm.Users.Single());
+        await vm.EditUserCommand.ExecuteAsync(vm.Users.Single().User);
         Assert.Equal("abu", Assert.Single(vm.Users).Name);
 
         await vm.AddUserAsync("ali", "x1", share.Path, false);
         dialogs.UserAnswer = new UserEdit("abu", "y1", share.Path, false);
-        await vm.EditUserCommand.ExecuteAsync(vm.Users.Single(u => u.Name == "ali"));
+        await vm.EditUserCommand.ExecuteAsync(vm.Users.Single(u => u.Name == "ali").User);
         Assert.NotNull(vm.Error);
         Assert.Equal(2, vm.Users.Count);
     }

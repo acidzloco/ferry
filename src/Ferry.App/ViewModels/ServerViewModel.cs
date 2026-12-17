@@ -77,7 +77,7 @@ public sealed partial class ServerViewModel : ObservableObject, IAsyncDisposable
     public ObservableCollection<string> Addresses { get; } = [];
     public ObservableCollection<SessionRowViewModel> Sessions { get; } = [];
     public ObservableCollection<string> Activity { get; } = [];
-    public ObservableCollection<FtpUser> Users { get; } = [];
+    public ObservableCollection<UserRowViewModel> Users { get; } = [];
 
     partial void OnPortChanged(int value) => Update(s => s.Port = value);
     partial void OnPassiveFirstChanged(int value) => Update(s => s.PassiveFirst = value);
@@ -296,7 +296,18 @@ public sealed partial class ServerViewModel : ObservableObject, IAsyncDisposable
     private void ReloadUsers()
     {
         Users.Clear();
-        foreach (var u in _users.Users.OrderBy(u => u.Name, StringComparer.OrdinalIgnoreCase)) Users.Add(u);
+        foreach (var u in _users.Users.OrderBy(u => u.Name, StringComparer.OrdinalIgnoreCase))
+        {
+            var row = new UserRowViewModel(u);
+            Users.Add(row);
+            // Counting a big folder takes a while: off the UI thread, shown when done.
+            _ = Task.Run(() =>
+            {
+                var (bytes, files) = FolderUsage.Measure(u.RootPath, CancellationToken.None);
+                var text = $"{Format.Bytes(bytes)} · {files} {(files == 1 ? "file" : "files")}";
+                _ui.Post(() => row.Used = text);
+            });
+        }
     }
 
     public async ValueTask DisposeAsync() => await StopAsync();

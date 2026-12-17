@@ -53,7 +53,8 @@ listed.
 - **Approvals**
   - Every write tool opens one popup. There is **no apply-to-all**: an Allow covers exactly that call and, for a
     folder, exactly the files listed before the popup.
-  - The popup counts down **60 s** to Deny. **Deny is the default button**, Allow has no initial focus, and Allow is
+  - The popup counts down **60 s** to Deny, **starting when that popup is actually shown**, not while it waits
+    behind another client's popup (*owner*, plan review). **Deny is the default button**, Allow has no initial focus, and Allow is
     disabled for **1.5 s**.
   - One open write popup per client; a second write call → `refused: waiting for the owner on your previous request`.
   - First-connect popup: 60 s → Deny. At most one per program per minute.
@@ -445,14 +446,16 @@ Test `tests/Ferry.Core.Tests/Ai/DestinationLocksTests.cs`, `tests/Ferry.Core.Tes
 
 **Interfaces:**
 - Produces:
-  - `enum AiDecision { Allow, Deny, DenyAndDisconnect }`.
+  - `enum AiDecision { Allow, Deny, DenyAndDisconnect, TimedOut }`.
   - `sealed record AiWriteRequest(AiClientIdentity Client, string Action, string Source, string? Destination, long?
     Bytes, int? Files, int LeftOut, int AlreadyExist, string? StagingNote)`. All strings are already
     `SafeText.Escape`d.
   - `interface IAiApprover`:
-    - `Task<bool> ApproveClientAsync(AiClientIdentity client, CancellationToken ct)`;
+    - `Task<AiDecision> ApproveClientAsync(AiClientIdentity client, CancellationToken ct)`: Allow, Deny or TimedOut;
     - `Task<AiDecision> ApproveWriteAsync(AiWriteRequest request, CancellationToken ct)`;
-    - the ct is cancelled at 60 s by Core, and the UI closes the dialog then.
+    - **the approver owns the 60 s countdown**, which starts when its dialog is shown, and returns `TimedOut` when it
+      runs out (*owner*). The ct is only the session's: a disconnect or the kill switch cancels it, which closes the
+      dialog or removes the request from the wait line, and counts as a deny. Core adds no timer of its own.
   - `sealed class AiAudit(Action<string> write, TimeProvider time)`:
     - `void Call(AiClientIdentity c, string tool, string? where, string decision, string? result = null)`. The line
       is `"{utc:yyyy-MM-ddTHH:mm:ssZ} {label} #{key[..8]} {tool} {where} -> {decision}{ result}"`, with `where`
@@ -528,7 +531,7 @@ Test `tests/Ferry.Core.Tests/Ai/DestinationLocksTests.cs`, `tests/Ferry.Core.Tes
     3. list the tree / stat the target (folders: `AiTree`);
     4. take every destination lock (any busy → release the taken ones, `Busy`);
     5. one-at-a-time check (`OpenPopups > 0` → `OneAtATime`);
-    6. popup through `ApproveWriteAsync` with a ct linked to 60 s and the session;
+    6. popup through `ApproveWriteAsync` with the session's ct; `TimedOut` → `AiText.Timeout`;
     7. on Allow, enqueue exactly the listed files with `AskedBy = label`, `Approved = snapshot` and `Lock`, or do the
        op;
     8. on Deny, timeout or cancel, release the locks and audit.
@@ -539,7 +542,7 @@ Test `tests/Ferry.Core.Tests/Ai/DestinationLocksTests.cs`, `tests/Ferry.Core.Tes
     (`NotEmpty`). These ops run directly: through `JailedFileSystem` for local, through `conns.UseAsync` for sites.
 
 - [ ] **Step 1: Write failing tests:**
-  - `No_write_happens_without_allow` `[Theory]` over each tool × {Deny, timeout via `Advance(60 s)`, ct cancel}: the
+  - `No_write_happens_without_allow` `[Theory]` over each tool × {Deny, the approver returns `TimedOut`, ct cancel}: the
     target is unchanged, the locks are free, there is an audit line.
   - `Allow_queues_exactly_the_listed_folder_set`: a file added after the listing but before Allow is not queued.
   - `Left_out_and_already_exist_counts_reach_the_popup`.
@@ -581,8 +584,8 @@ Test `tests/Ferry.Core.Tests/Ai/DestinationLocksTests.cs`, `tests/Ferry.Core.Tes
     - `bool Enabled { get; }`, `event Action? Changed`;
     - `IReadOnlyList<AiClientIdentity> Connected`;
     - `Task ServeAsync(Stream input, Stream output, int pipeClientPid, CancellationToken ct)`: resolve → if
-      `clients.Find(key)` is null, `ApproveClientAsync` (60 s; one prompt per key per minute, otherwise the session
-      closes at once) → Allow remembers, Deny ends → run the MCP server until disconnect.
+      `clients.Find(key)` is null, `ApproveClientAsync` (the approver's 60 s from shown; one prompt per key per
+      minute, otherwise the session closes at once) → Allow remembers, Deny ends → run the MCP server until disconnect.
     - `Task SetEnabledAsync(bool on)`;
     - `Task StopAllAsync()`: the kill switch. It sets Enabled false, cancels every session ct (which closes open
       popups as Deny), runs `conns.CancelAllAsync()`, and audits `kill switch`.
@@ -677,7 +680,8 @@ Test `tests/Ferry.Core.Tests/Ai/DestinationLocksTests.cs`, `tests/Ferry.Core.Tes
     `Task<AiDecision> ApproveAiWriteAsync(AiWriteRequest r, CancellationToken ct)`. `DialogService` implements
     `IAiApprover` by delegating to these.
   - AI dialogs are shown **one at a time** across clients (`SemaphoreSlim(1)` in `DialogService`, because only one
-    ContentDialog can be open). Waiting time counts toward that call's 60 s.
+    ContentDialog can be open). **Each dialog's 60 s starts when it is shown**; time spent waiting in line doesn't
+    count (*owner*). A request whose ct is cancelled while waiting leaves the line without ever showing.
   - Both dialogs: `DefaultButton = Close` (Deny), no focus on Allow, Allow disabled until 1.5 s (`ITicker`/fake), a
     60 s countdown text like the screen approval, the window brought forward from the tray.
   - The write dialog also has a third button, "Deny and disconnect this AI".
@@ -729,7 +733,10 @@ Test `tests/Ferry.Core.Tests/Ai/DestinationLocksTests.cs`, `tests/Ferry.Core.Tes
     - `Allow_is_disabled_for_1_5_s`;
     - `Countdown_reaches_zero_denies`;
     - `Texts_show_label_path_selfname_from_to_size_and_notes_escaped`;
-    - `Two_requests_show_one_dialog_at_a_time`.
+    - `Two_requests_show_one_dialog_at_a_time`;
+    - `Countdown_starts_when_shown_not_while_waiting`: the first dialog is open for 50 s (fake ticker), then closes;
+      the second still shows 60 s;
+    - `A_cancelled_waiting_request_never_shows`.
   - `AiQueueRowsTests`:
     - `Ai_row_overwrite_affects_only_that_row`;
     - `Owner_row_waiting_shows_the_ai_label_and_cancel_ai_works`;
@@ -764,9 +771,15 @@ Test `tests/Ferry.Core.Tests/Ai/DestinationLocksTests.cs`, `tests/Ferry.Core.Tes
     - threat-model rows for the AI;
     - accepted risk: "a link the site's server made inside the AI folder is followed by that server";
     - same-user malware can open the pipe → the gates are reach + approvals.
-  - SECURITY.md: the same in short form.
+  - SECURITY.md: the same in short form, plus *"Ferry is MIT-licensed; it includes one Apache-2.0 component (the MCP
+    C# SDK, `ModelContextProtocol.Core`) — see THIRD_PARTY_NOTICES.md"* (*owner*).
+  - THIRD_PARTY_NOTICES.md: check that the full Apache-2.0 text is there, and the package's NOTICE file if it has
+    one, plus the same "Apache-2.0 component in an MIT app" line.
 - [ ] **Step 2: Version and checks.** Bump to 0.10.0. Run `dotnet build Ferry.sln -c Release` (0 warnings), the full
   `dotnet test Ferry.sln -c Release`, and `dotnet list Ferry.sln package --vulnerable --include-transitive` (clean).
-- [ ] **Step 3: Publish a test build** to a new folder `publish/win-x64-0.10.0/`: single-file `Ferry.exe` as before,
-  plus `ferry-mcp.exe`, plus `THIRD_PARTY_NOTICES.md` and `SHA256SUMS.txt` covering all three.
+- [ ] **Step 3: Publish a test build** to a new folder `publish/win-x64-0.10.0/`:
+  - single-file `Ferry.exe` as before, and **`ferry-mcp.exe` in the same folder** (*owner*);
+  - `THIRD_PARTY_NOTICES.md`;
+  - `SHA256SUMS.txt` with the hashes of both exes and the notices.
+  The setup line in Settings points next to Ferry.exe.
 - [ ] **Step 4: Commit** `docs: AI helpers (README, AUDIT, SECURITY), version 0.10.0`.

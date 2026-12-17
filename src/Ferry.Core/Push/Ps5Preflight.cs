@@ -32,11 +32,20 @@ public static class Ps5Preflight
 
         try
         {
-            var greeting = ReadLineAsync(client.GetStream(), deadline.Token);
+            var stream = client.GetStream();
+            var greeting = ReadLineAsync(stream, deadline.Token);
             if (await Task.WhenAny(greeting, timer) != greeting) return PreflightResult.NotAnswering;
-            return (await greeting)?.StartsWith("220", StringComparison.Ordinal) == true
-                ? PreflightResult.Online
-                : PreflightResult.NotAnswering;
+            if ((await greeting)?.StartsWith("220", StringComparison.Ordinal) != true) return PreflightResult.NotAnswering;
+            // Say goodbye and wait for the answer, so the PS5 has finished with this connection before the push opens
+            // the next one (one connection at a time, really). A missing answer doesn't change the result.
+            try
+            {
+                await stream.WriteAsync("QUIT\r\n"u8.ToArray(), deadline.Token);
+                var bye = ReadLineAsync(stream, deadline.Token);
+                await Task.WhenAny(bye, timer);
+            }
+            catch (Exception e) when (e is IOException or SocketException || (e is OperationCanceledException && !ct.IsCancellationRequested)) { }
+            return PreflightResult.Online;
         }
         catch (Exception e) when (e is IOException or SocketException
             || (e is OperationCanceledException && !ct.IsCancellationRequested))

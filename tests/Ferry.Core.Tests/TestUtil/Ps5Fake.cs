@@ -49,6 +49,8 @@ public sealed class Ps5Fake : IAsyncDisposable
     public static ICertificateTrust NoTrust { get; } = new RefuseAll();
 
     /// <summary>True: the console is off — new connections are refused (open sessions are cut).</summary>
+    private Socket? _placeholder;
+
     public bool Offline
     {
         get { lock (_gate) return _listener == null; }
@@ -62,9 +64,16 @@ public sealed class Ps5Fake : IAsyncDisposable
                     _listener = null;
                     foreach (var c in _open) c.Dispose();
                     _open.Clear();
+                    // Keep the port bound but not listening: connects are refused, like a console that is off, and no
+                    // other test's listener can take the port meanwhile.
+                    _placeholder = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+                    _placeholder.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true); // old connections' TIME_WAIT
+                    _placeholder.Bind(new IPEndPoint(IPAddress.Loopback, Port));
                 }
                 else if (!value && _listener == null)
                 {
+                    _placeholder?.Dispose();
+                    _placeholder = null;
                     _listener = Listen(Port);
                     _ = AcceptLoopAsync(_listener);
                 }
@@ -106,6 +115,25 @@ public sealed class Ps5Fake : IAsyncDisposable
 
     /// <summary>Cuts the next data transfer after <paramref name="bytes"/> bytes (a dropped connection mid-file).</summary>
     public void DropAfter(long bytes) => Interlocked.Exchange(ref _dropAfter, bytes);
+
+    private long _pauseAfter = -1;
+    private volatile TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private volatile bool _dataPaused;
+
+    /// <summary>The next upload's data stops after N bytes (they reach the server) until <see cref="ReleaseData"/>:
+    /// a transfer that is reliably "mid-file".</summary>
+    public void PauseAfter(long bytes)
+    {
+        _release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Interlocked.Exchange(ref _pauseAfter, bytes);
+    }
+
+    public bool DataPaused => _dataPaused;
+    public void ReleaseData() => _release.TrySetResult();
+
+    /// <summary>Control commands seen, in order ("STOR /data/ferry/a.bin"); PASS is not recorded.</summary>
+    public System.Collections.Concurrent.ConcurrentQueue<string> Commands { get; } = new();
+    public int CurrentData { get { lock (_gate) return _currentData; } }
 
     /// <summary>Makes a folder (virtual path, e.g. "/data") refuse new files and folders the way ftpsrv does: STOR/APPE/
     /// MKD inside it (or MKD of it) are answered <c>550 Permission denied.</c> at once.</summary>
@@ -172,8 +200,16 @@ public sealed class Ps5Fake : IAsyncDisposable
         }
     }
 
+    /// <summary>A session counts as ended at QUIT (the server is done with it) or when its socket closes,
+    /// whichever comes first, so a client that says goodbye and reconnects is never counted twice.</summary>
+    private void End(ref int ended, TcpClient client)
+    {
+        if (Interlocked.Exchange(ref ended, 1) == 0) Track(client, -1);
+    }
+
     private async Task SessionAsync(TcpClient client)
     {
+        var ended = 0;
         try
         {
             using (client)
@@ -188,17 +224,17 @@ public sealed class Ps5Fake : IAsyncDisposable
                 await upstream.ConnectAsync(IPAddress.Loopback, _server.Port, _stop.Token);
                 using var both = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
                 var down = PumpRepliesAsync(upstream.GetStream(), client.GetStream(), both.Token);
-                var up = PumpCommandsAsync(client.GetStream(), upstream.GetStream(), both.Token);
+                var up = PumpCommandsAsync(client.GetStream(), upstream.GetStream(), both.Token, () => End(ref ended, client));
                 await Task.WhenAny(down, up);
                 both.Cancel();
             }
         }
         catch (Exception) { /* connection gone */ }
-        finally { Track(client, -1); }
+        finally { End(ref ended, client); }
     }
 
     /// <summary>Client → server, one command line at a time; disabled commands are answered 502 here.</summary>
-    private async Task PumpCommandsAsync(Stream from, Stream to, CancellationToken ct)
+    private async Task PumpCommandsAsync(Stream from, Stream to, CancellationToken ct, Action onQuit)
     {
         var cwd = "/";
         while (await ReadLineAsync(from, ct) is { } line)
@@ -206,6 +242,8 @@ public sealed class Ps5Fake : IAsyncDisposable
             var split = line.Split(' ', 2);
             var verb = split[0].ToUpperInvariant();
             var arg = split.Length > 1 ? split[1] : "";
+            if (verb != "PASS") Commands.Enqueue(arg.Length > 0 ? $"{verb} {arg}" : verb);
+            if (verb == "QUIT") onQuit();
             if (_disabled.Contains(verb))
             {
                 await WriteLineAsync(from, "502 Command not implemented.", ct);
@@ -250,15 +288,19 @@ public sealed class Ps5Fake : IAsyncDisposable
                 using var client = await listener.AcceptTcpClientAsync(ct).AsTask().WaitAsync(TimeSpan.FromSeconds(30), ct);
                 listener.Stop();
                 lock (_gate) { _currentData++; if (_currentData > _maxData) _maxData = _currentData; }
+                var counted = 1;
+                // The transfer ends for the count before either side is told (EOF / cut), so a client that moves on
+                // to its next transfer is never counted twice.
+                void Ended() { if (Interlocked.Exchange(ref counted, 0) == 1) lock (_gate) _currentData--; }
                 try
                 {
                     using var upstream = new TcpClient();
                     await upstream.ConnectAsync(IPAddress.Loopback, serverPort, ct);
-                    var limit = Interlocked.Exchange(ref _dropAfter, -1);
                     using var both = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                    var a = CopyAsync(client.GetStream(), upstream.GetStream(), limit, both.Token);
-                    var b = CopyAsync(upstream.GetStream(), client.GetStream(), limit, both.Token);
+                    var a = UploadCopyAsync(client.GetStream(), upstream.GetStream(), both.Token);
+                    var b = CopyAsync(upstream.GetStream(), client.GetStream(), -1, both.Token);
                     var done = await Task.WhenAny(a, b);
+                    Ended();
                     if (await done) { client.Client.Shutdown(SocketShutdown.Both); upstream.Client.Shutdown(SocketShutdown.Both); } // cut
                     else
                     {
@@ -268,12 +310,75 @@ public sealed class Ps5Fake : IAsyncDisposable
                     }
                     both.Cancel();
                 }
-                finally { lock (_gate) _currentData--; }
+                finally { Ended(); }
             }
             catch (Exception) { /* data connection gone */ }
             finally { listener.Stop(); }
         }, ct);
         return $"227 Entering Passive Mode (127,0,0,1,{port >> 8},{port & 0xFF})";
+    }
+
+    /// <summary>Client → server data. DropAfter / PauseAfter apply to the next upload only, taken when its first
+    /// bytes arrive (a listing's data connection carries nothing this way and leaves them armed).</summary>
+    private async Task<bool> UploadCopyAsync(Stream from, Stream to, CancellationToken ct)
+    {
+        var buffer = new byte[64 * 1024];
+        var read = await from.ReadAsync(buffer, ct);
+        if (read == 0) return false;
+        var drop = Interlocked.Exchange(ref _dropAfter, -1);
+        var pause = drop >= 0 ? -1 : Interlocked.Exchange(ref _pauseAfter, -1);
+        var first = new PrefixedStream(buffer.AsMemory(0, read).ToArray(), from);
+        if (pause >= 0) return await PausingCopyAsync(first, to, pause, ct);
+        return await CopyAsync(first, to, drop, ct);
+    }
+
+    private sealed class PrefixedStream(byte[] prefix, Stream rest) : Stream
+    {
+        private int _at;
+        public override bool CanRead => true; public override bool CanSeek => false; public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => ReadAsync(buffer.AsMemory(offset, count)).AsTask().GetAwaiter().GetResult();
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default)
+        {
+            if (_at < prefix.Length)
+            {
+                var n = Math.Min(buffer.Length, prefix.Length - _at);
+                prefix.AsMemory(_at, n).CopyTo(buffer);
+                _at += n;
+                return n;
+            }
+            return await rest.ReadAsync(buffer, ct);
+        }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    private async Task<bool> PausingCopyAsync(Stream from, Stream to, long pauseAt, CancellationToken ct)
+    {
+        var buffer = new byte[64 * 1024];
+        long total = 0;
+        int read;
+        var paused = false;
+        while ((read = await from.ReadAsync(buffer, ct)) > 0)
+        {
+            if (!paused && total + read >= pauseAt)
+            {
+                var part = (int)(pauseAt - total);
+                if (part > 0) await to.WriteAsync(buffer.AsMemory(0, part), ct);
+                await to.FlushAsync(ct);
+                paused = true;
+                _dataPaused = true;
+                try { await _release.Task.WaitAsync(ct); }
+                finally { _dataPaused = false; }
+                await to.WriteAsync(buffer.AsMemory(part, read - part), ct);
+            }
+            else await to.WriteAsync(buffer.AsMemory(0, read), ct);
+            total += read;
+        }
+        return false;
     }
 
     /// <returns>true when the copy was cut by DropAfter.</returns>
@@ -318,6 +423,8 @@ public sealed class Ps5Fake : IAsyncDisposable
         {
             _listener?.Stop();
             _listener = null;
+            _placeholder?.Dispose();
+            _placeholder = null;
             foreach (var c in _open) c.Dispose();
         }
         await _server.DisposeAsync();

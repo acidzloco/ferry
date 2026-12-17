@@ -27,4 +27,15 @@ public sealed record Site(Guid Id, string Name, ConnectionProfile ProfileWithout
     public string? ScreenFingerprint { get; init; }
     /// <summary>The viewer's Mute for this site's screen sound (a new site starts unmuted).</summary>
     public bool ScreenMuted { get; init; }
+
+    public const string DefaultPushTarget = "/data/ferry";
+
+    /// <summary>PS5 sites: the PC folder whose files are pushed to the console (null = not set up yet).</summary>
+    public string? StagingFolder { get; init; }
+    /// <summary>PS5 sites: the console folder pushed files go to, keeping their subfolders.</summary>
+    public string PushTarget { get; init; } = DefaultPushTarget;
+    /// <summary>PS5 sites: whether Push runs (off by default).</summary>
+    public bool PushEnabled { get; init; }
+    /// <summary>PS5 sites: read each pushed file back and compare SHA-256 (slow; off by default).</summary>
+    public bool PushVerifyReadBack { get; init; }
 }

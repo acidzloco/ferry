@@ -197,4 +197,28 @@ public class StagingScannerTests
         r.Wait(5);
         Assert.Equal(["a.bin", "c.bin"], r.Ready().Order().ToArray());
     }
+
+    [Fact]
+    public void Pending_counts_files_still_settling()
+    {
+        using var r = new Rig();
+        r.Put("a.bin");
+        r.Put("b.bin");
+        Assert.Empty(r.Ready());
+        Assert.Equal(2, r.Scanner.Pending);
+        r.Wait(5);
+        Assert.Equal(2, r.Ready().Length);
+        Assert.Equal(0, r.Scanner.Pending);
+    }
+
+    [Fact]
+    public void Asked_version_is_ready_so_the_question_comes_back_after_a_restart()
+    {
+        using var r = new Rig();
+        var fi = new FileInfo(r.Put("a.bin"));
+        r.Record.Set(new PushEntry("a.bin", fi.Length, fi.LastWriteTimeUtc, PushMark.Asked, DateTimeOffset.UnixEpoch, null));
+        r.Ready();
+        r.Wait(5);
+        Assert.Equal(["a.bin"], r.Ready());
+    }
 }

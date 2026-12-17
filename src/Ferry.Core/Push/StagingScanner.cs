@@ -7,7 +7,7 @@ public sealed record StagedFile(string FullPath, string RelativePath, long Size,
 /// <summary>
 /// Decides which files in a staging folder are ready to push. A file is ready when it is not ignored (partials,
 /// temp files, dot-files, Hidden+System, links), lies inside the folder's real path, has no push mark for this
-/// version other than InProgress, is not being written by Ferry's server, is not held as an incomplete server upload
+/// version other than InProgress or Asked, is not being written by Ferry's server, is not held as an incomplete server upload
 /// (unless the owner pressed Push anyway), has kept its size and last-write for <see cref="StableFor"/> as seen by
 /// this scanner, and can be opened exclusively. Thread-safe.
 /// </summary>
@@ -20,7 +20,12 @@ public sealed class StagingScanner(string stagingRoot, PushRecord record, TimePr
     private readonly Dictionary<string, (long Size, DateTime LastWrite, DateTimeOffset Since)> _seen = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _writing = new(StringComparer.OrdinalIgnoreCase);
 
+    private int _pending;
+
     public string Root => _root;
+
+    /// <summary>Files the last <see cref="Ready"/> saw that may become ready soon (settling, being written, open).</summary>
+    public int Pending => Volatile.Read(ref _pending);
 
     public static bool IsIgnored(string name, FileAttributes a) =>
         name.StartsWith('.')
@@ -35,6 +40,7 @@ public sealed class StagingScanner(string stagingRoot, PushRecord record, TimePr
         var now = time.GetUtcNow();
         var ready = new List<StagedFile>();
         var present = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var pending = 0;
         foreach (var f in Candidates())
         {
             present.Add(f.RelativePath);
@@ -45,12 +51,13 @@ public sealed class StagingScanner(string stagingRoot, PushRecord record, TimePr
                     _seen[f.RelativePath] = s = (f.Size, f.LastWriteUtc, now);
                 stable = now - s.Since >= StableFor && !_writing.Contains(f.RelativePath);
             }
-            if (!stable) continue;
+            if (!stable) { pending++; continue; }
             if (record.Get(f.RelativePath) is { Mark: PushMark.Incomplete }) continue;
-            if (record.GetVersion(f.RelativePath, f.Size, f.LastWriteUtc) is { Mark: not PushMark.InProgress }) continue;
-            if (!CanOpenExclusively(f.FullPath)) continue;
+            if (record.GetVersion(f.RelativePath, f.Size, f.LastWriteUtc) is { Mark: not (PushMark.InProgress or PushMark.Asked) }) continue;
+            if (!CanOpenExclusively(f.FullPath)) { pending++; continue; }
             ready.Add(f);
         }
+        Volatile.Write(ref _pending, pending);
         lock (_lock)
             foreach (var gone in _seen.Keys.Where(k => !present.Contains(k)).ToList()) _seen.Remove(gone);
         return ready.OrderBy(f => f.LastWriteUtc).ThenBy(f => f.RelativePath, StringComparer.OrdinalIgnoreCase).ToList();

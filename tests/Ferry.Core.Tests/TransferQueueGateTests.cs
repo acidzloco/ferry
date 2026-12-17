@@ -265,4 +265,43 @@ public class TransferQueueGateTests
         await DriveAsync(q, time);
         Assert.Equal(1, rec.Log.Count(l => l == "open"));
     }
+
+    [Fact]
+    public async Task Unexpected_gate_error_fails_the_item_and_the_queue_keeps_working()
+    {
+        using var dir = new TempDir();
+        var server = new MemoryServer();
+        var rec = new Recorder { Refuse = new InvalidOperationException("gate bug") };
+        var time = new FakeTimeProvider();
+        await using var q = new TransferQueue(rec.Factory(server), 1, time: time, gate: rec.Gate);
+        var a = q.EnqueueUpload(File(dir, "a.bin", 10, out _), "/a.bin");
+        await DriveAsync(q, time);
+        Assert.Equal(TransferState.Failed, a.State);
+        Assert.IsType<InvalidOperationException>(a.Failure);
+        rec.Refuse = null;
+        var b = q.EnqueueUpload(File(dir, "b.bin", 10, out _), "/b.bin");
+        await DriveAsync(q, time);
+        Assert.Equal(TransferState.Completed, b.State);
+    }
+
+    [Fact]
+    public async Task Retry_and_forget_one_item()
+    {
+        using var dir = new TempDir();
+        var server = new MemoryServer();
+        var time = new FakeTimeProvider();
+        await using var q = new TransferQueue(server.Connect, 1, time: time);
+        var a = q.EnqueueUpload(dir.Combine("late.bin"), "/late.bin");
+        var b = q.EnqueueUpload(dir.Combine("gone.bin"), "/gone.bin");
+        await DriveAsync(q, time);
+        Assert.Equal((TransferState.Failed, TransferState.Failed), (a.State, b.State));
+        System.IO.File.WriteAllBytes(dir.Combine("late.bin"), new byte[10]);
+        q.Retry(a.Id);
+        q.Forget(b.Id);
+        await DriveAsync(q, time);
+        Assert.Equal(TransferState.Completed, a.State);
+        Assert.DoesNotContain(b, q.Snapshot());
+        q.Forget(a.Id);
+        Assert.Empty(q.Snapshot());
+    }
 }

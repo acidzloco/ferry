@@ -169,6 +169,29 @@ public sealed class TransferQueue : IAsyncDisposable
         _channel.Writer.TryWrite(item);
     }
 
+    /// <summary>Runs one Failed item again from a fresh attempt count.</summary>
+    public void Retry(Guid id)
+    {
+        var item = Find(id);
+        if (item is not { State: TransferState.Failed }) return;
+        item.Attempts = 0;
+        item.Error = null;
+        item.State = TransferState.Queued;
+        _channel.Writer.TryWrite(item);
+    }
+
+    /// <summary>Removes one item that isn't running or queued (Completed, Failed, Skipped, Cancelled, Paused,
+    /// NeedsDecision).</summary>
+    public void Forget(Guid id)
+    {
+        lock (_itemsLock)
+        {
+            var item = Items.FirstOrDefault(i => i.Id == id);
+            if (item == null || item.State is TransferState.Running or TransferState.Queued || _running.ContainsKey(id)) return;
+            Items.Remove(item);
+        }
+    }
+
     public void RetryFailed()
     {
         foreach (var item in Snapshot().Where(i => i.State == TransferState.Failed))
@@ -258,6 +281,13 @@ public sealed class TransferQueue : IAsyncDisposable
                 {
                     item.Error = e.Message;
                     item.State = TransferState.Paused; // not the file's fault: no attempt spent
+                    return remote;
+                }
+                catch (Exception e) when (!ct.IsCancellationRequested)
+                {
+                    item.Error = e.Message; // a gate bug must not kill the worker
+                    item.Failure = e;
+                    item.State = TransferState.Failed;
                     return remote;
                 }
             }

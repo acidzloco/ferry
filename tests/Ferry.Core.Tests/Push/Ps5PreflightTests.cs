@@ -40,8 +40,8 @@ public class Ps5PreflightTests
     {
         await using var fake = await Ps5Fake.StartAsync();
         await Ps5Preflight.CheckAsync("127.0.0.1", fake.Port, TimeProvider.System, CancellationToken.None);
-        for (var i = 0; i < 100 && fake.Current != 0; i++) await Task.Delay(20);
-        Assert.Equal(0, fake.Current);
+        Assert.Equal(0, fake.Current); // said goodbye (QUIT) before returning: the next connection is never a second one
         Assert.Equal(1, fake.Accepted);
+        Assert.Equal(["QUIT"], fake.Commands);
     }
 }

@@ -90,4 +90,57 @@ public class PushRemoteTests
         Assert.Equal((TransferState.Failed, 1), (login.State, login.Attempts));
         Assert.IsType<LoginRefusedException>(login.Failure);
     }
+
+    [Fact]
+    public async Task Cancelling_a_stalled_upload_lets_go_at_once()
+    {
+        // A PS5 that stops taking data mid-file must not hold Ferry (and the site's one connection) until the
+        // FTP timeouts: cancelling closes the data and control connections without waiting for replies.
+        await using var fake = await Ps5Fake.StartAsync();
+        Directory.CreateDirectory(Path.Combine(fake.Root, "data"));
+        fake.PauseAfter(100_000);
+        var remote = RemoteFactory.Create(fake.Profile, Ps5Fake.NoTrust);
+        await remote.ConnectAsync(Ct);
+        using var cts = new CancellationTokenSource();
+        var upload = Task.Run(async () =>
+        {
+            await using var s = await remote.OpenWriteAsync("/data/a.bin", 0, cts.Token);
+            for (var i = 0; i < 1000; i++) await s.WriteAsync(new byte[64 * 1024], cts.Token);
+        });
+        while (!fake.DataPaused) await Task.Delay(10);
+        await Task.Delay(200); // the client is now blocked on a full send buffer
+        cts.Cancel();
+        var e = await Record.ExceptionAsync(() => upload.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.True(e is OperationCanceledException or IOException or ObjectDisposedException, e?.ToString());
+        await remote.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+        fake.ReleaseData(); // (the fake's own pause also ends once Ferry drops the control connection)
+    }
+
+    [Fact]
+    public async Task Cancelling_while_waiting_for_the_transfer_reply_lets_go_at_once()
+    {
+        // All bytes fit in the socket buffers, so the write finishes and Ferry waits for "226 transfer complete",
+        // which a stalled PS5 never sends: cancelling must end that wait too.
+        await using var fake = await Ps5Fake.StartAsync();
+        Directory.CreateDirectory(Path.Combine(fake.Root, "data"));
+        fake.PauseAfter(10_000);
+        var remote = RemoteFactory.Create(fake.Profile, Ps5Fake.NoTrust);
+        await remote.ConnectAsync(Ct);
+        using var cts = new CancellationTokenSource();
+        var wrote = new TaskCompletionSource();
+        var upload = Task.Run(async () =>
+        {
+            await using var s = await remote.OpenWriteAsync("/data/a.bin", 0, cts.Token);
+            await s.WriteAsync(new byte[30_000], cts.Token);
+            wrote.SetResult();
+        }); // leaving the block waits for the reply
+        await wrote.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        while (!fake.DataPaused) await Task.Delay(10);
+        await Task.Delay(200);
+        cts.Cancel();
+        var e = await Record.ExceptionAsync(() => upload.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.False(e is TimeoutException, e?.ToString());
+        await remote.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+        fake.ReleaseData();
+    }
 }

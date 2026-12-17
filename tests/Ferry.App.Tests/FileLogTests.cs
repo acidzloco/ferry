@@ -1,4 +1,4 @@
-using Ferry.App.Services;
+﻿using Ferry.App.Services;
 
 namespace Ferry.App.Tests;
 
@@ -27,6 +27,17 @@ public class FileLogTests
         var red = FileLog.Redact(line);
         Assert.DoesNotContain(secret, red);
         Assert.Contains("***", red);
+    }
+
+    [Fact]
+    public void Custom_file_name_is_used_and_rotated()
+    {
+        using var dir = new TempDir();
+        var log = new FileLog(dir.Path, maxBytes: 200, keep: 3, fileName: "ai-helpers.log");
+        for (var i = 0; i < 50; i++) log.Info($"line number {i} with some padding text");
+        var names = Directory.GetFiles(dir.Path).Select(f => Path.GetFileName(f)!).Order().ToArray();
+        Assert.Equal(["ai-helpers.1.log", "ai-helpers.2.log", "ai-helpers.log"], names);
+        Assert.Contains("line number 49", File.ReadAllText(dir.Combine("ai-helpers.log")));
     }
 
     [Fact]

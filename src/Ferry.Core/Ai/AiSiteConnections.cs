@@ -48,6 +48,12 @@ public sealed class AiSiteConnections(
         get { lock (_gate) return _entries.Values.Where(e => e.Queue != null).Select(e => (e.Site, e.Queue!)).ToList(); }
     }
 
+    /// <summary>True while the site's AI connection is open (for list_sites).</summary>
+    public bool IsConnected(Guid siteId)
+    {
+        lock (_gate) return _entries.TryGetValue(siteId, out var e) && e.Connection is { IsConnected: true };
+    }
+
     private Entry EntryFor(Site s)
     {
         lock (_gate)

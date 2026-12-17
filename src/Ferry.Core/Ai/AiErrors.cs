@@ -1,4 +1,4 @@
-namespace Ferry.Core.Ai;
+﻿namespace Ferry.Core.Ai;
 
 /// <summary>A tool call Ferry won't carry out; the message is what the AI is told (plain text, no paths it didn't send).</summary>
 public sealed class AiRefusedException(string message) : Exception(message);
@@ -16,5 +16,7 @@ public static class AiText
     public const string NotEmpty = "refused: only empty folders can be deleted";
     public const string Exists = "refused: the target already exists";
 
+    public static string Unreachable(string location) => $"failed: couldn't reach {location}";
+    public static string NotFound(string location, string path) => SafeText.Escape($"failed: not found: {location} {path}");
     public static string Busy(string target) => $"busy: {target} is being written";
 }

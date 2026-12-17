@@ -138,6 +138,8 @@ public class ScreenshotTests
         screen.NewCodeCommand.Execute(null); // show the big code (an in-memory demo, never saved)
         services.Main.Sites!.Reload();
         await services.Main.Server!.AddUserAsync("ali", "x", demo, false);
+        // The folder size is counted in the background: wait for it, so the Users row shows it.
+        for (var i = 0; i < 250 && services.Main.Server.Users.Any(u => u.Used == ""); i++) { await Task.Delay(20); ui.RunAll(); }
         await services.Main.Browse!.Local.NavigateAsync(demo);
         // One window per page, opened on that page: the sidebar's selection bar has no animation to catch mid-way.
         void Shoot(string key, string file)

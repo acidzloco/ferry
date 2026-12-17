@@ -116,7 +116,6 @@ Reliability / UX (selection; full list in the plan final messages in git history
 - Total retry backoff is ~15 s; after a router reboot RetryFailed is manual.
 - Stopping/starting sound runs on the video loop (short picture hitch on lock/toggle); 5.1/7.1 downmix drops rear channels.
 - MfH264Encoder ignores MEError (GPU reset ends the session after 10 s instead of at once).
-- Screenshots in `docs/screenshots` show v0.7.0 (regenerate with the screenshot tests).
 
 Every decision taken during the build is in the git history; the ones that change behaviour are listed in the final
 message of each plan (the ledgers are not committed).

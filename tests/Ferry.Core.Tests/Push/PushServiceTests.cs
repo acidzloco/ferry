@@ -33,6 +33,7 @@ public class PushServiceTests
 
         public string Staging => Dir.Combine("staging");
         public string RecordPath => Dir.Combine("push", "site.json");
+        public StagingScanner Scanner = null!;
 
         public static async Task<Rig> StartAsync(Func<Rig, Site, Site>? edit = null, Func<ConnectionProfile, ConnectionProfile>? profile = null,
             bool start = true, Action<Rig>? before = null)
@@ -55,7 +56,7 @@ public class PushServiceTests
         public PushService NewService()
         {
             Record = PushRecord.Load(RecordPath);
-            var scanner = new StagingScanner(Staging, Record, Time);
+            var scanner = Scanner = new StagingScanner(Staging, Record, Time);
             Service = new PushService(Site, Profile, Lease, Record, scanner, Time,
                 p => RemoteFactory.Create(p, Ps5Fake.NoTrust),
                 (host, port, ct) => { Interlocked.Increment(ref Preflights); return Ps5Preflight.CheckAsync(host, port, PreflightTime, ct); });
@@ -192,6 +193,97 @@ public class PushServiceTests
         Assert.Equal(data, File.ReadAllBytes(r.OnPs5("a.pkg")));
         Assert.Single(r.Log, l => l.Contains("PS5 offline"));
         Assert.Single(r.Log, l => l.Contains("pushing"));
+    }
+
+    [Fact]
+    public async Task Cancel_of_a_waiting_file_is_remembered_across_rescan_and_restart()
+    {
+        await using var r = await Rig.StartAsync(before: x => x.Fake.Offline = true);
+        var p = r.Put("a.pkg", 1000, out _);
+        await r.UntilAsync(() => r.Service.StatusText == "PS5 offline — 1 waiting", what: "waiting offline");
+        var id = r.Item("a.pkg")!.Id;
+        r.Service.Cancel(id);
+        Assert.Equal(PushMark.Cancelled, r.MarkNow(p, "a.pkg"));
+        r.Service.RescanNow();
+        r.Fake.Offline = false;
+        for (var i = 0; i < 12; i++) await r.AdvanceAsync(10);
+        Assert.Single(r.Service.Queue.Snapshot(), i => i.Name == "a.pkg"); // no new row
+        Assert.False(File.Exists(r.OnPs5("a.pkg")));
+        Assert.Equal("All sent", r.Service.StatusText);
+
+        await r.Service.DisposeAsync();
+        r.NewService();
+        for (var i = 0; i < 12; i++) await r.AdvanceAsync(10);
+        Assert.Empty(r.Service.Queue.Snapshot());
+    }
+
+    [Fact]
+    public async Task The_recheck_item_ending_any_way_does_not_stall_push()
+    {
+        await using var r = await Rig.StartAsync(before: x => x.Fake.Offline = true);
+        r.Put("a.pkg", 1000, out _);
+        await r.UntilAsync(() => r.Service.StatusText == "PS5 offline — 1 waiting", what: "a waiting");
+        var pb = r.Put("b.pkg", 1000, out _);
+        await r.UntilAsync(() => r.Service.StatusText == "PS5 offline — 2 waiting", what: "b waiting");
+        r.Service.Queue.Cancel(r.Item("a.pkg")!.Id); // the oldest — the one the next re-check would use — ends
+        r.Fake.Offline = false;
+        await r.UntilAsync(() => r.MarkNow(pb, "b.pkg") == PushMark.Sent, step: 5, what: "b pushed after the PS5 came back");
+    }
+
+    [Fact]
+    public async Task A_failed_push_is_shown_and_retried_after_restart()
+    {
+        await using var r = await Rig.StartAsync(before: x => x.Fake.Offline = true);
+        var p = r.Put("a.pkg", 1000, out var data);
+        await r.UntilAsync(() => r.Service.StatusText == "PS5 offline — 1 waiting", what: "waiting offline");
+        using (new FileStream(p, FileMode.Open, FileAccess.Read, FileShare.None)) // every attempt fails to read it
+        {
+            r.Fake.Offline = false;
+            await r.UntilAsync(() => r.Item("a.pkg")?.State == TransferState.Failed, what: "failed after 5 attempts");
+            await r.UntilAsync(() => r.Service.StatusText == "1 failed", what: "card says so");
+            Assert.Equal(PushMark.Failed, r.MarkNow(p, "a.pkg"));
+        }
+        await r.Service.DisposeAsync();
+        r.NewService(); // a restart tries a failed version once more
+        await r.UntilAsync(() => r.MarkNow(p, "a.pkg") == PushMark.Sent, what: "sent after restart");
+        Assert.Equal(data, File.ReadAllBytes(r.OnPs5("a.pkg")));
+        await r.UntilAsync(() => r.Service.StatusText == "All sent", what: "all sent");
+    }
+
+    [Theory]
+    [InlineData(PushMark.InProgress, 0)]    // half-pushed to the old place: would be resumed (APPE) onto the new place's file
+    [InlineData(PushMark.Sent, 5)]          // an earlier version sent to the old place: would overwrite the new place's file
+    public async Task A_record_from_another_target_never_touches_a_file_ferry_did_not_write(PushMark mark, int sizeDelta)
+    {
+        await using var r = await Rig.StartAsync(edit: (_, s) => s with { PushTarget = "/data/pkg" }, start: false);
+        var p = r.Put("game.pkg", 200_000, out _);
+        var fi = new FileInfo(p);
+        var record = PushRecord.Load(r.RecordPath);
+        record.Set(new PushEntry("game.pkg", fi.Length + sizeDelta, sizeDelta == 0 ? fi.LastWriteTimeUtc : fi.LastWriteTimeUtc.AddHours(-1),
+            mark, DateTimeOffset.UnixEpoch, null, $"127.0.0.1:{r.Fake.Port}/data/ferry"));
+        record.Save();
+        var foreign = Path.Combine(r.Fake.Root, "data", "pkg", "game.pkg");
+        Directory.CreateDirectory(Path.GetDirectoryName(foreign)!);
+        var theirs = RandomNumberGenerator.GetBytes(mark == PushMark.InProgress ? 50_000 : 300_000);
+        File.WriteAllBytes(foreign, theirs);
+
+        r.NewService();
+        await r.UntilAsync(() => r.Item("game.pkg")?.State == TransferState.NeedsDecision, what: "asks instead");
+        Assert.Equal(theirs, File.ReadAllBytes(foreign)); // untouched
+        Assert.Equal(0, r.Count("APPE"));
+    }
+
+    [Fact]
+    public async Task Reading_held_files_never_walks_the_staging_folder()
+    {
+        // The card reads Held on the UI thread at every progress change: it must be a cached answer.
+        await using var r = await Rig.StartAsync(before: x => x.Fake.Offline = true);
+        var p = r.Put("phone.mp4", 1000, out _);
+        r.Service.OnServerWrite(new Ferry.Core.Server.FileWriteEvent(p, Ferry.Core.Server.FileWriteStage.Incomplete));
+        await r.UntilAsync(() => r.Service.Held.Count == 1, what: "held");
+        var walks = r.Scanner.Walks;
+        for (var i = 0; i < 100; i++) Assert.Equal("phone.mp4", Assert.Single(r.Service.Held).RelativePath);
+        Assert.Equal(walks, r.Scanner.Walks);
     }
 
     [Fact]

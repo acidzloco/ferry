@@ -86,7 +86,9 @@ public sealed class PushService : IAsyncDisposable
     /// <summary>Files queued for the PS5 and not being sent right now.</summary>
     public int Waiting { get { lock (_lock) return CountWaiting(); } }
     /// <summary>Incomplete uploads to Ferry's server waiting to finish (or for Push anyway).</summary>
-    public IReadOnlyList<StagedFile> Held => _scanner.Held();
+    public IReadOnlyList<StagedFile> Held => Volatile.Read(ref _held);
+    // Worked out on the service's own loop (it walks the staging folder); readers — the UI — get this copy.
+    private IReadOnlyList<StagedFile> _held = [];
 
     /// <summary>Status, waiting count, progress or held files changed.</summary>
     public event Action? Changed;
@@ -115,6 +117,7 @@ public sealed class PushService : IAsyncDisposable
             _watcher?.Dispose();
             _watcher = null; // the 60 s rescan still finds files
         }
+        _scanner.RetryEarlierFailures(); // a failure from an earlier run is tried once more and shows again
         _loop = Task.Run(() => LoopAsync(_stop.Token));
     }
 
@@ -160,6 +163,7 @@ public sealed class PushService : IAsyncDisposable
                 resume = _byId.Keys.ToList();
             }
             _nextRecheck = _time.GetUtcNow();
+            PruneOffline();
         }
         foreach (var id in retry) Queue.Retry(id);
         foreach (var id in resume) Queue.Resume(id);
@@ -170,6 +174,30 @@ public sealed class PushService : IAsyncDisposable
     public void PushAnyway(string rel)
     {
         _scanner.PushAnyway(rel);
+        Signal();
+    }
+
+    /// <summary>The owner's Cancel on a push row: this version of the file is not pushed again (until it changes).</summary>
+    public void Cancel(Guid itemId)
+    {
+        Queue.Cancel(itemId);
+        Tracked? t;
+        lock (_lock)
+        {
+            _byId.TryGetValue(itemId, out t);
+            _offline.Remove(itemId);
+            if (_recheckId == itemId) _recheckId = null;
+        }
+        // A waiting item is cancelled without passing through the worker, so no "settled" event saves the mark.
+        if (t is { Item.State: TransferState.Cancelled })
+        {
+            try { SaveMark(t.File, PushMark.Cancelled, null); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                Log?.Invoke($"{_site.Name}: could not save the push record ({e.Message})");
+            }
+        }
+        UpdateStatus();
         Signal();
     }
 
@@ -185,8 +213,7 @@ public sealed class PushService : IAsyncDisposable
     public void OnServerWrite(FileWriteEvent e)
     {
         _scanner.OnServerWrite(e);
-        Signal();
-        Changed?.Invoke();
+        Signal(); // the loop looks again (and updates Held, then raises Changed)
     }
 
     // ---------------------------------------------------------------- loop
@@ -218,6 +245,7 @@ public sealed class PushService : IAsyncDisposable
 
     private TimeSpan Tick()
     {
+        Volatile.Write(ref _held, _scanner.Held());
         bool active;
         lock (_lock) active = _enabled && _problem == null;
         if (!active) { UpdateStatus(); return RescanEvery; }
@@ -229,6 +257,7 @@ public sealed class PushService : IAsyncDisposable
         Guid? recheck = null;
         lock (_lock)
         {
+            PruneOffline();
             if (_offline.Count > 0)
             {
                 if (_recheckId == null && now >= _nextRecheck)
@@ -249,6 +278,15 @@ public sealed class PushService : IAsyncDisposable
 
     private static TimeSpan Min(TimeSpan a, TimeSpan b) => a < b ? a : b;
 
+    /// <summary>Drops waiting items that ended some other way (cancelled, removed, finished), and a re-check item that
+    /// is no longer on its way, so the offline schedule can't stall on them. Call holding <c>_lock</c>.</summary>
+    private void PruneOffline()
+    {
+        bool InFlight(Guid id) => _byId.TryGetValue(id, out var t) && t.Item.State is TransferState.Queued or TransferState.Running;
+        if (_recheckId is { } r && !InFlight(r)) _recheckId = null;
+        _offline.RemoveAll(id => id != _recheckId && !(_byId.TryGetValue(id, out var t) && t.Item.State == TransferState.Paused));
+    }
+
     private void EnqueueIfNew(StagedFile file)
     {
         lock (_lock)
@@ -263,10 +301,13 @@ public sealed class PushService : IAsyncDisposable
     /// <summary>Who owns a file of the same name on the PS5 decides what may happen to it.</summary>
     private void Configure(TransferItem item, StagedFile file)
     {
+        // Only an entry for this same place (host, port, folder) proves the PS5's copy is Ferry's: after "Push to" or
+        // the host changed, a file of that name there is someone else's.
+        bool Here(PushEntry e) => e.Target == null || string.Equals(e.Target, TargetKey, StringComparison.Ordinal);
         var exact = _record.GetVersion(file.RelativePath, file.Size, file.LastWriteUtc);
-        if (exact is { Mark: PushMark.InProgress })
+        if (exact is { Mark: PushMark.InProgress } && Here(exact))
             item.TargetStarted = true; // Ferry's own interrupted push of this exact version: resume
-        else if (exact == null && _record.Get(file.RelativePath) is { Mark: PushMark.Sent or PushMark.InProgress })
+        else if (exact == null && _record.Get(file.RelativePath) is { Mark: PushMark.Sent or PushMark.InProgress } earlier && Here(earlier))
             item.Conflict = ConflictAction.Overwrite; // Ferry's earlier version: send from 0
         else
         {
@@ -449,10 +490,14 @@ public sealed class PushService : IAsyncDisposable
         var now = _time.GetUtcNow();
         lock (_lock)
         {
-            if (!_gateRefused.Remove(item.Id)) return; // paused by the owner, Push off or shutdown
-            if (!_enabled || _problem != null) return;
             var wasRecheck = _recheckId == item.Id;
             if (wasRecheck) _recheckId = null;
+            if (!_gateRefused.Remove(item.Id))
+            {
+                _offline.Remove(item.Id); // paused by the owner, Push off or shutdown: not waiting for the PS5
+                return;
+            }
+            if (!_enabled || _problem != null) return;
             var first = _offline.Count == 0;
             if (!_offline.Contains(item.Id)) _offline.Add(item.Id);
             if (wasRecheck && !_resetBackoff)
@@ -469,9 +514,12 @@ public sealed class PushService : IAsyncDisposable
         }
     }
 
+    /// <summary>Where this service pushes: "host:port/folder".</summary>
+    private string TargetKey => $"{_profile.Host}:{_profile.Port}{_site.PushTarget}";
+
     private void SaveMark(StagedFile f, PushMark mark, string? note)
     {
-        _record.Set(new PushEntry(f.RelativePath, f.Size, f.LastWriteUtc, mark, _time.GetUtcNow(), note));
+        _record.Set(new PushEntry(f.RelativePath, f.Size, f.LastWriteUtc, mark, _time.GetUtcNow(), note, TargetKey));
         _record.Save();
     }
 
@@ -504,8 +552,15 @@ public sealed class PushService : IAsyncDisposable
             return (PushStatus.Pushing, waiting > 0 ? $"{waiting} waiting · {text}" : text);
         }
         var asked = _byId.Values.Count(t => t.Item.State == TransferState.NeedsDecision);
-        var allSent = waiting > 0 ? $"{waiting} waiting" : "All sent";
-        if (asked > 0) allSent += $" · {asked} to choose";
+        var failed = _byId.Values.Count(t => t.Item.State == TransferState.Failed);
+        var paused = _byId.Values.Count(t => t.Item.State == TransferState.Paused && !_offline.Contains(t.Item.Id));
+        // Never "All sent" while something failed, waits for a choice, or was paused by hand.
+        List<string> parts = [];
+        if (waiting > 0) parts.Add($"{waiting} waiting");
+        if (failed > 0) parts.Add($"{failed} failed");
+        if (paused > 0) parts.Add($"{paused} paused");
+        if (asked > 0) parts.Add($"{asked} to choose");
+        var allSent = parts.Count == 0 ? "All sent" : string.Join(" · ", parts);
         // Items only queued (passing the gate) keep the previous state so a re-check doesn't flap the log.
         var keep = waiting > 0 && _status is PushStatus.Pushing or PushStatus.Offline or PushStatus.NotAnswering ? _status : PushStatus.AllSent;
         return (keep, keep == PushStatus.AllSent ? allSent : _statusText);

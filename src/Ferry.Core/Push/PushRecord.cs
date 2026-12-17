@@ -6,7 +6,9 @@ namespace Ferry.Core.Push;
 public enum PushMark { InProgress, Sent, Incomplete, Skipped, Cancelled, Failed, Asked }
 
 /// <summary>What Ferry knows about one staged file version (relative path + size + last write).</summary>
-public sealed record PushEntry(string RelativePath, long Size, DateTime LastWriteUtc, PushMark Mark, DateTimeOffset At, string? Note);
+/// <param name="Target">Where it was pushed: "host:port/folder" (null in entries written before targets were kept).</param>
+public sealed record PushEntry(string RelativePath, long Size, DateTime LastWriteUtc, PushMark Mark, DateTimeOffset At, string? Note,
+    string? Target = null);
 
 /// <summary>
 /// Per-site memory of pushes (%AppData%\Ferry\push\&lt;site id&gt;.json): which versions were sent, skipped, failed,
@@ -46,6 +48,9 @@ public sealed class PushRecord
     public static string Norm(string rel) => rel.Replace('\\', '/').Trim('/');
 
     public PushEntry? Get(string rel) { lock (_lock) return _entries.GetValueOrDefault(Norm(rel)); }
+
+    /// <summary>A snapshot of every entry.</summary>
+    public IReadOnlyList<PushEntry> Entries { get { lock (_lock) return _entries.Values.ToList(); } }
 
     /// <summary>The entry only if it is about this exact version.</summary>
     public PushEntry? GetVersion(string rel, long size, DateTime lastWriteUtc) =>

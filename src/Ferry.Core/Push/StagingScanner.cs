@@ -34,6 +34,20 @@ public sealed class StagingScanner(string stagingRoot, PushRecord record, TimePr
         || (a & FileAttributes.ReparsePoint) != 0
         || (a & (FileAttributes.Hidden | FileAttributes.System)) == (FileAttributes.Hidden | FileAttributes.System);
 
+    // Versions that had already failed when this run started: offered once more, so an earlier run's failure is
+    // tried again (and shows up again) instead of being forgotten. Keyed rel|size|last-write.
+    private readonly HashSet<string> _retryOnce = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Offers each version marked Failed in the record right now once more (call once, at start).</summary>
+    public void RetryEarlierFailures()
+    {
+        lock (_lock)
+            foreach (var e in record.Entries.Where(e => e.Mark == PushMark.Failed))
+                _retryOnce.Add(Key(e.RelativePath, e.Size, e.LastWriteUtc));
+    }
+
+    private static string Key(string rel, long size, DateTime lastWriteUtc) => $"{PushRecord.Norm(rel)}|{size}|{lastWriteUtc.Ticks}";
+
     /// <summary>Files ready to push, oldest last-write first.</summary>
     public IReadOnlyList<StagedFile> Ready()
     {
@@ -53,7 +67,8 @@ public sealed class StagingScanner(string stagingRoot, PushRecord record, TimePr
             }
             if (!stable) { pending++; continue; }
             if (record.Get(f.RelativePath) is { Mark: PushMark.Incomplete }) continue;
-            if (record.GetVersion(f.RelativePath, f.Size, f.LastWriteUtc) is { Mark: not (PushMark.InProgress or PushMark.Asked) }) continue;
+            if (record.GetVersion(f.RelativePath, f.Size, f.LastWriteUtc) is { Mark: not (PushMark.InProgress or PushMark.Asked) } m
+                && !(m.Mark == PushMark.Failed && RetryOnce(f))) continue;
             if (!CanOpenExclusively(f.FullPath)) { pending++; continue; }
             ready.Add(f);
         }
@@ -61,6 +76,11 @@ public sealed class StagingScanner(string stagingRoot, PushRecord record, TimePr
         lock (_lock)
             foreach (var gone in _seen.Keys.Where(k => !present.Contains(k)).ToList()) _seen.Remove(gone);
         return ready.OrderBy(f => f.LastWriteUtc).ThenBy(f => f.RelativePath, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    private bool RetryOnce(StagedFile f)
+    {
+        lock (_lock) return _retryOnce.Remove(Key(f.RelativePath, f.Size, f.LastWriteUtc));
     }
 
     /// <summary>Incomplete server uploads waiting for the phone to finish (or for Push anyway).</summary>
@@ -110,8 +130,14 @@ public sealed class StagingScanner(string stagingRoot, PushRecord record, TimePr
         return PushRecord.Norm(full[(_root.Length + 1)..]);
     }
 
+    private int _walks;
+
+    /// <summary>How many times the staging folder has been walked (diagnostics: walks are disk work).</summary>
+    internal int Walks => Volatile.Read(ref _walks);
+
     private IEnumerable<StagedFile> Candidates()
     {
+        Interlocked.Increment(ref _walks);
         if (!Directory.Exists(_root)) yield break;
         string realRoot;
         try { realRoot = ShareRoot.RealPath(_root); }

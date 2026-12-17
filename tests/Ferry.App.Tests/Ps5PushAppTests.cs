@@ -158,6 +158,28 @@ public class Ps5PushAppTests
     }
 
     [Fact]
+    public async Task A_connect_waiting_for_a_busy_ps5_can_be_abandoned()
+    {
+        await using var r = await Rig.StartAsync();
+        r.StartPush();
+        r.Fake.PauseAfter(2_000_000);
+        File.WriteAllBytes(Path.Combine(r.Staging, "big.bin"), RandomNumberGenerator.GetBytes(20_000_000));
+        await r.UntilAsync(() => r.Fake.DataPaused, "push mid-file");
+
+        var connecting = r.Conn.ConnectAsync(r.Fake.Profile, r.Site.Id, Ct); // e.g. Files on the PS5 card again
+        await Rig.EventuallyAsync(() => r.Conn.BusyStatus != null, "waiting for the PS5");
+        await r.Conn.DisconnectAsync().WaitAsync(TimeSpan.FromSeconds(5), Ct); // the owner changes their mind
+        Assert.False(await connecting.WaitAsync(TimeSpan.FromSeconds(5), Ct));
+        Assert.False(r.Conn.IsConnected);
+        Assert.Null(r.Conn.Error);
+        Assert.Null(r.Conn.BusyStatus);
+
+        r.Fake.ReleaseData();
+        await r.UntilAsync(() => r.Sent("big.bin"), "push finishes");
+        Assert.Equal(1, r.Fake.MaxConcurrent);
+    }
+
+    [Fact]
     public async Task Browse_releases_the_ps5_after_10_s_idle()
     {
         await using var r = await Rig.StartAsync();
@@ -187,6 +209,37 @@ public class Ps5PushAppTests
         await Rig.EventuallyAsync(() => item.State == Ferry.Core.Transfer.TransferState.Completed, "upload without waiting 10 s of idle");
         Assert.Equal(1, r.Fake.MaxConcurrent);
         await Rig.EventuallyAsync(() => r.Leases.Get(r.Site.Id).Holder == null, "lease given back");
+    }
+
+    [Fact]
+    public async Task Folder_upload_and_download_use_the_one_connection()
+    {
+        await using var fake = await Ps5Fake.StartAsync();
+        using var dir = new TempDir();
+        var sites = new SiteStore(dir.Combine("sites.json"), new InMemorySecretStore());
+        var site = sites.Save("PS5", fake.Profile, kind: SiteKind.PS5);
+        var browse = new BrowseViewModel(sites, new FakeDialogs(), new ManualTicker(), () => new AppSettings(), new SiteLeaseRegistry(),
+            new ImmediateDispatcher());
+        await using var _ = browse.Connection;
+        Assert.True(await browse.Connection.ConnectAsync(fake.Profile, site.Id, Ct)); // Browse now holds the PS5
+        var src = dir.Combine("game");
+        Directory.CreateDirectory(Path.Combine(src, "sub"));
+        File.WriteAllBytes(Path.Combine(src, "a.bin"), new byte[1000]);
+        File.WriteAllBytes(Path.Combine(src, "sub", "b.bin"), new byte[2000]);
+
+        await browse.UploadPathsAsync([src], "/").WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        Assert.Null(browse.Error);
+        var q = browse.Connection.Queue!;
+        await Rig.EventuallyAsync(() => q.Snapshot().Count == 2 && q.Snapshot().All(i => i.State == Ferry.Core.Transfer.TransferState.Completed), "uploaded");
+        Assert.Equal(2000, new FileInfo(Path.Combine(fake.Root, "game", "sub", "b.bin")).Length);
+
+        var back = dir.Combine("back");
+        Directory.CreateDirectory(back);
+        await browse.DownloadEntriesAsync([new FileEntryViewModel("game", "/game", true, 0, null)], back).WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        Assert.Null(browse.Error);
+        await Rig.EventuallyAsync(() => q.Snapshot().Count == 4 && q.Snapshot().All(i => i.State == Ferry.Core.Transfer.TransferState.Completed), "downloaded");
+        Assert.Equal(2000, new FileInfo(Path.Combine(back, "game", "sub", "b.bin")).Length);
+        Assert.Equal(1, fake.MaxConcurrent);
     }
 
     [Fact]

@@ -58,6 +58,10 @@ public sealed partial class ConnectionViewModel(SiteStore sites, IDialogService 
         await DisconnectAsync();
         IsConnecting = true;
         Error = null;
+        // Disconnect (or connecting elsewhere) abandons a connect that is still waiting for a busy PS5.
+        var life = _life.Token;
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, life);
+        ct = linked.Token;
         try
         {
             SiteId = siteId;
@@ -76,6 +80,12 @@ public sealed partial class ConnectionViewModel(SiteStore sites, IDialogService 
                 }
                 _browser = browser;
                 ArmIdle();
+            }
+            catch (OperationCanceledException) when (life.IsCancellationRequested)
+            {
+                await LetGoAsync();
+                ForgetLease();
+                return false;
             }
             catch
             {
@@ -107,6 +117,8 @@ public sealed partial class ConnectionViewModel(SiteStore sites, IDialogService 
     public async Task<bool> ReconnectBrowserAsync(CancellationToken ct)
     {
         if (Profile == null) return false;
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _life.Token);
+        ct = linked.Token;
         await _browseLock.WaitAsync(ct);
         try
         {
@@ -172,6 +184,22 @@ public sealed partial class ConnectionViewModel(SiteStore sites, IDialogService 
     {
         if (_lease != null) _lease.Waiting -= OnSomeoneWaiting;
         _lease = null;
+    }
+
+    /// <summary>
+    /// Runs a folder walk (listing / creating folders before files are queued). A PS5 has one connection in all, so the
+    /// walk uses Browse's own (under the lease); other sites get a connection of their own, as before.
+    /// </summary>
+    public async Task WalkAsync(Func<IRemoteFileSystem, Task> walk)
+    {
+        if (_lease != null)
+        {
+            await UseBrowserAsync(async r => { await walk(r); return true; });
+            return;
+        }
+        await using var remote = CreateRemote();
+        await remote.ConnectAsync(CancellationToken.None);
+        await walk(remote);
     }
 
     /// <summary>Waits for the PS5's one connection, showing who has it meanwhile.</summary>

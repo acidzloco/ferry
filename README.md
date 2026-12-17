@@ -207,7 +207,8 @@ Put files in the PS5's **staging folder** on this PC and Ferry sends them to the
   earlier version is replaced. A file already on the PS5 that Ferry didn't put there is left alone: same size counts
   as sent; otherwise the Transfers list asks **Overwrite / Skip** in the row.
 - Ferry never deletes staged files. What was sent is kept in `%AppData%\Ferry\push\<site id>.json` (names, sizes,
-  times — no contents).
+  times and the PS5 folder they went to — no contents). Cancel on a push row is remembered for that version of the file;
+  a push that failed shows on the card (*1 failed*) and is tried once more the next time Ferry starts.
 
 ## Manual test checklist (real hardware)
 

@@ -84,7 +84,8 @@ Every line has tests; the 0.8.0 audit added the ones marked ★.
     path — error, cancel, Push off, disconnect, app close — also while waiting for a busy console.
 20. A file on the PS5 that Ferry didn't put there is never overwritten or appended to without the owner's Overwrite.
     Ferry never deletes staged files.
-21. The push record (`%AppData%\Ferry\push\<site id>.json`) holds names, sizes and times only, is written atomically
+21. The push record (`%AppData%\Ferry\push\<site id>.json`) holds names, sizes, times and where each file went
+    (PS5 host:port + folder) — no contents; an entry proves "Ferry's own copy" only for that same place; it is written atomically
     (temp + move), and a damaged one is treated as empty (worst case: a re-push or a question), never a crash.
 
 ## Rules for later features (decided now)

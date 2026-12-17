@@ -186,7 +186,12 @@ public sealed partial class QueueViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void Cancel(TransferRowViewModel? row) { if (row != null) QueueOf(row)?.Cancel(row.Id); }
+    private void Cancel(TransferRowViewModel? row)
+    {
+        if (row == null) return;
+        if (_pushRows.TryGetValue(row.Id, out var service)) service.Cancel(row.Id); // remembered: not pushed again
+        else _queue?.Cancel(row.Id);
+    }
 
     /// <summary>Retries failed items and asks again about conflicts the user closed without answering.</summary>
     [RelayCommand]

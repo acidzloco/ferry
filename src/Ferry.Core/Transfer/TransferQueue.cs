@@ -89,6 +89,13 @@ public sealed class TransferQueue : IAsyncDisposable
     {
         await using var remote = _remoteFactory();
         await remote.ConnectAsync(ct);
+        await EnqueueFolderUploadAsync(localDir, remoteDir, remote, ct);
+    }
+
+    /// <summary>Walks and creates the folders over <paramref name="remote"/> (an open connection the caller owns, e.g.
+    /// the one a single-connection PS5 lends), then queues the files.</summary>
+    public async Task EnqueueFolderUploadAsync(string localDir, string remoteDir, IRemoteFileSystem remote, CancellationToken ct)
+    {
         await remote.CreateDirectoryAsync(remoteDir, ct);
         var pending = new Stack<(string Local, string Remote)>();
         pending.Push((localDir, remoteDir));
@@ -113,6 +120,12 @@ public sealed class TransferQueue : IAsyncDisposable
     {
         await using var remote = _remoteFactory();
         await remote.ConnectAsync(ct);
+        await EnqueueFolderDownloadAsync(remoteDir, localDir, remote, ct);
+    }
+
+    /// <summary>Lists the remote tree over <paramref name="remote"/> (an open connection the caller owns), then queues the files.</summary>
+    public async Task EnqueueFolderDownloadAsync(string remoteDir, string localDir, IRemoteFileSystem remote, CancellationToken ct)
+    {
         var pending = new Stack<(string Remote, string Local)>();
         pending.Push((remoteDir, localDir));
         while (pending.Count > 0)

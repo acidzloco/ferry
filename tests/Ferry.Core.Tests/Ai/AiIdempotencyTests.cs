@@ -62,6 +62,42 @@ public class AiIdempotencyTests
         Assert.Equal(1, runs);
     }
 
+    public static TheoryData<Exception> Passing() => new()
+    {
+        new AiRefusedException(AiText.OneAtATime),           // the earlier popup has since been answered
+        new AiRefusedException(AiText.Busy("local:Work /a")), // the other writer has since finished
+        new AiRefusedException(AiText.Exists),               // the owner has since moved the file
+        new IOException(AiText.Unreachable("site:Box")),     // the site has since come back
+        new IOException(AiText.NotFound("site:Box", "/a")),
+    };
+
+    [Theory]
+    [MemberData(nameof(Passing))]
+    public async Task A_refusal_that_can_pass_is_not_remembered(Exception refusal)
+    {
+        // The AI is told to retry with the same request_id; it must not get the old refusal for 10 minutes.
+        var idem = new AiIdempotency(new FakeTimeProvider());
+        var runs = 0;
+        Task<AiWriteResult> Fail() { runs++; return Task.FromException<AiWriteResult>(refusal); }
+        await Assert.ThrowsAnyAsync<Exception>(() => idem.RunAsync("k", "r", Fail));
+        Assert.Equal(Queued, await idem.RunAsync("k", "r", () => { runs++; return Task.FromResult(Queued); }));
+        Assert.Equal(2, runs);
+    }
+
+    [Theory]
+    [InlineData(AiText.Timeout)]
+    [InlineData(AiText.OutsideReach)]
+    [InlineData(AiText.ReadOnly)]
+    public async Task The_owners_answer_and_lasting_refusals_are_remembered(string text)
+    {
+        var idem = new AiIdempotency(new FakeTimeProvider());
+        var runs = 0;
+        Task<AiWriteResult> Fail() { runs++; return Task.FromException<AiWriteResult>(new AiRefusedException(text)); }
+        await Assert.ThrowsAsync<AiRefusedException>(() => idem.RunAsync("k", "r", Fail));
+        Assert.Equal(text, (await Assert.ThrowsAsync<AiRefusedException>(() => idem.RunAsync("k", "r", Fail))).Message);
+        Assert.Equal(1, runs);
+    }
+
     [Fact]
     public async Task A_cancelled_call_is_not_remembered()
     {

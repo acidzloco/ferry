@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-test:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Restore
+        run: dotnet restore Ferry.sln
+
+      - name: Build (Release, warnings are errors)
+        run: dotnet build Ferry.sln -c Release --no-restore -warnaserror
+
+      - name: Test
+        run: dotnet test Ferry.sln -c Release --no-build
+
+      - name: Vulnerable packages (direct and transitive)
+        shell: pwsh
+        run: |
+          $out = dotnet list Ferry.sln package --vulnerable --include-transitive 2>&1 | Out-String
+          Write-Output $out
+          if ($out -match 'has the following vulnerable packages') { throw 'Vulnerable packages found' }

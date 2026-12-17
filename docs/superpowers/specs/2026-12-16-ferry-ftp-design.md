@@ -61,7 +61,7 @@ drag-drop, it just works on LAN and from outside, and it's pleasant to look at.
 - PS5: FW 13.60, nexHEN. ftpsrv = plain FTP only, port 2121, toggled in nexHEN
   services. ELF loader on 9021. Homebrew FTP servers are quirky (Unix-style LIST,
   limited commands, often no MLSD/EPSV, may dislike parallel connections).
-- Outside access: home ISPs in some regions often use CGNAT → port-forwarding may be
+- Outside access: many home ISPs use CGNAT → port-forwarding may be
   impossible. Recommended path: **Tailscale** (encrypted, no open ports). App
   must also work with plain port-forwarding for those who can.
 

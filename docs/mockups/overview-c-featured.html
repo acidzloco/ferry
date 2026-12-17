@@ -236,7 +236,7 @@
         <div style="flex:1"></div>
         <button class="btn sm"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg>Send to 4090</button>
       </div>
-      <div class="crumbs" id="crumb"><b>C:</b>›<b>Users</b>›<b>acidz</b>›<b>Downloads</b></div>
+      <div class="crumbs" id="crumb"><b>C:</b>›<b>Users</b>›<b>you</b>›<b>Downloads</b></div>
 
       <div class="pane" id="paneLocal">
         <div class="frow dir"><div class="n"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span>PS5 backups</span></div><div class="meta">—</div><div class="meta">today 12:04</div><div class="go"><button>Open</button></div></div>
@@ -275,7 +275,7 @@ function seg(btn, which){
   document.getElementById('paneLocal').style.display = which==='local' ? '' : 'none';
   document.getElementById('paneRemote').style.display = which==='remote' ? '' : 'none';
   document.getElementById('crumb').innerHTML = which==='local'
-    ? '<b>C:</b>›<b>Users</b>›<b>acidz</b>›<b>Downloads</b>'
+    ? '<b>C:</b>›<b>Users</b>›<b>you</b>›<b>Downloads</b>'
     : '<b>/</b>›<b>share</b>';
 }
 if (location.hash === '#browse') show('browse', document.querySelector('[data-view=browse]'));

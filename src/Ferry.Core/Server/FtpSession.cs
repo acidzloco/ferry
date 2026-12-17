@@ -32,7 +32,7 @@ internal sealed class FtpSession
     private FtpUser? _user;
     private VirtualFileSystem? _vfs;
     private long _restOffset;
-    private string? _renameFrom;
+    private string? _renameFrom, _renameFromVirtual;
     private TcpListener? _pasvListener;
     private int _pasvPort;
     private IPEndPoint? _activeEndpoint;
@@ -52,6 +52,8 @@ internal sealed class FtpSession
     private DateTimeOffset Since { get; } = DateTimeOffset.UtcNow;
 
     public IPAddress RemoteAddress => _remote.Address;
+
+    internal string? UserName => _user?.Name;
 
     public SessionInfo Info => new(Id, _remote, _user?.Name, _tls, _currentTransfer, Since);
 
@@ -132,6 +134,20 @@ internal sealed class FtpSession
             return true;
         }
 
+        try { return await DispatchAsync(cmd, arg, ct); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException
+                                  && !ct.IsCancellationRequested)
+        {
+            // A file operation failed (file in use, folder moved into itself, access denied…): refuse this command,
+            // keep the session. If the control connection itself broke, this reply throws and the session ends.
+            _server.Log($"{_user?.Name ?? "?"}: {cmd} failed ({e.GetType().Name})");
+            await ReplyAsync(550, "Requested action not taken.", ct);
+            return true;
+        }
+    }
+
+    private async Task<bool> DispatchAsync(string cmd, string arg, CancellationToken ct)
+    {
         switch (cmd)
         {
             case "USER": await UserAsync(arg, ct); break;
@@ -197,10 +213,14 @@ internal sealed class FtpSession
     private async Task<bool> PassAsync(string password, CancellationToken ct)
     {
         if (_pendingUser == null) { await ReplyAsync(503, "Send USER first.", ct); return true; }
+        // Guesses spread over many addresses still meet a per-account brake (right or wrong password alike).
+        var wait = _server.Throttle.AccountDelay(_pendingUser);
+        if (wait > TimeSpan.Zero) await Task.Delay(wait, _server.Throttle.Time, ct);
         var user = _server.Users.Authenticate(_pendingUser, password);
         if (user == null || Fs.Stat(user.RootPath) is not { IsFolder: true })
         {
             _server.Throttle.RecordFailure(_remote.Address);
+            if (_server.Users.Contains(_pendingUser)) _server.Throttle.RecordAccountFailure(_pendingUser);
             _server.Log($"Failed login for '{_pendingUser}' from {_remote.Address}");
             _pendingUser = null;
             await ReplyAsync(530, "Login incorrect.", ct);
@@ -212,7 +232,27 @@ internal sealed class FtpSession
             return true;
         }
         _server.Throttle.RecordSuccess(_remote.Address);
-        _user = user;
+        if (ShareRoot.Problem(user.RootPath) is { } why)
+        {
+            // users.json edited by hand, or saved by an older Ferry: refuse rather than expose the folder.
+            _server.Log($"{user.Name}: login refused, shared folder not allowed — {why}");
+            _pendingUser = null;
+            await ReplyAsync(530, "This account's shared folder is not allowed; the server owner must change it.", ct);
+            return true;
+        }
+        string? busy;
+        lock (_server.LoginGate)
+        {
+            busy = _server.LoginRefusal(this, user.Name);
+            if (busy == null) _user = user;
+        }
+        if (busy != null)
+        {
+            _server.Log($"{user.Name}: login from {_remote.Address} refused — the account {busy}");
+            _pendingUser = null;
+            await ReplyAsync(530, "This account is already in use (too many sessions or another place).", ct);
+            return true;
+        }
         _vfs = new VirtualFileSystem(user.RootPath, Fs);
         _server.Log($"{user.Name} logged in from {_remote.Address}{(_tls ? " (TLS)" : "")}");
         _server.Changed(this);
@@ -328,6 +368,7 @@ internal sealed class FtpSession
         {
             Fs.DeleteFile(f.Path);
             _server.Log($"{_user!.Name} deleted {arg}");
+            Record("DELE", arg);
             await ReplyAsync(250, "Deleted.", ct);
         }
         else await ReplyAsync(550, "No such file.", ct);
@@ -339,6 +380,7 @@ internal sealed class FtpSession
         if (_vfs!.TryResolve(arg, out var p, out var virt) && Fs.Stat(p) is not { IsFolder: false })
         {
             Fs.CreateFolder(p);
+            Record("MKD", arg);
             await ReplyAsync(257, $"\"{virt.Replace("\"", "\"\"")}\" created.", ct);
         }
         else await ReplyAsync(550, "Cannot create directory.", ct);
@@ -347,20 +389,30 @@ internal sealed class FtpSession
     private async Task RmdAsync(string arg, CancellationToken ct)
     {
         if (await DenyIfReadOnlyAsync(ct)) return;
-        if (Resolve(arg) is { } p && Fs.Stat(p) is { IsFolder: true } && !string.Equals(Path.GetFullPath(p), _vfs!.RootPath, StringComparison.OrdinalIgnoreCase))
+        if (Resolve(arg) is { } p && Fs.Stat(p) is { IsFolder: true } && !IsRoot(p))
         {
-            try { Fs.DeleteFolder(p, recursive: false); await ReplyAsync(250, "Directory removed.", ct); }
+            try { Fs.DeleteFolder(p, recursive: false); Record("RMD", arg); await ReplyAsync(250, "Directory removed.", ct); }
             catch (IOException) { await ReplyAsync(550, "Directory not empty.", ct); }
         }
         else await ReplyAsync(550, "No such directory.", ct);
     }
 
+    /// <summary>The user's own path for <paramref name="arg"/> (never the real folder on this PC).</summary>
+    private string Virtual(string arg) => _vfs!.TryResolve(arg, out _, out var virt) ? virt : "?";
+
+    /// <summary>Records a completed change in the write log, if the owner keeps one.</summary>
+    private void Record(string verb, string arg) => _server.Options.WriteLog?.Record(_user!.Name, _remote.Address, verb, Virtual(arg));
+
+    /// <summary>The user's root folder itself: never removed or renamed over FTP.</summary>
+    private bool IsRoot(string physical) => string.Equals(Path.GetFullPath(physical), _vfs!.RootPath, StringComparison.OrdinalIgnoreCase);
+
     private async Task RnfrAsync(string arg, CancellationToken ct)
     {
         if (await DenyIfReadOnlyAsync(ct)) return;
-        if (Resolve(arg) is { } p && Fs.Stat(p) != null)
+        if (Resolve(arg) is { } p && Fs.Stat(p) != null && !IsRoot(p))
         {
             _renameFrom = p;
+            _renameFromVirtual = Virtual(arg);
             await ReplyAsync(350, "Ready for RNTO.", ct);
         }
         else await ReplyAsync(550, "No such file or directory.", ct);
@@ -374,6 +426,7 @@ internal sealed class FtpSession
         if (from == null) { await ReplyAsync(503, "Send RNFR first.", ct); return; }
         if (Resolve(arg) is not { } to || Fs.Stat(to) != null) { await ReplyAsync(553, "Target name not allowed or exists.", ct); return; }
         Fs.Move(from, to, overwrite: false);
+        _server.Options.WriteLog?.Record(_user!.Name, _remote.Address, "RNTO", _renameFromVirtual ?? "?", Virtual(arg));
         await ReplyAsync(250, "Renamed.", ct);
     }
 
@@ -448,10 +501,26 @@ internal sealed class FtpSession
         _pasvPort = 0;
     }
 
+    /// <summary>Whether a data connection may be opened now; replies 425 (no PASV/PORT) or 521 (clear data from outside
+    /// the LAN) when not. Checked before a file is opened, so a refused upload leaves the file as it was.</summary>
+    private async Task<bool> DataAllowedAsync(CancellationToken ct)
+    {
+        if (_pasvListener == null && _activeEndpoint == null) { await ReplyAsync(425, "Use PASV or PORT first.", ct); return false; }
+        if (!_protectData && _server.Options.RequireTlsForNonLan && !_server.IsTrusted(_local.Address, _remote.Address))
+        {
+            // Outside the LAN file data needs TLS too, not just the commands (RFC 4217: 521).
+            ClosePassive();
+            _activeEndpoint = null;
+            await ReplyAsync(521, "Data connections from outside the local network must be protected: send PROT P.", ct);
+            return false;
+        }
+        return true;
+    }
+
     /// <summary>Sends 150, opens the data connection (with TLS if PROT P), or returns null after replying 425.</summary>
     private async Task<Stream?> OpenDataAsync(string what, CancellationToken ct)
     {
-        if (_pasvListener == null && _activeEndpoint == null) { await ReplyAsync(425, "Use PASV or PORT first.", ct); return null; }
+        if (!await DataAllowedAsync(ct)) return null;
         await ReplyAsync(150, $"Opening data connection for {what}.", ct);
         TcpClient? data = null;
         try
@@ -577,20 +646,27 @@ internal sealed class FtpSession
         { await ReplyAsync(553, "File name not allowed.", ct); return; }
         var existing = Fs.Stat(p)?.Size ?? 0;
         if (!append && offset > existing) { await ReplyAsync(554, "Restart offset beyond end of file.", ct); return; }
+        if (!await DataAllowedAsync(ct)) return;
 
+        // The data connection first, the file after: a connection that never comes (timeout, refused intruder)
+        // leaves an existing file untouched and creates no new one.
+        var data = await OpenDataAsync(arg, ct);
+        if (data == null) return;
         Stream file;
         // Append adds to the end; otherwise keep the first `offset` bytes (resume) or truncate (offset 0).
         try { file = append ? Fs.OpenWrite(p, FsWriteMode.Append) : Fs.OpenWriteAt(p, offset); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { await ReplyAsync(550, "Cannot open file for writing.", ct); return; }
-
-        bool? ok = null;
-        await using (file)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            var data = await OpenDataAsync(arg, ct);
-            if (data == null) return;
-            ok = await TransferAsync($"⬆ {arg}", data, file, ct);
+            await data.DisposeAsync();
+            await ReplyAsync(550, "Cannot open file for writing.", ct);
+            return;
         }
-        await ReplyTransferResultAsync(ok.Value, ct); // only after the file handle is closed
+
+        bool ok;
+        await using (file)
+            ok = await TransferAsync($"⬆ {arg}", data, file, ct);
+        Record(ok ? (append ? "APPE" : "STOR") : (append ? "APPE (incomplete)" : "STOR (incomplete)"), arg);
+        await ReplyTransferResultAsync(ok, ct); // only after the file handle is closed
     }
 
     /// <summary>Copies between file and data connection and closes the data connection. Caller replies.</summary>

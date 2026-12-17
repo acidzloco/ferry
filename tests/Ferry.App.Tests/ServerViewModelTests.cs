@@ -62,6 +62,42 @@ public sealed class ServerFixture : IAsyncDisposable
 public class ServerViewModelTests
 {
     [Fact]
+    public async Task Changes_in_shared_folders_are_recorded_in_the_logs_folder()
+    {
+        await using var f = new ServerFixture();
+        await f.Vm.AddUserAsync("ali", "rahsia123", f.Share.Path, false);
+        await f.Vm.StartCommand.ExecuteAsync(null);
+        await using (var r = await f.LoginAsync()) await r.CreateDirectoryAsync("/baru", CancellationToken.None);
+        var log = File.ReadAllText(Path.Combine(new AppPaths(f.Dir.Path).Logs, "server-writes.log"));
+        Assert.Contains("\tali\t", log);
+        Assert.Contains("\tMKD\t/baru", log);
+        await f.Vm.StopCommand.ExecuteAsync(null);
+    }
+
+    [Fact]
+    public async Task Each_user_row_shows_how_much_their_folder_holds()
+    {
+        await using var f = new ServerFixture();
+        File.WriteAllBytes(Path.Combine(f.Share.Path, "game.pkg"), new byte[3 * 1024 * 1024]);
+        File.WriteAllBytes(Path.Combine(f.Share.Path, "save.dat"), new byte[1024]);
+        await f.Vm.AddUserAsync("ali", "rahsia123", f.Share.Path, false);
+        await f.UntilAsync(() => f.Vm.Users.Single().Used != "");
+        Assert.Equal("3.0 MB · 2 files", f.Vm.Users.Single().Used);
+    }
+
+    [Fact]
+    public async Task A_folder_that_would_expose_the_PC_is_refused_with_the_reason()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        await using var f = new ServerFixture();
+        await f.Vm.AddUserAsync("ali", "rahsia123", Path.GetPathRoot(Environment.SystemDirectory)!, false);
+        Assert.Contains("whole drive", f.Vm.Error);
+        Assert.Contains("FerryShare", f.Vm.Error);
+        Assert.DoesNotContain("Parameter", f.Vm.Error);
+        Assert.Empty(f.Vm.Users);
+    }
+
+    [Fact]
     public async Task Start_and_login_as_added_user()
     {
         await using var f = new ServerFixture();
@@ -176,10 +212,10 @@ public class ServerViewModelTests
         await using var f = new ServerFixture();
         await f.Vm.AddUserAsync("ali", "rahsia123", f.Share.Path, false);
         f.Dialogs.ConfirmAnswer = false;
-        await f.Vm.RemoveUserCommand.ExecuteAsync(f.Vm.Users.Single());
+        await f.Vm.RemoveUserCommand.ExecuteAsync(f.Vm.Users.Single().User);
         Assert.Single(f.Vm.Users);
         f.Dialogs.ConfirmAnswer = true;
-        await f.Vm.RemoveUserCommand.ExecuteAsync(f.Vm.Users.Single());
+        await f.Vm.RemoveUserCommand.ExecuteAsync(f.Vm.Users.Single().User);
         Assert.Empty(f.Vm.Users);
     }
 
@@ -313,12 +349,12 @@ public class ServerViewModelTests
         var vm = new ServerViewModel(new AppPaths(dir.Path), () => new AppSettings(), _ => { }, new UserStore(dir.Combine("u.json")), new RecordingDispatcher(), dialogs);
         await vm.AddUserAsync("ali", "lama123", share.Path, false);
         dialogs.UserAnswer = new UserEdit("abu", "baru123", share.Path, false);
-        await vm.EditUserCommand.ExecuteAsync(vm.Users.Single());
+        await vm.EditUserCommand.ExecuteAsync(vm.Users.Single().User);
         Assert.Equal("abu", Assert.Single(vm.Users).Name);
 
         await vm.AddUserAsync("ali", "x1", share.Path, false);
         dialogs.UserAnswer = new UserEdit("abu", "y1", share.Path, false);
-        await vm.EditUserCommand.ExecuteAsync(vm.Users.Single(u => u.Name == "ali"));
+        await vm.EditUserCommand.ExecuteAsync(vm.Users.Single(u => u.Name == "ali").User);
         Assert.NotNull(vm.Error);
         Assert.Equal(2, vm.Users.Count);
     }

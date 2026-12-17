@@ -2,7 +2,6 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ui="using:FluentAvalonia.UI.Controls"
              xmlns:vm="using:Ferry.App.ViewModels"
-             xmlns:core="using:Ferry.Core.Server"
              x:Class="Ferry.App.Views.ServerPage"
              x:DataType="vm:ServerViewModel">
   <ScrollViewer>
@@ -53,14 +52,15 @@
           <TextBlock Classes="meta" Text="No users yet. Add one to share a folder." IsVisible="{Binding !Users.Count}" />
           <ItemsControl ItemsSource="{Binding Users}">
             <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="core:FtpUser">
-                <Grid ColumnDefinitions="140,*,Auto,Auto,Auto" Margin="0,2">
+              <DataTemplate x:DataType="vm:UserRowViewModel">
+                <Grid ColumnDefinitions="140,*,Auto,Auto,Auto,Auto" Margin="0,2">
                   <TextBlock Classes="cardTitle" Text="{Binding Name}" VerticalAlignment="Center" />
                   <TextBlock Classes="meta" Grid.Column="1" Text="{Binding RootPath}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                  <TextBlock Classes="meta" Grid.Column="2" Text="read-only" Margin="8,0" VerticalAlignment="Center" IsVisible="{Binding ReadOnly}" />
-                  <Button Classes="ghost small" Grid.Column="3" Content="Edit" Margin="4,0" CommandParameter="{Binding}"
+                  <TextBlock Classes="meta" Grid.Column="2" Text="{Binding Used}" Margin="8,0" VerticalAlignment="Center" ToolTip.Tip="What this user's folder holds" />
+                  <TextBlock Classes="meta" Grid.Column="3" Text="read-only" Margin="8,0" VerticalAlignment="Center" IsVisible="{Binding ReadOnly}" />
+                  <Button Classes="ghost small" Grid.Column="4" Content="Edit" Margin="4,0" CommandParameter="{Binding User}"
                           Command="{Binding $parent[UserControl].((vm:ServerViewModel)DataContext).EditUserCommand}" />
-                  <Button Classes="danger small" Grid.Column="4" Content="Remove" CommandParameter="{Binding}"
+                  <Button Classes="danger small" Grid.Column="5" Content="Remove" CommandParameter="{Binding User}"
                           Command="{Binding $parent[UserControl].((vm:ServerViewModel)DataContext).RemoveUserCommand}" />
                 </Grid>
               </DataTemplate>

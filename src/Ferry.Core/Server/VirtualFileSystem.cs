@@ -4,10 +4,17 @@ namespace Ferry.Core.Server;
 
 /// <summary>
 /// Maps FTP paths ("/a/b") onto a physical root folder and refuses anything that would leave it:
-/// "..", drive letters, UNC paths, NUL bytes, and links pointing outside the root.
+/// "..", drive letters, UNC paths, NUL bytes, and links pointing outside the root. Also refuses names Windows treats
+/// specially: device names (CON, NUL, COM1, "CON.txt"…) and names ending in a dot or space (Windows strips those, so
+/// "secret." would quietly mean "secret").
 /// </summary>
 public sealed class VirtualFileSystem
 {
+    /// <summary>Characters Windows doesn't allow in a name (&lt;&gt;"|?* and control characters); ':' and the separators
+    /// are handled separately.</summary>
+    private static readonly System.Buffers.SearchValues<char> ForbiddenInName = System.Buffers.SearchValues.Create(
+        OperatingSystem.IsWindows() ? "<>\"|?*" + string.Concat(Enumerable.Range(1, 31).Select(c => (char)c)) : "");
+
     private static readonly StringComparison PathComparison =
         OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
@@ -49,12 +56,13 @@ public sealed class VirtualFileSystem
                 continue;
             }
             if (seg.Trim('.', ' ').Length == 0) return false; // "...", " " etc. — Windows normalises these oddly
+            if (seg.EndsWith('.') || seg.EndsWith(' ') || IsDeviceName(seg) || seg.AsSpan().ContainsAny(ForbiddenInName)) return false;
             segments.Add(seg);
         }
 
         var physical = segments.Count == 0 ? _root : Path.Combine([_root, .. segments]);
         physical = Path.GetFullPath(physical);
-        if (!IsInsideRoot(physical) || !LinksStayInside(segments)) return false;
+        if (!IsInsideRoot(physical) || !SegmentsAllowed(segments)) return false;
 
         physicalPath = physical;
         virtualPath = "/" + string.Join('/', segments);
@@ -68,17 +76,30 @@ public sealed class VirtualFileSystem
         return true;
     }
 
+    /// <summary>CON, PRN, AUX, NUL, CONIN$, CONOUT$, COM0-9, LPT0-9 (also ¹²³), with any extension or trailing spaces.</summary>
+    internal static bool IsDeviceName(string segment)
+    {
+        var dot = segment.IndexOf('.');
+        var stem = (dot < 0 ? segment : segment[..dot]).TrimEnd(' ').ToUpperInvariant();
+        if (stem is "CON" or "PRN" or "AUX" or "NUL" or "CONIN$" or "CONOUT$") return true;
+        return stem.Length == 4 && (stem.StartsWith("COM", StringComparison.Ordinal) || stem.StartsWith("LPT", StringComparison.Ordinal))
+            && (char.IsAsciiDigit(stem[3]) || stem[3] is '¹' or '²' or '³');
+    }
+
     private bool IsInsideRoot(string fullPath) =>
         string.Equals(fullPath, _root, PathComparison)
         || fullPath.StartsWith(_rootWithSeparator, PathComparison);
 
-    private bool LinksStayInside(List<string> segments)
+    /// <summary>Each existing step of the path is neither a protected operating-system item (Windows: Hidden + System,
+    /// like desktop.ini — hidden from listings, so refused by name too) nor a link leading outside the root.</summary>
+    private bool SegmentsAllowed(List<string> segments)
     {
         var current = _root;
         foreach (var seg in segments)
         {
             current = Path.Combine(current, seg);
             if (_fs.Stat(current) is not { } entry) return true; // nothing further exists, so nothing further can be a link
+            if (entry.IsProtected) return false;
             if (!entry.IsLink) continue;
             var target = _fs.ResolveLink(current);
             if (target == null || !IsInsideRoot(Path.GetFullPath(target))) return false;

@@ -25,8 +25,9 @@ public interface IScreenSource
     /// <summary>Releases capture and encoder. Final.</summary>
     void Stop();
 
-    /// <summary>The host's own desktop isn't showing (locked, UAC, sign-in). Sound stops on this — not on a missing frame,
-    /// which can also be an encoder hiccup. Sources that can't tell say false.</summary>
+    /// <summary>The host's own desktop isn't showing (locked, UAC, sign-in): sound stops at once. Missing frames alone stop
+    /// it only after <see cref="ScreenServer.SoundPauseGrace"/> (one can be an encoder hiccup). Sources that can't tell say
+    /// false.</summary>
     bool ScreenLocked => false;
 }
 

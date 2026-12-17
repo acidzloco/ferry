@@ -77,7 +77,7 @@ public sealed partial class ServerViewModel : ObservableObject, IAsyncDisposable
     public ObservableCollection<string> Addresses { get; } = [];
     public ObservableCollection<SessionRowViewModel> Sessions { get; } = [];
     public ObservableCollection<string> Activity { get; } = [];
-    public ObservableCollection<FtpUser> Users { get; } = [];
+    public ObservableCollection<UserRowViewModel> Users { get; } = [];
 
     partial void OnPortChanged(int value) => Update(s => s.Port = value);
     partial void OnPassiveFirstChanged(int value) => Update(s => s.PassiveFirst = value);
@@ -163,6 +163,7 @@ public sealed partial class ServerViewModel : ObservableObject, IAsyncDisposable
         Fingerprint = CertificateProvider.Fingerprint(_certificate);
         var options = s.ToOptions();
         if (_trust != null) options.Trust = _trust;
+        options.WriteLog = new WriteLog(_paths.ServerWrites);
         ConfigureOptions?.Invoke(options);
         var server = new FtpServer(options, _users, _certificate);
         server.Activity += message => _ui.Post(() => AddActivity(message));
@@ -250,7 +251,7 @@ public sealed partial class ServerViewModel : ObservableObject, IAsyncDisposable
         else
         {
             try { _users.Rename(user.Name, name, edit.Password, edit.Folder, edit.ReadOnly); }
-            catch (InvalidOperationException e) { Error = e.Message; }
+            catch (Exception e) when (e is InvalidOperationException or ArgumentException) { Error = e.Message; }
             ReloadUsers();
         }
     }
@@ -262,7 +263,8 @@ public sealed partial class ServerViewModel : ObservableObject, IAsyncDisposable
         else if (!Directory.Exists(folder)) Error = $"Folder not found: {folder}";
         else
         {
-            _users.AddOrUpdate(name.Trim(), password, folder, readOnly);
+            try { _users.AddOrUpdate(name.Trim(), password, folder, readOnly); }
+            catch (ArgumentException e) { Error = e.Message; }
             ReloadUsers();
         }
         return Task.CompletedTask;
@@ -294,7 +296,18 @@ public sealed partial class ServerViewModel : ObservableObject, IAsyncDisposable
     private void ReloadUsers()
     {
         Users.Clear();
-        foreach (var u in _users.Users.OrderBy(u => u.Name, StringComparer.OrdinalIgnoreCase)) Users.Add(u);
+        foreach (var u in _users.Users.OrderBy(u => u.Name, StringComparer.OrdinalIgnoreCase))
+        {
+            var row = new UserRowViewModel(u);
+            Users.Add(row);
+            // Counting a big folder takes a while: off the UI thread, shown when done.
+            _ = Task.Run(() =>
+            {
+                var (bytes, files) = FolderUsage.Measure(u.RootPath, CancellationToken.None);
+                var text = $"{Format.Bytes(bytes)} · {files} {(files == 1 ? "file" : "files")}";
+                _ui.Post(() => row.Used = text);
+            });
+        }
     }
 
     public async ValueTask DisposeAsync() => await StopAsync();

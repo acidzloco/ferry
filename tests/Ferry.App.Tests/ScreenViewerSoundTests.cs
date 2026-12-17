@@ -79,9 +79,9 @@ public class ScreenViewerSoundTests
         }
 
         /// <summary>20 ms of time: one picture (shown before going on) and one packet of a 1 kHz tone, same pts.</summary>
-        public async Task StepAsync(bool sound = true)
+        public async Task StepAsync(bool sound = true, double clockMs = 20)
         {
-            Clock.Advance(TimeSpan.FromMilliseconds(20));
+            Clock.Advance(TimeSpan.FromMilliseconds(clockMs));
             _pts += 20;
             var before = Volatile.Read(ref Shown);
             await Connection.Frames.Writer.WriteAsync(new EncodedFrame(_pts, _pts == 20, new byte[10]));
@@ -202,6 +202,18 @@ public class ScreenViewerSoundTests
         Assert.Equal("no sound coming in", rig.Vm.SoundText);
         for (var i = 0; i < 60; i++) await rig.StepAsync();
         Assert.Matches("^sound \\d+ ms behind$", rig.Vm.SoundText);
+        await rig.Vm.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task Lag_readout_stays_truthful_when_the_two_clocks_drift_apart()
+    {
+        // The host's clock runs 1000 ppm slow: 5 minutes of this is the drift of ~100 ppm over most of an hour.
+        var rig = new Rig();
+        await rig.Vm.StartAsync();
+        for (var i = 0; i < 15_000; i++) await rig.StepAsync(sound: false, clockMs: 20.02);
+        var lag = int.Parse(System.Text.RegularExpressions.Regex.Match(rig.Vm.StatusText, @"lag (\d+) ms").Groups[1].Value);
+        Assert.InRange(lag, 0, 50); // the link isn't slower, the clocks just drifted 300 ms apart
         await rig.Vm.DisposeAsync();
     }
 

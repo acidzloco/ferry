@@ -2,53 +2,127 @@
 
 For reviewers (Gemini, DeepSeek, anyone). **Report findings; do not edit the code.** One editor per file:
 fixes go through the author, each with a failing test first. Put findings in `docs/audit/<your-name>.md` using the
-format at the bottom.
+format at the bottom. Security reports from outside: see [SECURITY.md](SECURITY.md).
 
 ## What Ferry is
 
-One app with **both** an FTP/FTPS/SFTP client and an FTP/FTPS server (never two apps). Windows now, Android next,
-macOS later. Use cases: PC ↔ PC on the LAN, phone outside the house → home PC over Tailscale, PC → PS5 running
-nexHEN's `ftpsrv` (plain FTP, port 2121, one connection).
+One app with **both** an FTP/FTPS/SFTP client and an FTP/FTPS server (never two apps), plus **remote screen**: a host
+shares its screen (and, if switched on, what it plays — never the microphone) to a viewer over TLS, view-only.
+Windows now, Android next, macOS later. Use cases: PC ↔ PC on the LAN, phone outside the house → home PC over
+Tailscale, PC → PS5 running nexHEN's `ftpsrv` (plain FTP, port 2121, one connection).
 
-- Design: `docs/superpowers/specs/2026-12-16-ferry-ftp-design.md`
-- Plans: `docs/superpowers/plans/2026-12-16-ferry-core.md` (Core), `…-ferry-desktop.md` (Windows UI)
+- Designs: `docs/superpowers/specs/` · Plans: `docs/superpowers/plans/` (the 0.8.0 audit: `2026-12-17-security-audit-pass.md`)
 
 ## Map
 
 | Where | What to read |
 |---|---|
-| `src/Ferry.Core/Server/FtpSession.cs` | Command loop, AUTH TLS, PASV/EPSV/PORT, transfers, path checks. **Highest risk.** |
-| `src/Ferry.Core/Server/VirtualFileSystem.cs` | Path jail: `..`, drive letters, `:` streams, junctions/symlinks out of the root. |
-| `src/Ferry.Core/Server/{UserStore,PasswordHasher,LoginThrottle,NetworkClassifier}.cs` | Auth, PBKDF2, brute-force limits, what counts as "LAN" (TLS required otherwise). |
+| `src/Ferry.Core/Server/FtpSession.cs` | Command loop, AUTH TLS, PROT, PASV/EPSV/PORT, transfers, login limits, write log. **Highest risk.** |
+| `src/Ferry.Core/Server/VirtualFileSystem.cs` | Path jail: `..`, drives, `:` streams, device names, trailing dot/space, protected items, links out of the root. |
+| `src/Ferry.Core/Server/ShareRoot.cs` | Which folders may be shared at all (no drive, system, Startup, AppData, Ferry's own folder). |
+| `src/Ferry.Core/Server/{UserStore,PasswordHasher,LoginThrottle,NetworkTrust}.cs` | Accounts, PBKDF2, brute-force limits, what counts as trusted (TLS required otherwise). |
+| `src/Ferry.Core/Server/{WriteLog,FolderUsage}.cs` | Record of changes (who/when/path), shared-folder size. |
 | `src/Ferry.Core/Remote/{FtpRemote,SftpRemote}.cs` | Client side, certificate / host-key pinning (trust on first use). |
-| `src/Ferry.Core/Transfer/TransferQueue.cs` | Parallel transfers, resume, retries, conflicts (`NeedsDecision`), `.ferrypart` files. |
-| `src/Ferry.App/ViewModels/ConnectionViewModel.cs` | Where the user is asked to trust a cert and the pin is saved. |
-| `src/Ferry.App/ViewModels/ServerViewModel.cs` | Server page: start/stop, users, TLS-off warning. |
-| `src/Ferry.Desktop/DpapiSecretStore.cs` | Saved passwords (Windows DPAPI, current user). |
+| `src/Ferry.Core/Transfer/TransferQueue.cs` | Parallel transfers, resume, retries, conflicts, `.ferrypart` files. |
+| `src/Ferry.Screen/Host/ScreenServer.cs` | Remote screen host: auth (device key / password / one-time code), approval, flow control, sound on/off. |
+| `src/Ferry.Screen/Viewer/{ScreenClient,FrameInbox,AvSync}.cs` | Viewer: bounded inbox, A/V sync, lag readout. |
+| `src/Ferry.Screen.Windows/` | Desktop Duplication capture, Media Foundation H.264, WASAPI loopback / playback. |
+| `src/Ferry.Desktop/{DpapiSecretStore.cs,app.manifest}` | Saved secrets (DPAPI, current user); runs asInvoker. |
 
 ## Threat model (what must hold)
 
-1. A logged-in server user can never read or write outside their folder (`..`, `C:\`, `\\server\share`, `file::$DATA`,
-   junctions, symlinks, very long paths, Unicode tricks).
-2. Passwords never leave the machine in plain text from outside the LAN: non-LAN clients must AUTH TLS before USER/PASS.
-3. A wrong password is slow to brute-force (throttle) and never logged.
-4. A data connection is only accepted from the same IP as the control connection (no FTP bounce / PASV theft).
-5. A server whose certificate/host key changed is never trusted silently.
-6. Resume never corrupts a file: Ferry only resumes bytes it wrote itself.
-7. Saved site passwords are only in `secrets.dat` (DPAPI), never in `sites.json` or logs.
-8. A slow, stuck or malicious client cannot exhaust the server (connection limits, login timeout, stall timeout, 4 KB line limit).
+Every line has tests; the 0.8.0 audit added the ones marked ★.
 
-## Known and accepted (don't re-report unless you think the grade is wrong)
+**Shared-folder confinement (FTP server)**
+1. A logged-in user can never read or write outside their folder by any command: `..`, `C:\`, `\\server\share`,
+   `\\?\`, `file::$DATA` / `x:stream`, `CON`/`NUL`/`COM1`, trailing dots/spaces, > 260 characters, Unicode look-alikes,
+   8.3 short names, junctions/symlinks — including one swapped in mid-session ★. A 20 000-path fuzz and a 1 800-line
+   command-parser fuzz run in the suite ★.
+2. Hidden + System items (desktop.ini, Thumbs.db, protected folders) are refused by every command, not just hidden from
+   listings ★.
+3. A shared folder can't expose the PC or a place Windows runs things from: no drive root, Windows, Program Files,
+   ProgramData, C:\Users, a whole profile, AppData, Startup (user + all users), the Desktop itself, WindowsApps /
+   AppData\Local\Programs, Ferry's own folder — compared by where the path really leads. Refused when saved and again at
+   login (hand-edited users.json) ★.
+4. A read-only user changes nothing by any command (STOR/APPE/STOU/DELE/RNFR/RNTO/MKD/XMKD/RMD/XRMD/SITE…/MFMT/MFCT,
+   also after REST/ALLO) ★. No command makes the server run anything (there is no SITE EXEC/CHMOD) ★.
+5. Every completed change is recorded in `logs\server-writes.log` (UTC time, user, address, verb, the user's own path —
+   never contents or the real folder; control characters neutralised; 1 MB rotation) ★.
+6. One account holds at most 8 sessions from at most 2 addresses at once ★.
 
-Deferred minors from the Core review:
-- A file-system exception ends that client's session without a reply.
-- With 2+ connections, Pause→Resume can rarely start the same file twice.
-- SFTP upload resume doesn't check the remote size first.
-- Loopback counts as LAN (a local tunnel like ngrok bypasses "TLS required"); `PROT C` is allowed for non-LAN.
-- Username timing differences; a successful login resets that IP's failure count; throttle table never pruned.
-- LIST argument parsing: names with leading `-` or double spaces.
-- A failed `FtpServer.StartAsync` leaves `IsRunning` true (the UI disposes and recreates the server).
-- Total retry backoff is ~15 s.
+**Network and credentials**
+7. Outside the trusted network: AUTH TLS before USER/PASS, **and file data only over TLS (PROT P)** — a PROT C data
+   command gets 521 before any byte moves or any file is opened ★.
+8. A data connection is only accepted from / made to the control connection's address, never to a port below 1024
+   (no FTP bounce; a PASV port taken by another address is refused, and a failed upload leaves the file as it was) ★.
+9. Wrong passwords are throttled: 5 per address per window (IPv6 counted per /64; the table is bounded and pruned),
+   and per account from any address — after 5 failures in 15 minutes every login for that account waits 1 s, doubling
+   to 8 s (slowed, never locked out) ★. Passwords are never logged.
+10. A server whose certificate or host key changed is never trusted silently.
+11. Saved passwords and device keys live only in `secrets.dat` (DPAPI). No password or one-time code reaches any file
+    Ferry writes — checked end to end over every file in the data folder ★.
+
+**Remote screen**
+12. Nobody views without signing in (device key, Ferry user, or a one-time 5-minute code) **and**, unless the device was
+    allowed before, the host clicking Allow. View-only: the viewer sends no input.
+13. Sound is off by default, is what the PC plays (never the microphone), stops whenever the picture pauses — lock, UAC,
+    or a short capture loss ★ — and is never saved to disk.
+14. A broken or hostile host can't exhaust the viewer's memory: the incoming queue is capped (64 frames / 48 MB, control
+    messages 256); overflow drops to the next keyframe ★. The viewer's lag readout follows clock drift ★.
+
+**The PC itself**
+15. Ferry runs as the signed-in user (asInvoker), never asks for elevation, and never opens or runs a downloaded or
+    received file; the only program it starts is an installed streaming app for "Play" ★.
+16. Resume never corrupts a file: Ferry only resumes bytes it wrote itself.
+
+## Rules for later features (decided now)
+
+- **Input control (v2 remote screen):** Allow is per session only — never "always allow" control; a visible banner
+  and a hotkey on the host stop it at once; off unless the host turns it on for that session.
+- **AI helpers / MCP:** never get input-control or command-execution tools; file access only through the same jail,
+  read-only flag and write log as an FTP user, and only after the owner turns it on.
+- **Recommended share:** an empty folder made for sharing (e.g. `C:\FerryShare`), not the Desktop, Startup or profile.
+
+## Accepted risks (by design — don't re-report unless you think the grade is wrong)
+
+- **Local attacker races the jail.** Someone already on the PC who swaps a folder for a junction *between* the path
+  check and the open can win the race (check-then-open on Windows). Cost: needs local access, which already gives them
+  the files. Swaps between commands are refused (tested).
+- **Distributed guessing.** One attacker with an IPv6 /48 (free tunnels, many VPS plans) has 65,536 /64 sources, so
+  the per-address block alone doesn't stop them; the per-account brake (≤ 8 s per try, at most 50 connections at once)
+  limits them to roughly 6 guesses a second per account. Use a long password; keep the default trusted-network-only
+  setting unless the server must be reachable from the internet. No lockout on purpose (it would let anyone lock the
+  owner out).
+- **PASV from the same address.** Another device behind the same public address (shared NAT, CGNAT) can still reach a
+  PASV port first: the data TLS session is not tied to the control session. The real client gets 425 and the file is
+  untouched (tested), but a download's data could go to that device. Outside the LAN use Tailscale.
+- **Loopback counts as local.** A local tunnel (ngrok etc.) on the PC makes outside clients look local, so the TLS
+  rules don't apply. Running such a tunnel is the owner's choice.
+- **Remote screen on an untrusted network.** It is meant for the home network / Tailscale; the default refuses others.
+- **Username timing / success resets the address's failure count.** Low value without a password oracle.
+- **The owner can switch off "require TLS outside the LAN"** — then clear data is allowed too (consistent with the switch).
+- **Third-party Play apps** (Moonlight, chiaki-ng, PS Remote Play) are started from their install folders; their own
+  security is theirs. `%LOCALAPPDATA%\Programs` can't be shared, so a shared user can't replace them.
+
+## Deferred findings (known, not yet fixed)
+
+Security-relevant:
+- Non-link reparse points (OneDrive placeholders etc.) are treated as ordinary items by the jail (`IsLink` = has a link
+  target). Needs a ruling and a contract test.
+- A renamed/removed user's live sessions keep their old folder and rights until they disconnect (consider kicking).
+- Each refused untrusted connection writes an activity line (no rate limit) — noisy if a port-forward is left open.
+- `ScreenClient` has no connect/handshake timeout; a remote-screen protocol version mismatch closes without a Bye.
+- The approval dialog shows the viewer's self-reported name, not the stored device name or sign-in method.
+- Sound can flow up to ~500 ms after lock/switch-off while the video loop is blocked in a send.
+- The per-account caps (8 sessions / 2 addresses) are not yet editable in the UI.
+
+Reliability / UX (selection; full list in the plan final messages in git history):
+- With 2+ connections, Pause→Resume can rarely enqueue a file twice; SFTP resume doesn't check the remote size first.
+- LIST argument parsing collapses spaces and treats leading `-` names as flags.
+- A failed `FtpServer.StartAsync` leaves `IsRunning` true (the UI recreates the server).
+- Total retry backoff is ~15 s; after a router reboot RetryFailed is manual.
+- Stopping/starting sound runs on the video loop (short picture hitch on lock/toggle); 5.1/7.1 downmix drops rear channels.
+- MfH264Encoder ignores MEError (GPU reset ends the session after 10 s instead of at once).
 
 Every decision taken during the build is in the git history; the ones that change behaviour are listed in the final
 message of each plan (the ledgers are not committed).
@@ -56,10 +130,12 @@ message of each plan (the ledgers are not committed).
 ## Run it
 
 ```
-dotnet test Ferry.sln                      # Core + App tests, all must pass
+dotnet test Ferry.sln                      # all tests must pass
 dotnet run --project src/Ferry.Desktop     # the app
+dotnet list Ferry.sln package --vulnerable --include-transitive
 ```
-SFTP tests need a local SSH server: see README ("SFTP integration tests").
+SFTP tests need a local SSH server: see README ("SFTP integration tests"). CI (`.github/workflows/ci.yml`) runs the
+Release build with warnings as errors, the tests and the vulnerable-package scan.
 
 ## Finding format
 

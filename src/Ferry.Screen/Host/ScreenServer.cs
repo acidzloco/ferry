@@ -27,6 +27,10 @@ public sealed class ScreenServer
     private readonly IScreenApprover _approver;
     private readonly LoginThrottle _throttle;
     /// <summary>The session clock that stamps the wire timeline (video and sound). Injected in tests.</summary>
+    /// <summary>How long the picture must be missing before sound pauses with it: longer than an encoder hiccup (a busy
+    /// GPU can skip a frame or two), shorter than a real capture loss.</summary>
+    public static readonly TimeSpan SoundPauseGrace = TimeSpan.FromMilliseconds(250);
+
     private readonly TimeProvider _time;
     private readonly Func<IAudioSource>? _audioFactory;
     private readonly Lock _gate = new();
@@ -345,6 +349,11 @@ public sealed class ScreenServer
         private Task? _audioPump;
         private CancellationTokenSource? _audioStop;
         private volatile bool _soundBroken;
+        /// <summary>The picture has been missing for <see cref="SoundPauseGrace"/> (or the screen is locked): sound waits for
+        /// the next frame.</summary>
+        private bool _picturePaused;
+        /// <summary>When the current run of missing frames began (session clock), or null while frames flow.</summary>
+        private long? _missingSince;
         private int _soundUnavailableLogged;
 
         public bool HasSound => _audio != null;
@@ -534,6 +543,10 @@ public sealed class ScreenServer
                             if (WantsPaused) await Send(new Paused(true));
                         }
                         unavailableSince ??= now;
+                        _missingSince ??= server._time.GetTimestamp();
+                        // A frame or two missing is an encoder hiccup; longer, or a lock, is a pause: sound follows it.
+                        if (_source.ScreenLocked || server._time.GetElapsedTime(_missingSince.Value) >= SoundPauseGrace)
+                            _picturePaused = true;
                         await UpdateSoundAsync(frameSent: false);
                         if (now - unavailableSince.Value > (long)o.UnavailableTimeout.TotalMilliseconds)
                         {
@@ -549,6 +562,8 @@ public sealed class ScreenServer
                     }
                     sentAny = true;
                     unavailableSince = null;
+                    _missingSince = null;
+                    _picturePaused = false;
                     if (Admit(frame) is not { } wirePts) { await UpdateSoundAsync(frameSent: false); continue; }
                     await Send(new Frame(wirePts, frame.Key, frame.Data));
                     await UpdateSoundAsync(frameSent: true);
@@ -644,7 +659,8 @@ public sealed class ScreenServer
 
         /// <summary>Starts sound only right after a frame went out (so never before the first picture, nor before the
         /// picture is back after a pause); stops it when the switch goes off, the desktop isn't showing (lock, UAC,
-        /// sign-in) or sound broke. A missing frame alone (encoder hiccup) does not stop it.</summary>
+        /// sign-in), or the picture has been missing for <see cref="SoundPauseGrace"/> (a capture loss — not a single encoder
+        /// hiccup), or sound broke. Checked on every loop turn.</summary>
         private async Task UpdateSoundAsync(bool frameSent)
         {
             if (!server._options.ShareSound && _soundBroken)
@@ -654,7 +670,7 @@ public sealed class ScreenServer
                 Interlocked.Exchange(ref _soundUnavailableLogged, 0);
             }
             if (_audio == null && !frameSent) return;
-            var can = SoundOffered && !_soundBroken && !_loop.IsCancellationRequested && _source is { ScreenLocked: false };
+            var can = SoundOffered && !_soundBroken && !_picturePaused && !_loop.IsCancellationRequested && _source is { ScreenLocked: false };
             if (_audio == null && can) StartSound();
             else if (_audio != null && !can) await StopSoundAsync(sendState: true);
         }

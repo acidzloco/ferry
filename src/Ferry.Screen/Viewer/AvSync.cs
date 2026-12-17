@@ -5,7 +5,7 @@ namespace Ferry.Screen.Viewer;
 /// own clock; pts are the host's wire timeline. The viewer has no host clock, so it measures:
 /// <list type="bullet">
 /// <item>netMin — the smallest (arrival − pts) seen, i.e. the network's best case (clock offset included). It creeps
-/// up by <see cref="NetCreepMsPerSecond"/> between lower samples, so the two PCs' clocks drifting apart (tens of ppm is
+/// up by <see cref="NetworkFloor.CreepMsPerSecond"/> between lower samples, so the two PCs' clocks drifting apart (tens of ppm is
 /// normal) is followed instead of piling up as "lag";</item>
 /// <item>video lag — how much later than that the picture is actually shown (smoothed);</item>
 /// <item>stall — how far the picture has fallen behind when frames stop coming (dropped, not decoded).</item>
@@ -24,12 +24,9 @@ public sealed class AvSync
     /// <summary>A pts jump bigger than this (silence on the host) starts a new run.</summary>
     public const int GapMs = 200;
     private const double LagSmoothing = 0.1;
-    /// <summary>How fast netMin may rise without a lower sample: 2 ms/s follows clocks up to 2000 ppm apart.</summary>
-    public const double NetCreepMsPerSecond = 2;
     private const int DecayAfterMs = 10_000;
 
-    private double? _netMin;
-    private long _netSeenAt;
+    private readonly NetworkFloor _net = new();
     private double? _videoLag;
     private (long Pts, long Local)? _lastShown;
     private long? _anchor, _lastAudioPts;
@@ -52,8 +49,8 @@ public sealed class AvSync
     public void VideoShown(long pts, long localMs)
     {
         _lastShown = (pts, localMs);
-        if (_netMin is not { } net) return;
-        var sample = localMs - pts - Math.Round(net);
+        if (!_net.Known) return;
+        var sample = localMs - pts - _net.Value;
         _videoLag = _videoLag is { } lag ? lag + LagSmoothing * (sample - lag) : sample;
     }
 
@@ -111,23 +108,14 @@ public sealed class AvSync
     /// <summary>New timing (monitor switch, picture back after a pause, resync): measure again from scratch.</summary>
     public void Reset()
     {
-        _netMin = null;
+        _net.Reset();
         _videoLag = null;
         _lastShown = null;
         _anchor = null;
         _lastAudioPts = null;
     }
 
-    private long Net => (long)Math.Round(_netMin ?? 0);
+    private long Net => _net.Value;
 
-    private void SeeNetwork(long delay, long nowMs)
-    {
-        if (_netMin is { } m)
-        {
-            var crept = m + Math.Max(0, nowMs - _netSeenAt) * NetCreepMsPerSecond / 1000;
-            _netMin = Math.Min(crept, delay);
-        }
-        else _netMin = delay;
-        _netSeenAt = Math.Max(_netSeenAt, nowMs);
-    }
+    private void SeeNetwork(long delay, long nowMs) => _net.See(delay, nowMs);
 }

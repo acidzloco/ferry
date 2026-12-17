@@ -13,6 +13,8 @@ public sealed class AppPaths(string root)
     public string Certificate => Path.Combine(Root, "server.pfx");
     public string Secrets => Path.Combine(Root, "secrets.dat");
     public string Logs => Path.Combine(Root, "logs");
+    /// <summary>The server's record of changes in shared folders (who, when, path — no contents).</summary>
+    public string ServerWrites => Path.Combine(Logs, "server-writes.log");
     /// <summary>Devices the user chose to "Always allow" for remote screen (public keys only).</summary>
     public string ScreenDevices => Path.Combine(Root, "screen-devices.json");
 }

@@ -28,7 +28,7 @@ public sealed class FtpServer : IAsyncDisposable
         Users = users;
         Certificate = certificate;
         IsTrusted = isTrusted;
-        Throttle = new LoginThrottle();
+        Throttle = new LoginThrottle(time: options.Time);
         PassivePorts = new PassivePortPool(options.PassiveFirst, options.PassiveLast);
     }
 
@@ -98,6 +98,20 @@ public sealed class FtpServer : IAsyncDisposable
     internal void Log(string message) => Activity?.Invoke(message);
 
     internal void Changed(FtpSession s) => SessionChanged?.Invoke(s.Info);
+
+    /// <summary>Held while a session checks the per-account limits and takes its user, so two logins can't both slip in.</summary>
+    internal Lock LoginGate { get; } = new();
+
+    /// <summary>Why <paramref name="user"/> may not log in on <paramref name="session"/> now, or null. Call under <see cref="LoginGate"/>.</summary>
+    internal string? LoginRefusal(FtpSession session, string user)
+    {
+        var mine = _sessions.Values.Where(s => s != session && string.Equals(s.UserName, user, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (mine.Count >= Options.MaxSessionsPerUser) return $"already has {mine.Count} sessions";
+        var addresses = mine.Select(s => s.RemoteAddress).Distinct().ToList();
+        if (!addresses.Contains(session.RemoteAddress) && addresses.Count >= Options.MaxAddressesPerUser)
+            return "is already logged in from another address";
+        return null;
+    }
 
     private bool WithinLimits(TcpClient client)
     {

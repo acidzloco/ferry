@@ -64,6 +64,17 @@ public static class ShareRoot
             (profile, "your whole user folder", Rule.NotThisOrAbove),
             (AppContext.BaseDirectory, "Ferry itself", Rule.NotThisAboveOrInside),
         };
+        var documents = F(Environment.SpecialFolder.MyDocuments);
+        if (documents.Length > 0)
+        {
+            // Documents holds the PowerShell profiles (run at every pwsh start; files from FTP carry no
+            // Mark-of-the-Web): Documents itself can't be shared, and nothing in the PowerShell folders.
+            list.Add((documents, "your Documents folder (it holds PowerShell start-up scripts)", Rule.NotThisOrAbove));
+            list.Add((Path.Combine(documents, "PowerShell"), "PowerShell start-up scripts and modules", Rule.NotThisAboveOrInside));
+            list.Add((Path.Combine(documents, "WindowsPowerShell"), "PowerShell start-up scripts and modules", Rule.NotThisAboveOrInside));
+        }
+        if (profile.Length > 0)
+            list.Add((Path.Combine(profile, ".ssh"), "SSH keys and settings (ssh config can run commands)", Rule.NotThisAboveOrInside));
         if (local.Length > 0)
         {
             // Per-user installed programs, and WindowsApps, which is on PATH (a planted python.exe would run).

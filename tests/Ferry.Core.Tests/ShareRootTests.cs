@@ -36,6 +36,11 @@ public class ShareRootTests
             Path.Combine(Folder(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "WindowsApps"), // on PATH
             Path.Combine(Folder(Environment.SpecialFolder.LocalApplicationData), "Programs"),
             Folder(Environment.SpecialFolder.DesktopDirectory),
+            Folder(Environment.SpecialFolder.MyDocuments),                     // holds the PowerShell profiles
+            Path.Combine(Folder(Environment.SpecialFolder.MyDocuments), "PowerShell"),
+            Path.Combine(Folder(Environment.SpecialFolder.MyDocuments), "WindowsPowerShell"),
+            Path.Combine(Folder(Environment.SpecialFolder.MyDocuments), "PowerShell", "Modules"),
+            Path.Combine(profile, ".ssh"),                                     // ssh config can run commands
             AppContext.BaseDirectory,                                          // Ferry's own folder
             Path.Combine(AppContext.BaseDirectory, "share"),
         })

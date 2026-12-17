@@ -210,12 +210,14 @@ public sealed class TransferQueue : IAsyncDisposable
     /// NeedsDecision).</summary>
     public void Forget(Guid id)
     {
+        TransferItem? item;
         lock (_itemsLock)
         {
-            var item = Items.FirstOrDefault(i => i.Id == id);
+            item = Items.FirstOrDefault(i => i.Id == id);
             if (item == null || item.State is TransferState.Running or TransferState.Queued || _running.ContainsKey(id)) return;
             Items.Remove(item);
         }
+        item.ReleaseDestination(); // a forgotten Paused / NeedsDecision item never comes back for its target
     }
 
     public void RetryFailed()
@@ -246,6 +248,9 @@ public sealed class TransferQueue : IAsyncDisposable
         _channel.Writer.TryComplete();
         foreach (var c in _running.Values) c.Stop(StopReason.Pause);
         try { await Task.WhenAll(_workers).WaitAsync(TimeSpan.FromSeconds(10)); } catch { /* shutting down */ }
+        // Nothing here runs again: Paused / NeedsDecision items left behind must not keep their targets from the next
+        // writer (Browse reconnects, Push is rebuilt after a site edit, the AI queue closes).
+        foreach (var item in Snapshot()) item.ReleaseDestination();
         _shutdown.Dispose();
     }
 
@@ -348,6 +353,25 @@ public sealed class TransferQueue : IAsyncDisposable
         var keep = false;
         try
         {
+            if (_locks != null && item.Lock == null)
+            {
+                // The target first, and never wait for it holding the site: on a PS5 the writer holding the target
+                // needs that same one connection to finish (an AI item), so waiting with it would deadlock both.
+                var key = _keyOf!(item);
+                item.Lock = _locks.TryTake(key, _lockHolder);
+                if (item.Lock == null)
+                {
+                    if (lease != null)
+                    {
+                        await SafeDisposeAsync(remote); // a handed-on gate comes with its open connection
+                        remote = null;
+                        var handedOn = lease;
+                        lease = null;
+                        await handedOn.DisposeAsync();
+                    }
+                    item.Lock = await _locks.TakeWhenFreeAsync(key, _lockHolder, w => item.WaitingFor = w, ct);
+                }
+            }
             if (_gate != null && lease == null)
             {
                 try { lease = await _gate(item, ct); }
@@ -368,12 +392,6 @@ public sealed class TransferQueue : IAsyncDisposable
             item.State = TransferState.Running;
             item.Error = null;
             item.Failure = null;
-            if (_locks != null && item.Lock == null)
-            {
-                // Held until the item settles. Waiting here may keep a PS5 lease: fine, an AI holder doesn't need that
-                // site's lease to finish its own write, and the owner can cancel it ("Cancel AI transfer").
-                item.Lock = await _locks.TakeWhenFreeAsync(_keyOf!(item), _lockHolder, w => item.WaitingFor = w, ct);
-            }
             while (true)
             {
                 item.Attempts++;

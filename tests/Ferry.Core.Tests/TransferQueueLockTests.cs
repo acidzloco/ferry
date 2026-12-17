@@ -112,6 +112,85 @@ public class TransferQueueLockTests
     }
 
     [Fact]
+    public async Task Disposing_a_queue_mid_transfer_frees_the_target()
+    {
+        // Browse reconnects (or Push is rebuilt after a site edit) while an item runs: the next writer must not wait forever.
+        using var dir = new TempDir();
+        var server = new MemoryServer { Gate = new SemaphoreSlim(0) };
+        server.Files["/big.iso"] = new byte[200_000];
+        var locks = new DestinationLocks();
+        var q = Queue(server, locks);
+        var item = q.EnqueueDownload("/big.iso", dir.Combine("big.iso"));
+        await WaitUntilAsync(() => item.State == TransferState.Running && item.Lock != null);
+        await q.DisposeAsync();
+        Assert.Equal(TransferState.Paused, item.State);
+        Assert.Null(locks.HolderOf(DestinationKey.Local(dir.Combine("big.iso"))));
+    }
+
+    [Fact]
+    public async Task Disposing_a_queue_frees_a_target_waiting_on_overwrite_or_skip()
+    {
+        using var dir = new TempDir();
+        File.WriteAllText(dir.Combine("x.bin"), "data");
+        var server = new MemoryServer();
+        server.Files["/x.bin"] = [9];
+        var locks = new DestinationLocks();
+        var q = Queue(server, locks);
+        var item = q.EnqueueUpload(dir.Combine("x.bin"), "/x.bin");
+        await WaitUntilAsync(() => item.State == TransferState.NeedsDecision);
+        await q.DisposeAsync();
+        Assert.Null(locks.HolderOf(DestinationKey.Remote(Site, "/x.bin")));
+    }
+
+    [Fact]
+    public async Task Forgetting_a_waiting_decision_frees_the_target()
+    {
+        using var dir = new TempDir();
+        File.WriteAllText(dir.Combine("x.bin"), "data");
+        var server = new MemoryServer();
+        server.Files["/x.bin"] = [9];
+        var locks = new DestinationLocks();
+        await using var q = Queue(server, locks);
+        var item = q.EnqueueUpload(dir.Combine("x.bin"), "/x.bin");
+        await WaitUntilAsync(() => item.State == TransferState.NeedsDecision);
+        q.Forget(item.Id);
+        Assert.Null(locks.HolderOf(DestinationKey.Remote(Site, "/x.bin")));
+        Assert.Null(item.WaitingFor);
+    }
+
+    private sealed class OneSiteGate
+    {
+        public int Held;
+        public ItemGate Gate => (_, _) => { Interlocked.Increment(ref Held); return ValueTask.FromResult<IItemLease>(new Lease(this)); };
+        private sealed class Lease(OneSiteGate g) : IItemLease
+        {
+            public Task<string?> UnavailableReasonAsync(CancellationToken ct) => Task.FromResult<string?>(null);
+            public ValueTask DisposeAsync() { Interlocked.Decrement(ref g.Held); return ValueTask.CompletedTask; }
+        }
+    }
+
+    [Fact]
+    public async Task An_item_waiting_for_a_target_doesnt_hold_the_site()
+    {
+        // On a PS5 the AI holding the target needs the same one connection to finish: waiting with it would deadlock.
+        using var dir = new TempDir();
+        File.WriteAllText(dir.Combine("x.bin"), "data");
+        var server = new MemoryServer();
+        var locks = new DestinationLocks();
+        var ai = locks.TryTake(DestinationKey.Remote(Site, "/x.bin"), new DestinationHolder("Claude", () => { }))!;
+        var gate = new OneSiteGate();
+        await using var q = new TransferQueue(server.Connect, 1, ConflictAction.Ask, gate: gate.Gate, locks: locks,
+            keyOf: i => DestinationKey.Remote(Site, i.RemotePath), owner: new DestinationHolder("you", () => { }));
+        var item = q.EnqueueUpload(dir.Combine("x.bin"), "/x.bin");
+        await WaitUntilAsync(() => item.WaitingFor != null);
+        Assert.Equal(0, gate.Held);
+        ai.Dispose();
+        await q.WhenIdleAsync(Ct);
+        Assert.Equal(TransferState.Completed, item.State);
+        Assert.Equal(0, gate.Held);
+    }
+
+    [Fact]
     public async Task Approved_upload_whose_source_changed_fails_and_sends_nothing()
     {
         using var dir = new TempDir();

@@ -54,12 +54,16 @@ public sealed class TransferItem : INotifyPropertyChanged
             Set(ref _state, value);
             // A settled item frees its destination (a waiting Overwrite/Skip question or a pause keeps it).
             if (value is TransferState.Completed or TransferState.Failed or TransferState.Skipped or TransferState.Cancelled)
-            {
-                Lock?.Dispose();
-                Lock = null;
-                WaitingFor = null;
-            }
+                ReleaseDestination();
         }
+    }
+
+    /// <summary>Frees the destination this item holds (settled, forgotten, or its queue closed).</summary>
+    internal void ReleaseDestination()
+    {
+        Lock?.Dispose();
+        Lock = null;
+        WaitingFor = null;
     }
 
     /// <summary>The AI that asked for this transfer (its label), or null for the owner's own.</summary>

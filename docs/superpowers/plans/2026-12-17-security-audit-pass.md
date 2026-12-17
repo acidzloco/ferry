@@ -25,6 +25,14 @@
 7. **Release hygiene** — SECURITY.md (scope, private reporting via GitHub, no secrets in issues), `.github/workflows/ci.yml` (Release build with warnings as errors, tests, vulnerable-package scan), git-history scan for personal paths/IPs/names/emails (report), screenshot privacy check, log-secrets test.
 8. **AUDIT.md** — threat model update: accepted risks, deferred findings, what was verified.
 
+### Added by the owner mid-run (shared-user confinement)
+9. **Jail by every verb** — RETR/REST/STOR/APPE/DELE/RNFR/SIZE/MDTM on a Hidden+System file named directly (desktop.ini, Thumbs.db, hidden folders) refused like the listing hides them; the Task 2 cases (8.3, trailing dot/space, ADS, device names, > 260, \\?\) pinned through the live server too; a junction swapped in mid-session refused.
+10. **Unsafe share roots** — a user's root may not be a drive root, %SystemRoot%, %ProgramFiles%(x86), %ProgramData%, C:\Users or a whole user profile (refused in UserStore, so UI or JSON can't expose the PC).
+11. **Non-LAN data channel** — outside the LAN, data commands need PROT P; a PROT C client is refused before any data moves.
+12. **Read-only matrix** — every write verb (STOR, APPE, STOU, DELE, RNFR, RNTO, MKD, XMKD, RMD, XRMD, SITE CHMOD) refused for a read-only user; no command creates a folder.
+13. **Write activity log + per-user cap** — every write logged as who/when/verb/virtual path (never contents); a per-user concurrent-session cap so one shared login can't serve several people at once (per-IP cap exists).
+14. **Shared folder size** — the Server page shows the used space of each user's folder (report only).
+
 ## Review Focus
 1. A client on the same LAN connecting to someone else's PASV port before them (data hijack race) — refused, and the real client gets 425 rather than another user's data.
 2. Names Windows treats specially (CON.txt, "a.", "a ", COM¹, \\?\ prefixes) reaching File APIs through STOR/RETR/DELE/RNTO/MKD.

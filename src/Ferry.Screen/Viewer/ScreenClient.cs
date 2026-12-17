@@ -44,8 +44,10 @@ public sealed class ScreenClient(string host, int port, string? pinnedFingerprin
     private SslStream? _ssl;
     private Task? _heartbeat;
     private Task? _reader;
-    /// <summary>Video-path messages (frames, config, paused, bye) in arrival order, for <see cref="FramesAsync"/>.</summary>
-    private readonly Channel<ScreenMessage> _inbox = Channel.CreateUnbounded<ScreenMessage>(new() { SingleReader = true, SingleWriter = true });
+    /// <summary>Video-path messages (frames, config, paused, bye) in arrival order, for <see cref="FramesAsync"/>; bounded,
+    /// so a host that ignores acks can't fill the viewer's memory.</summary>
+    private readonly FrameInbox _inbox = new();
+    internal FrameInbox Inbox => _inbox;
     private Exception? _readError;
 
     /// <summary>The fingerprint the user accepted on first contact (save it as the site's pin); null if it was already pinned.</summary>
@@ -152,8 +154,8 @@ public sealed class ScreenClient(string host, int port, string? pinnedFingerprin
                     case Audio a: AudioReceived?.Invoke(a); break;
                     case AudioState st: AudioStateChanged?.Invoke(st); break;
                     default:
-                        _inbox.Writer.TryWrite(m);
-                        if (m is Bye) { _inbox.Writer.TryComplete(); return; }
+                        _inbox.Write(m);
+                        if (m is Bye) { _inbox.Complete(); return; }
                         break;
                 }
             }
@@ -161,7 +163,7 @@ public sealed class ScreenClient(string host, int port, string? pinnedFingerprin
         catch (Exception e)
         {
             _readError = e;
-            _inbox.Writer.TryComplete(e);
+            _inbox.Complete(e);
         }
     }
 
@@ -172,15 +174,22 @@ public sealed class ScreenClient(string host, int port, string? pinnedFingerprin
         if (_ssl == null || _reader == null) throw new InvalidOperationException("Not connected.");
         while (true)
         {
-            ScreenMessage m;
-            try { m = await _inbox.Reader.ReadAsync(ct); }
-            catch (ChannelClosedException)
+            object m;
+            try { m = await _inbox.ReadAsync(ct); }
+            catch (ChannelClosedException closed)
             {
                 if (_readError != null) ExceptionDispatchInfo.Capture(_readError).Throw();
+                if (closed.InnerException != null) ExceptionDispatchInfo.Capture(closed.InnerException).Throw();
                 throw new IOException("The connection closed.");
             }
             switch (m)
             {
+                case FrameInbox.Skipped skipped:
+                    // Frames arrived faster than they were decoded and were dropped: release the host's window and
+                    // restart from a keyframe.
+                    await SendAsync(new Ack(skipped.ThroughPts), ct);
+                    await SendAsync(new RequestKeyframe(), ct);
+                    break;
                 case Frame f:
                     yield return new EncodedFrame(f.PtsMs, f.Key, f.Data);
                     await SendAsync(new Ack(f.PtsMs), ct);

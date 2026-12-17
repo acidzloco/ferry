@@ -163,8 +163,8 @@ used. NAudio.Wasapi = MIT, depends on NAudio.Core, Windows-only at run time. Ver
 
 - Remote screen page (host): toggle **Share sound (what this PC plays)** with the hint "Viewers hear this PC's
   speakers/headphones output. Never the microphone." Default off.
-- Approval dialog: "ACIDZ wants to view your screen **with sound**" when the switch is on.
-- Corner notice: "ACIDZ is viewing your screen · with sound".
+- Approval dialog: "LAPTOP wants to view your screen **with sound**" when the switch is on.
+- Corner notice: "LAPTOP is viewing your screen · with sound".
 - Viewer header: 🔊 / 🔇 button with tooltip "Mute sound" / "Unmute sound".
 
 ## Testing (what the plan must cover; all synthetic, loopback only)

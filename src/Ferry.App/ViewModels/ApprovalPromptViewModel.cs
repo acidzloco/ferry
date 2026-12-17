@@ -10,7 +10,7 @@ public sealed partial class ApprovalPromptViewModel(string device, string ip, bo
     public string Ip { get; } = ip;
     public bool WithSound { get; } = withSound;
 
-    /// <summary>The whole question, e.g. "ACIDZ (10.0.0.2) wants to view your screen with sound."</summary>
+    /// <summary>The whole question, e.g. "LAPTOP (10.0.0.2) wants to view your screen with sound."</summary>
     public string Question => $"{Device} ({Ip}){QuestionEnd}";
 
     /// <summary>What follows "Device (ip)" in the dialog, where the name and address are styled apart.</summary>

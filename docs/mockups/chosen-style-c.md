@@ -79,7 +79,7 @@ Spacing: main padding 30/36, card padding 16-26, grid gap 14-18. Sidebar 220 wid
     button at right.
   - Segmented control `This PC` | `<site>` switching between the local pane and the remote
     pane in ONE wide pane (drop zone line at the bottom: "Drop files here to upload to …").
-  - Breadcrumbs as mono path segments (`C:` › `Users` › `acidz` › `Downloads`), not an
+  - Breadcrumbs as mono path segments (`C:` › `Users` › `you` › `Downloads`), not an
     editable text box; clicking a segment navigates; clicking the last opens nothing extra.
   - Rows: 11px/20px padding, 14px text, file icon 17px (amber folder, violet .pkg, grey
     file), mono size + modified right-aligned, per-row quick action (`Open` / `Send` /

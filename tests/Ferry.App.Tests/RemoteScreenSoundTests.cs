@@ -62,8 +62,8 @@ public class RemoteScreenSoundTests
         await Assert.ThrowsAnyAsync<Exception>(() => world.ConnectAsync(Ali, "New viewer", wantAudio: true));
 
         Assert.Equal([("Switch off", false), ("Old viewer", false), ("New viewer", true)], world.Dialogs.ApprovalSound);
-        Assert.EndsWith("wants to view your screen with sound.", new ApprovalPromptViewModel("ACIDZ", "10.0.0.2", withSound: true).Question);
-        Assert.EndsWith("wants to view your screen.", new ApprovalPromptViewModel("ACIDZ", "10.0.0.2", withSound: false).Question);
+        Assert.EndsWith("wants to view your screen with sound.", new ApprovalPromptViewModel("LAPTOP", "10.0.0.2", withSound: true).Question);
+        Assert.EndsWith("wants to view your screen.", new ApprovalPromptViewModel("LAPTOP", "10.0.0.2", withSound: false).Question);
     }
 
     [Fact]

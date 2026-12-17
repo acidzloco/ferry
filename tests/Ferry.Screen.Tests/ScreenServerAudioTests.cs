@@ -159,18 +159,20 @@ public class ScreenServerAudioTests
     }
 
     [Fact]
-    public async Task An_encoder_hiccup_does_not_stop_sound()
+    public async Task A_short_picture_pause_without_a_lock_still_stops_sound_and_logs_it()
     {
+        // Capture lost for a moment (display mode change, a fullscreen app): the picture pauses, so sound does too.
         await using var h = await ScreenHost.StartAsync(o => o.ShareSound = true);
         await using var v = await Viewer(h, AudioViewer);
         await Collect(v, l => l.Any(m => m is Audio));
-        h.Log.Unavailable = true; // no frames, but the desktop is showing
-        var during = await Quiet(v, 300);
+        h.Log.Unavailable = true; // no picture, desktop not locked
+        await Collect(v, l => l.Contains(new AudioState(false)));
+        Assert.Contains(h.Activity, a => a.Contains("picture paused"));
+        Assert.Contains(h.Activity, a => a.Contains("sound off"));
         h.Log.Unavailable = false;
-        var after = await Frames(v, 5);
-        Assert.DoesNotContain(during.Concat(after), m => m is AudioState);
-        Assert.Contains(during, m => m is Audio);
-        Assert.Equal(0, h.AudioLog.Stops);
+        var seen = await Collect(v, l => l.Contains(new AudioState(true)));
+        Assert.True(seen.FindIndex(m => m is Frame) < seen.IndexOf(new AudioState(true)), "a frame goes out first");
+        Assert.Equal(2, h.AudioLog.Starts);
     }
 
     [Fact]

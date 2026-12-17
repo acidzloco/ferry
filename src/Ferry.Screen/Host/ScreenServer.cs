@@ -345,6 +345,8 @@ public sealed class ScreenServer
         private Task? _audioPump;
         private CancellationTokenSource? _audioStop;
         private volatile bool _soundBroken;
+        /// <summary>No picture is going out (locked, UAC, capture lost): sound waits for the picture.</summary>
+        private bool _picturePaused;
         private int _soundUnavailableLogged;
 
         public bool HasSound => _audio != null;
@@ -534,6 +536,7 @@ public sealed class ScreenServer
                             if (WantsPaused) await Send(new Paused(true));
                         }
                         unavailableSince ??= now;
+                        _picturePaused = true;
                         await UpdateSoundAsync(frameSent: false);
                         if (now - unavailableSince.Value > (long)o.UnavailableTimeout.TotalMilliseconds)
                         {
@@ -549,6 +552,7 @@ public sealed class ScreenServer
                     }
                     sentAny = true;
                     unavailableSince = null;
+                    _picturePaused = false;
                     if (Admit(frame) is not { } wirePts) { await UpdateSoundAsync(frameSent: false); continue; }
                     await Send(new Frame(wirePts, frame.Key, frame.Data));
                     await UpdateSoundAsync(frameSent: true);
@@ -644,7 +648,8 @@ public sealed class ScreenServer
 
         /// <summary>Starts sound only right after a frame went out (so never before the first picture, nor before the
         /// picture is back after a pause); stops it when the switch goes off, the desktop isn't showing (lock, UAC,
-        /// sign-in) or sound broke. A missing frame alone (encoder hiccup) does not stop it.</summary>
+        /// sign-in) or the picture is paused for any reason (capture lost for a moment too: sound plays only while the
+        /// picture flows), or sound broke. Checked on every loop, so even a pause of one loop turn stops it.</summary>
         private async Task UpdateSoundAsync(bool frameSent)
         {
             if (!server._options.ShareSound && _soundBroken)
@@ -654,7 +659,7 @@ public sealed class ScreenServer
                 Interlocked.Exchange(ref _soundUnavailableLogged, 0);
             }
             if (_audio == null && !frameSent) return;
-            var can = SoundOffered && !_soundBroken && !_loop.IsCancellationRequested && _source is { ScreenLocked: false };
+            var can = SoundOffered && !_soundBroken && !_picturePaused && !_loop.IsCancellationRequested && _source is { ScreenLocked: false };
             if (_audio == null && can) StartSound();
             else if (_audio != null && !can) await StopSoundAsync(sendState: true);
         }

@@ -62,6 +62,18 @@ public sealed class ServerFixture : IAsyncDisposable
 public class ServerViewModelTests
 {
     [Fact]
+    public async Task A_folder_that_would_expose_the_PC_is_refused_with_the_reason()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        await using var f = new ServerFixture();
+        await f.Vm.AddUserAsync("ali", "rahsia123", Path.GetPathRoot(Environment.SystemDirectory)!, false);
+        Assert.Contains("whole drive", f.Vm.Error);
+        Assert.Contains("FerryShare", f.Vm.Error);
+        Assert.DoesNotContain("Parameter", f.Vm.Error);
+        Assert.Empty(f.Vm.Users);
+    }
+
+    [Fact]
     public async Task Start_and_login_as_added_user()
     {
         await using var f = new ServerFixture();

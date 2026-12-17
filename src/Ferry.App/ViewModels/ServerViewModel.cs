@@ -250,7 +250,7 @@ public sealed partial class ServerViewModel : ObservableObject, IAsyncDisposable
         else
         {
             try { _users.Rename(user.Name, name, edit.Password, edit.Folder, edit.ReadOnly); }
-            catch (InvalidOperationException e) { Error = e.Message; }
+            catch (Exception e) when (e is InvalidOperationException or ArgumentException) { Error = e.Message; }
             ReloadUsers();
         }
     }
@@ -262,7 +262,8 @@ public sealed partial class ServerViewModel : ObservableObject, IAsyncDisposable
         else if (!Directory.Exists(folder)) Error = $"Folder not found: {folder}";
         else
         {
-            _users.AddOrUpdate(name.Trim(), password, folder, readOnly);
+            try { _users.AddOrUpdate(name.Trim(), password, folder, readOnly); }
+            catch (ArgumentException e) { Error = e.Message; }
             ReloadUsers();
         }
         return Task.CompletedTask;

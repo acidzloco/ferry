@@ -226,6 +226,14 @@ internal sealed class FtpSession
             return true;
         }
         _server.Throttle.RecordSuccess(_remote.Address);
+        if (ShareRoot.Problem(user.RootPath) is { } why)
+        {
+            // users.json edited by hand, or saved by an older Ferry: refuse rather than expose the folder.
+            _server.Log($"{user.Name}: login refused, shared folder not allowed — {why}");
+            _pendingUser = null;
+            await ReplyAsync(530, "This account's shared folder is not allowed; the server owner must change it.", ct);
+            return true;
+        }
         _user = user;
         _vfs = new VirtualFileSystem(user.RootPath, Fs);
         _server.Log($"{user.Name} logged in from {_remote.Address}{(_tls ? " (TLS)" : "")}");

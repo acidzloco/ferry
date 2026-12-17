@@ -1,4 +1,6 @@
+using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
+using Avalonia.Media;
 using Avalonia.VisualTree;
 using Ferry.App.ViewModels;
 using Ferry.App.Views;
@@ -30,5 +32,19 @@ public class MainWindowTests
         var nav = window.GetVisualDescendants().OfType<FANavigationView>().Single();
         nav.SelectedItem = nav.MenuItems.OfType<FANavigationViewItem>().Single(i => (string?)i.Tag == "server");
         Assert.Equal("server", vm.SelectedPage.Key);
+    }
+
+    [AvaloniaFact]
+    public void Sidebar_shows_the_Ferry_logo_mark()
+    {
+        var window = new MainWindow { DataContext = new MainViewModel() };
+        window.Show();
+        var mark = window.GetVisualDescendants().OfType<Image>().Single(i => i.Name == "FerryMark");
+        Assert.Equal(28, mark.Width);
+        Assert.Equal(28, mark.Height);
+        Assert.Equal(Stretch.Uniform, mark.Stretch);
+        Assert.NotNull(mark.Source); // Assets/ferry.png loaded
+        Assert.DoesNotContain(window.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "F"); // the old letter tile
+        Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "Ferry");
     }
 }

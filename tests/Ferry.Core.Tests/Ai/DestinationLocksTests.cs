@@ -91,4 +91,17 @@ public class DestinationLocksTests
         Assert.Null(locks.HolderOf(DestinationKey.Remote(Site, "/a")));
         Assert.Same(a, locks.HolderOf(DestinationKey.Remote(Site, "/c")));
     }
+
+    [Fact]
+    public void HeldUnder_finds_a_lock_inside_a_folder()
+    {
+        var locks = new DestinationLocks();
+        using var l = locks.TryTake(DestinationKey.Local(@"C:\AI\Work\sub\x.bin"), new DestinationHolder("you", () => { }));
+        using var r = locks.TryTake(DestinationKey.Remote(Site, "/data/a/b.bin"), new DestinationHolder("you", () => { }));
+        Assert.True(locks.HeldUnder(DestinationKey.Local(@"c:\ai\work\SUB")));
+        Assert.False(locks.HeldUnder(DestinationKey.Local(@"C:\AI\Work\su")));
+        Assert.True(locks.HeldUnder(DestinationKey.Remote(Site, "/data")));
+        Assert.False(locks.HeldUnder(DestinationKey.Remote(Site, "/dat")));
+        Assert.False(locks.HeldUnder(DestinationKey.Remote(Guid.NewGuid(), "/data")));
+    }
 }

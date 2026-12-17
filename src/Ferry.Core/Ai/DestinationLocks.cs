@@ -63,6 +63,15 @@ public sealed class DestinationLocks
 
     public DestinationHolder? HolderOf(DestinationKey key) { lock (_gate) return _held.GetValueOrDefault(key)?.Holder; }
 
+    /// <summary>True when something inside <paramref name="folder"/> is held (a folder rename/delete would pull the
+    /// ground from under that write).</summary>
+    public bool HeldUnder(DestinationKey folder)
+    {
+        var sep = folder.Location == "local" ? System.IO.Path.DirectorySeparatorChar : '/';
+        var prefix = folder.Path.TrimEnd(sep) + sep;
+        lock (_gate) return _held.Keys.Any(k => k.Location == folder.Location && k.Path.StartsWith(prefix, StringComparison.Ordinal));
+    }
+
     /// <summary>Takes <paramref name="key"/>, waiting while someone else holds it. <paramref name="waiting"/> gets
     /// "waiting: &lt;label&gt; is writing this" while it waits and null once taken (only if it had to wait).</summary>
     public async Task<DestinationLock> TakeWhenFreeAsync(DestinationKey key, DestinationHolder holder, Action<string?> waiting,

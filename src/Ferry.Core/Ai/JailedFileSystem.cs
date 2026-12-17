@@ -25,6 +25,10 @@ public sealed class JailedFileSystem(Func<IReadOnlyList<AiFolder>> folders, IFil
         return p;
     }
 
+    /// <summary>Throws (UnauthorizedAccessException) unless <paramref name="path"/> may be written: inside a folder that
+    /// isn't read-only, not the folder itself, no link on the way.</summary>
+    public void CheckWrite(string path) => Check(path, write: true, rootAllowed: false);
+
     /// <summary>The AI folder holding <paramref name="path"/> (after the full check).</summary>
     public AiFolder FolderOf(string path) => Check(path, write: false);
 

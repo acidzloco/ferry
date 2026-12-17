@@ -1,7 +1,7 @@
 # AI helpers (MCP) — design
 
-Status: **draft for the owner's review (2026-12-17)**, after a fresh builder check (its findings are folded in and
-marked *check*). Owner decisions are marked *owner*, my calls *call*. No code
+Status: **approved by the owner (2026-12-17)** with all 13 calls as written, plus three additions marked *owner+*.
+A fresh builder check's findings are folded in and marked *check*. Owner decisions are marked *owner*, my calls *call*. No code
 until the owner approves this doc; the plan comes after and is also shown first. Roadmap: Phase 3 ("MCP gateway").
 Version: **0.10.0**.
 
@@ -68,8 +68,9 @@ change** in a Ferry popup.
 
 - C#/.NET 10, Avalonia, TreatWarningsAsErrors. Portable logic in **Ferry.Core** (Android later); Windows-only pieces
   (pipe, process identity) in **Ferry.Desktop**; UI in **Ferry.App**.
-- New package: the **official MCP C# SDK** (`ModelContextProtocol.Core`, 2.4.1 stable on nuget.org) (*call*). Its
-  licence text goes into THIRD_PARTY_NOTICES.md.
+- New package: the **official MCP C# SDK** (`ModelContextProtocol.Core`) **pinned to exactly 2.4.1** (*owner+*); its
+  licence confirmed from the package itself and its text added to THIRD_PARTY_NOTICES.md; `dotnet list package
+  --vulnerable --include-transitive` clean (the existing CI step, also run locally).
 - Build on what exists: `IRemoteFileSystem` + `RemoteFactory`, `TransferQueue` (retry/resume), `SiteLease` (one
   connection to a PS5), `SiteStore` (secrets stay in DPAPI), the jail pieces — `VirtualFileSystem.TryResolve`
   (text compare + per-segment link check) and `ShareRoot.RealPath` (final-path compare) — `ShareRoot.Problem`
@@ -182,6 +183,10 @@ All replies are short JSON objects. Errors are MCP tool errors with plain text (
   folder, number of files and total size, and **exactly that listed set** is queued after Allow — nothing added
   later (*call*; "no apply to all" = an Allow never carries over to another call — *owner*). Listing is capped
   (*call*: 10,000 files) and refused above it.
+- **Changed since approval** (*owner+*): each listed file's size + last-write time (as listed before the popup) is
+  checked again when its transfer starts and before each resume; if either changed, that item fails with
+  *"changed since approval"* and nothing of the new content is sent — the AI has to ask again (new popup). Applies
+  to single-file transfers too, and to the remote side for downloads.
 - **Local walk** (upload source): never follows links or junctions; anything whose real path leaves the AI folder,
   or is Hidden+System, is left out and the popup says how many were left out (*check*; the staging scanner's rules).
 - **Local target** (download): every item's local path goes through the AI folder's jail **when listed and again
@@ -225,7 +230,9 @@ All replies are short JSON objects. Errors are MCP tool errors with plain text (
   file is opened (*check*).
 - **Idempotency** (*owner*): a write call may carry `request_id`. The same client + same `request_id` within 10
   minutes returns the **first call's result** (its transfer id, or its denial) instead of doing anything again; a
-  repeat of a **denied** request stays denied (*call*). Without `request_id` every call is new.
+  repeat of a **denied** request stays denied (*call*). A repeat **while the first call is still waiting on its
+  popup** returns *"pending: same request"* at once — no second popup, not a new call, not counted against the
+  one-popup rule (*owner+*). Without `request_id` every call is new.
 
 ### Connections and the queue
 
@@ -275,12 +282,13 @@ All replies are short JSON objects. Errors are MCP tool errors with plain text (
   the kill switch all leave the target untouched; a second call while a popup is open is refused; read-only folder
   refuses writes before any popup; the popup text escapes bidi/control characters; Enter/Esc on a fresh popup deny
   and Allow is disabled for 1.5 s (fake clock); a folder Allow queues exactly the listed set even if files are added
-  before it is clicked; an AI row's Overwrite never applies to another row; a download into a staging folder shows
+  before it is clicked; a listed file whose size or last-write changes after Allow fails "changed since approval"
+  and sends nothing; an AI row's Overwrite never applies to another row; a download into a staging folder shows
   the push note.
 - **Concurrent collisions**: two clients, same target → one popup, the other "busy"; AI vs the owner's own Browse
   transfer to the same target → "busy"; the owner's item hitting an AI-held target waits and can cancel the AI
   item; rename-on-conflict moves the lock; same `request_id` twice → one transfer; a denied `request_id` repeated → still
-  denied; two clients writing different targets on a PS5 → one connection at a time (Ps5Fake.OneSlot).
+  denied; a repeat while the first popup is open → "pending: same request", still one popup; two clients writing different targets on a PS5 → one connection at a time (Ps5Fake.OneSlot).
 - **Identity**: shim → parent resolution; a reused parent pid → "unknown program"; shells skipped; `node.exe` + script
   path as identity; self-reported name never the key; path change → new prompt; Forget → prompt again (process
   info behind an interface with a fake in tests; one Windows test with a real child process).

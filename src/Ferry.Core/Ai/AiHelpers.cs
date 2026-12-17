@@ -94,11 +94,26 @@ public sealed partial class AiHelpers(
         var ai = conns.Queues.SelectMany(q => q.Queue.Snapshot()).Select(i => new AiTransferInfo(i.Id, SafeText.Escape(i.AskedBy ?? "AI"),
             SafeText.Escape(i.Name), i.Direction.ToString(), i.State.ToString(),
             i.TotalBytes > 0 ? (int)Math.Clamp(i.TransferredBytes * 100 / i.TotalBytes, 0, 100) : 0,
-            i.Error == null ? null : SafeText.Escape(i.Error))).ToList();
+            i.Error == null ? null : ErrorForAi(i.State, i.Failure))).ToList();
         var status = new AiQueueStatus(ai, ownerTransfers());
         audit.Call(c.Identity, "queue_status", null, "ok", $"{ai.Count} AI, {status.OwnerTransfers} owner");
         return status;
     }
+
+    /// <summary>What the AI is told about an item's error: one of Ferry's fixed texts, never the exception's own (a
+    /// connection error names the host and port, a host-key mismatch the fingerprints, a server reply the user).</summary>
+    internal static string ErrorForAi(TransferState state, Exception? failure) => failure switch
+    {
+        ChangedSinceApprovalException => AiText.Changed,
+        UnauthorizedAccessException { Message: AiText.ReadOnly or AiText.OutsideReach } u => u.Message,
+        _ => state switch
+        {
+            TransferState.Failed => "failed",
+            TransferState.Paused => "paused",
+            TransferState.Cancelled => "cancelled",
+            _ => "retrying",
+        },
+    };
 
     public AiServerStatus ServerStatus(AiCaller c)
     {

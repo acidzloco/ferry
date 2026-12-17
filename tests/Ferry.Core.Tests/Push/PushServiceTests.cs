@@ -241,7 +241,8 @@ public class PushServiceTests
             r.Fake.Offline = false;
             await r.UntilAsync(() => r.Item("a.pkg")?.State == TransferState.Failed, what: "failed after 5 attempts");
             await r.UntilAsync(() => r.Service.StatusText == "1 failed", what: "card says so");
-            Assert.Equal(PushMark.Failed, r.MarkNow(p, "a.pkg"));
+            // The record is written when the item settles, a moment after its state shows Failed.
+            await r.UntilAsync(() => r.MarkNow(p, "a.pkg") == PushMark.Failed, what: "recorded as failed");
         }
         await r.Service.DisposeAsync();
         r.NewService(); // a restart tries a failed version once more

@@ -120,6 +120,32 @@ public class AiReadToolsTests
     }
 
     [Fact]
+    public async Task Queue_status_never_passes_on_a_connection_error_text()
+    {
+        // "Could not connect to <ip>:<port>", host-key mismatches and server replies carry the host, port or user.
+        await using var f = new AiHelpersFixture();
+        f.Factory = () => throw new IOException("Could not connect to 10.9.8.7:2121 as bob.");
+        var item = f.Conns.QueueFor(f.Box).EnqueueDownload("/data/ferry/a.bin", Path.Combine(f.Work, "a.bin"), i => i.AskedBy = "claude.exe");
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        while (item.Error == null && sw.ElapsedMilliseconds < 10000) await Task.Delay(5, Ct);
+        Assert.NotNull(item.Error);
+        var info = Assert.Single(f.Helpers.QueueStatus(f.Caller).Ai);
+        Assert.Equal("retrying", info.Error);
+        f.Conns.QueueFor(f.Box).Cancel(item.Id);
+    }
+
+    [Fact]
+    public void Ai_facing_errors_are_fixed_texts()
+    {
+        Assert.Equal(AiText.Changed, AiHelpers.ErrorForAi(TransferState.Failed, new ChangedSinceApprovalException()));
+        Assert.Equal(AiText.ReadOnly, AiHelpers.ErrorForAi(TransferState.Failed, new UnauthorizedAccessException(AiText.ReadOnly)));
+        Assert.Equal(AiText.OutsideReach, AiHelpers.ErrorForAi(TransferState.Failed, new UnauthorizedAccessException(AiText.OutsideReach)));
+        Assert.Equal("failed", AiHelpers.ErrorForAi(TransferState.Failed, new IOException("identity of 10.9.8.7 changed! Expected ab got cd")));
+        Assert.Equal("failed", AiHelpers.ErrorForAi(TransferState.Failed, new UnauthorizedAccessException("Access to C:\\Users\\bob\\x is denied.")));
+        Assert.Equal("paused", AiHelpers.ErrorForAi(TransferState.Paused, null));
+    }
+
+    [Fact]
     public async Task Every_read_call_writes_one_audit_line_without_names()
     {
         await using var f = new AiHelpersFixture();

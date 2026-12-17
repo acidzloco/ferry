@@ -35,7 +35,7 @@ internal sealed class AiWorld : IDisposable
         if (settings != null) Settings = settings;
         Sites = new SiteStore(Dir.Combine("sites.json"), new InMemorySecretStore());
         Ai = new AiHelpersService(new AppPaths(Dir.Combine("Ferry")), () => Settings, _ => Saves++, Sites, Leases, Locks,
-            new DialogAiApprover(Dialogs), new NoProcesses(), _ => { PipesOpened++; return new Pipe(this); },
+            new DialogAiApprover(Dialogs, new ImmediateDispatcher()), new NoProcesses(), _ => { PipesOpened++; return new Pipe(this); },
             () => new AiServerStatus(false, 0, 0), () => 0, new ImmediateDispatcher(), Time);
     }
 

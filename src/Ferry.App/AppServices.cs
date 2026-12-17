@@ -62,7 +62,7 @@ public sealed class AppServices
         var writeLog = new WriteLog(paths.ServerWrites); // the FTP server's and the AI helpers' writes, one file
         var serverVm = new ServerViewModel(paths, () => settings, Save, users, ui, dialogs, startup, trust, () => sites.Sites, writeLog);
         BrowseViewModel? browse = null;
-        var ai = new AiHelpersService(paths, () => settings, Save, sites, leases, locks, new DialogAiApprover(dialogs), processes,
+        var ai = new AiHelpersService(paths, () => settings, Save, sites, leases, locks, new DialogAiApprover(dialogs, ui), processes,
             createMcpPipe, () => new Ferry.Core.Ai.AiServerStatus(serverVm.IsRunning, serverVm.IsRunning ? serverVm.ActualPort : 0, serverVm.Sessions.Count),
             () => browse?.Queue.ActiveCount ?? 0, ui, time, writeLog, mcpShimPath);
         browse = new BrowseViewModel(sites, dialogs, ticker, () => settings, leases, ui, push, locks, ai.Connections);

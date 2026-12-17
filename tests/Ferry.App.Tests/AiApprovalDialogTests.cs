@@ -225,6 +225,63 @@ public class AiApprovalDialogTests
     }
 
     [AvaloniaFact]
+    public void The_real_approver_asks_on_the_ui_thread_when_called_from_a_pipe_thread()
+    {
+        var time = new FakeTimeProvider();
+        var (w, dialogs) = Host(time);
+        var approver = new DialogAiApprover(dialogs, new AvaloniaUiDispatcher());
+        var ct = TestContext.Current.CancellationToken;
+        // The pipe host serves each connection on a pool thread: that's where the questions come from.
+        var client = Task.Run(() => approver.ApproveClientAsync(Claude, ct), ct);
+        var write = Task.Run(() => approver.ApproveWriteAsync(Upload(), ct), ct);
+        Pump();
+        Assert.Single(Open(w));
+        Key(w, PhysicalKey.Escape);
+        Pump();
+        Assert.Single(Open(w));
+        Key(w, PhysicalKey.Escape);
+        Pump();
+        Assert.True(client.IsCompletedSuccessfully);
+        Assert.True(write.IsCompletedSuccessfully);
+        Assert.Equal(AiDecision.Deny, client.Result);
+        Assert.Equal(AiDecision.Deny, write.Result);
+        w.Close();
+    }
+
+    [Fact]
+    public async Task A_dialog_failure_or_a_disconnect_counts_as_deny()
+    {
+        var ui = new Fakes.RecordingDispatcher();
+        var broken = new DialogAiApprover(new BrokenDialogs(), ui);
+        var ask = broken.ApproveWriteAsync(Upload(), CancellationToken.None);
+        ui.RunAll();
+        Assert.Equal(AiDecision.Deny, await ask);
+
+        using var gone = new CancellationTokenSource();
+        var never = new DialogAiApprover(new Fakes.FakeDialogs(), new Fakes.RecordingDispatcher()); // never runs the UI
+        var waiting = never.ApproveClientAsync(Claude, gone.Token);
+        gone.Cancel();
+        Assert.Equal(AiDecision.Deny, await waiting);
+    }
+
+    private sealed class BrokenDialogs : IDialogService
+    {
+        private static Exception Boom() => new InvalidOperationException("boom");
+        public Task<bool> ConfirmAsync(string title, string message) => throw Boom();
+        public Task<bool> TrustAsync(string host, string fingerprint, bool changed) => throw Boom();
+        public Task<(Ferry.Core.Transfer.ConflictAction Action, bool ForAll)?> AskConflictAsync(string name, string direction) => throw Boom();
+        public Task<string?> PromptAsync(string title, string initial) => throw Boom();
+        public Task ShowErrorAsync(string title, string message) => throw Boom();
+        public Task<UserEdit?> EditUserAsync(UserEdit? existing) => throw Boom();
+        public Task<string?> PickFolderAsync(string title) => throw Boom();
+        public Task<bool> EditSiteAsync(SiteEditorViewModel editor) => throw Boom();
+        public Task<Ferry.Screen.Host.Approval> ApproveScreenAsync(string device, string ip, bool withSound, CancellationToken ct) => throw Boom();
+        public Task<Ferry.Screen.Viewer.ScreenCredentials?> AskScreenCredentialsAsync(string host, string? user, string? password) => throw Boom();
+        public Task<AiDecision> ApproveAiClientAsync(AiClientIdentity client, CancellationToken ct) => throw Boom();
+        public Task<AiDecision> ApproveAiWriteAsync(AiWriteRequest request, CancellationToken ct) => throw Boom();
+    }
+
+    [AvaloniaFact]
     public void A_cancelled_open_request_closes_its_dialog()
     {
         var time = new FakeTimeProvider();

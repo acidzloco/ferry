@@ -1,4 +1,4 @@
-using Ferry.Core.Remote;
+﻿using Ferry.Core.Remote;
 
 namespace Ferry.Core.Sites;
 
@@ -38,4 +38,9 @@ public sealed record Site(Guid Id, string Name, ConnectionProfile ProfileWithout
     public bool PushEnabled { get; init; }
     /// <summary>PS5 sites: read each pushed file back and compare SHA-256 (slow; off by default).</summary>
     public bool PushVerifyReadBack { get; init; }
+
+    /// <summary>AI helpers may use this site (off by default; needs <see cref="AiRemoteFolder"/>).</summary>
+    public bool AiEnabled { get; init; }
+    /// <summary>The folder on this site an AI is confined to ("/" only when the owner typed it).</summary>
+    public string? AiRemoteFolder { get; init; }
 }

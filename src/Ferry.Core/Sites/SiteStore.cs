@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using System.Text.Json.Serialization;
 using Ferry.Core.Remote;
 
@@ -51,6 +51,9 @@ public sealed class SiteStore
                 PushTarget = existing?.PushTarget ?? Site.DefaultPushTarget,
                 PushEnabled = existing?.PushEnabled ?? false,
                 PushVerifyReadBack = existing?.PushVerifyReadBack ?? false,
+                // AI settings are edited with UpdateAi; an edit of the connection keeps them.
+                AiEnabled = existing?.AiEnabled ?? false,
+                AiRemoteFolder = existing?.AiRemoteFolder,
             };
             if (string.IsNullOrEmpty(profile.Password)) _secrets.Remove(Key(site.Id));
             else _secrets.Set(Key(site.Id), profile.Password);
@@ -86,6 +89,14 @@ public sealed class SiteStore
     /// <summary>A PS5 site's push settings.</summary>
     public void UpdatePush(Guid id, string? stagingFolder, string pushTarget, bool enabled, bool verifyReadBack) =>
         Update(id, s => s with { StagingFolder = stagingFolder, PushTarget = pushTarget, PushEnabled = enabled, PushVerifyReadBack = verifyReadBack });
+
+    /// <summary>Marks the site for AI helpers (or not). On needs a non-blank folder on the site.</summary>
+    public void UpdateAi(Guid id, bool enabled, string? remoteFolder)
+    {
+        if (enabled && string.IsNullOrWhiteSpace(remoteFolder))
+            throw new ArgumentException("AI helpers need a folder on this site.", nameof(remoteFolder));
+        Update(id, s => s with { AiEnabled = enabled, AiRemoteFolder = string.IsNullOrWhiteSpace(remoteFolder) ? null : remoteFolder.Trim() });
+    }
 
     public void UpdateLastPaths(Guid id, string? remote, string? local) =>
         Update(id, s => s with { LastRemotePath = remote, LastLocalPath = local });

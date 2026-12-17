@@ -426,6 +426,7 @@ internal sealed class FtpSession
         if (from == null) { await ReplyAsync(503, "Send RNFR first.", ct); return; }
         if (Resolve(arg) is not { } to || Fs.Stat(to) != null) { await ReplyAsync(553, "Target name not allowed or exists.", ct); return; }
         Fs.Move(from, to, overwrite: false);
+        _server.Wrote(to, FileWriteStage.Completed);
         _server.Options.WriteLog?.Record(_user!.Name, _remote.Address, "RNTO", _renameFromVirtual ?? "?", Virtual(arg));
         await ReplyAsync(250, "Renamed.", ct);
     }
@@ -662,9 +663,17 @@ internal sealed class FtpSession
             return;
         }
 
-        bool ok;
-        await using (file)
-            ok = await TransferAsync($"⬆ {arg}", data, file, ct);
+        _server.Wrote(p, FileWriteStage.Started);
+        var ok = false;
+        try
+        {
+            await using (file)
+                ok = await TransferAsync($"⬆ {arg}", data, file, ct);
+        }
+        finally
+        {
+            _server.Wrote(p, ok ? FileWriteStage.Completed : FileWriteStage.Incomplete);
+        }
         Record(ok ? (append ? "APPE" : "STOR") : (append ? "APPE (incomplete)" : "STOR (incomplete)"), arg);
         await ReplyTransferResultAsync(ok, ct); // only after the file handle is closed
     }

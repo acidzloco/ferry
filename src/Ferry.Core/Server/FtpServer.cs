@@ -49,6 +49,8 @@ public sealed class FtpServer : IAsyncDisposable
 
     public event Action<SessionInfo>? SessionChanged;
     public event Action<string>? Activity;
+    /// <summary>Files written by clients (raised on the session's thread; keep handlers short and non-throwing).</summary>
+    public event Action<FileWriteEvent>? FileWrite;
 
     public Task StartAsync(CancellationToken ct)
     {
@@ -98,6 +100,12 @@ public sealed class FtpServer : IAsyncDisposable
     internal void Log(string message) => Activity?.Invoke(message);
 
     internal void Changed(FtpSession s) => SessionChanged?.Invoke(s.Info);
+
+    internal void Wrote(string physicalPath, FileWriteStage stage)
+    {
+        try { FileWrite?.Invoke(new FileWriteEvent(Path.GetFullPath(physicalPath), stage)); }
+        catch (Exception) { /* a listener's bug must never break an upload */ }
+    }
 
     /// <summary>Held while a session checks the per-account limits and takes its user, so two logins can't both slip in.</summary>
     internal Lock LoginGate { get; } = new();

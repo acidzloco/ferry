@@ -55,8 +55,10 @@ public sealed class McpPipeHost(Func<Stream, int, CancellationToken, Task> serve
                 await serve(server, pid, ct);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { break; }
-            catch (Exception e) when (e is IOException or ObjectDisposedException or UnauthorizedAccessException)
+            catch (Exception)
             {
+                // A broken pipe, or a bug while serving one session: that session is over, the listener goes on (the
+                // switch says on, so something must be listening).
                 if (ct.IsCancellationRequested) break;
                 try { await Task.Delay(200, ct); } catch (OperationCanceledException) { break; } // don't spin on a broken pipe
             }

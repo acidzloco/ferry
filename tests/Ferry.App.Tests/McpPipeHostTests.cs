@@ -33,6 +33,25 @@ public class McpPipeHostTests
     }
 
     [Fact]
+    public async Task A_connection_whose_serving_throws_does_not_end_the_listener()
+    {
+        // A bug in one session (SDK, JSON, a store error) must not leave the switch on with nothing listening.
+        var name = UniqueName();
+        var served = 0;
+        await using var host = new McpPipeHost((_, _, _) => { Interlocked.Increment(ref served); throw new InvalidOperationException("bug"); },
+            name, maxInstances: 1);
+        host.Start();
+        for (var i = 0; i < 3; i++)
+        {
+            using var c = Client(name);
+            await c.ConnectAsync(5000, TestContext.Current.CancellationToken);
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            while (Volatile.Read(ref served) <= i && sw.ElapsedMilliseconds < 5000) await Task.Delay(10, TestContext.Current.CancellationToken);
+        }
+        Assert.Equal(3, served);
+    }
+
+    [Fact]
     public async Task Reports_the_connecting_process_id()
     {
         var name = UniqueName();

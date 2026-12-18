@@ -9,18 +9,19 @@
     <UseSystemResourceKeys>true</UseSystemResourceKeys>
     <Product>Ferry</Product>
   </PropertyGroup>
-  <!-- Published as one trimmed self-contained file (not NativeAOT: the AOT compiler this SDK carries, 10.0.7, is under
-       GHSA-p3jp-9v83-76w9 and the patched one needs a newer SDK — see SECURITY.md). -->
-  <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
-    <SelfContained>true</SelfContained>
-    <PublishSingleFile>true</PublishSingleFile>
-    <PublishTrimmed>true</PublishTrimmed>
-    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
-    <DebugType>none</DebugType>
+  <!-- Published as one NativeAOT file (0.10.0, built with SDK 10.0.405: ILCompiler and runtime 10.0.16, patched for
+       GHSA-p3jp-9v83-76w9 / CVE-2026-111497). PublishAot also runs the AOT/trim analyzers on every build. -->
+  <PropertyGroup>
+    <PublishAot>true</PublishAot>
+    <OptimizationPreference>Size</OptimizationPreference>
+    <StackTraceSupport>false</StackTraceSupport>
     <DebuggerSupport>false</DebuggerSupport>
     <EventSourceSupport>false</EventSourceSupport>
     <MetricsSupport>false</MetricsSupport>
     <HttpActivityPropagationSupport>false</HttpActivityPropagationSupport>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
+    <DebugType>none</DebugType>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\Ferry.Core\Ai\McpPipeName.cs" Link="McpPipeName.cs" />

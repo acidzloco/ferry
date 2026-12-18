@@ -100,3 +100,9 @@ Final: minor (deferred): editing an AI site's host/credentials keeps the open AI
 Final: minor (deferred): remote destination keys are case-sensitive even for Windows-hosted servers
 Final: minor (deferred): PushServiceTests.Reading_held_files_never_walks_the_staging_folder failed once under full Core load (0/6 alone) — pre-existing, Push held cache vs background rescan
 Final: test build publish/win-x64-0.10.0 = 0.10.0+46e2e93 (Ferry.exe d8c2713d…f814, ferry-mcp.exe c1d7dd0c…572b); suite Release 233/702/338 green, 0 warnings, vuln scan clean
+
+## After the owner's checks (2026-12-18)
+Owner: live real-use test PASSED with a Python MCP probe against publish/win-x64-0.10.0 (details with the owner). Still open on the README "AI helpers (real use)" checklist: PS5 listing during a Push; a big download + "Stop AI helpers" from the tray mid-transfer.
+Owner: machine .NET SDK updated to 10.0.405 (runtimes 10.0.16, patched for CVE-2026-111497) — closes the Task 10 OWNER ITEM.
+Rebuild: Ruling: ferry-mcp.exe is now NativeAOT (PublishAot, OptimizationPreference=Size; ILCompiler 10.0.16, no NU1903) — 1.49 MB instead of 10.8 MB; checked by hand on the published exe: "not running" text + exit 1, and bytes both ways through a CurrentUserOnly test pipe. Needs the VS C++ build tools with vswhere.exe on PATH (README says so) — cost if wrong: a build machine without them falls back to editing the csproj back to the trimmed single file.
+Rebuild: Release 0 warnings; tests 233/702/338 green; vuln scan 10/10 clean (SDK 10.0.405).

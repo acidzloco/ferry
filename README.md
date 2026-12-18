@@ -24,7 +24,9 @@ dotnet publish src/Ferry.McpShim -c Release -r win-x64 -o publish/win-x64
 ```
 
 → `publish/win-x64/Ferry.exe` (one file, ~54 MB, no .NET install needed) and, for AI helpers, `ferry-mcp.exe` in the
-**same folder** (one file, ~10 MB). Or run from source:
+**same folder** (one NativeAOT file, ~1.5 MB). Build with .NET SDK 10.0.405 or later (runtime 10.0.16, patched for
+CVE-2026-111497); the shim's NativeAOT step also needs the Visual Studio C++ build tools ("Desktop development with
+C++") and `vswhere.exe` on PATH. Or run from source:
 `dotnet run --project src/Ferry.Desktop`. Settings, sites, server users and the server certificate live in
 `%AppData%\Ferry\`; saved passwords are encrypted with Windows DPAPI (`secrets.dat`, readable only by your
 Windows account).

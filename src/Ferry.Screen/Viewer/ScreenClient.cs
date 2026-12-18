@@ -35,7 +35,8 @@ public sealed class ScreenEndedException(string reason) : IOException($"Screen s
 /// first when the host offers it; acks every frame after the consumer has taken it, plus a heartbeat every 2 s.
 /// </summary>
 public sealed class ScreenClient(string host, int port, string? pinnedFingerprint, ICertificateTrust trust,
-    IDeviceSigner identity, string deviceName, bool wantAudio = false) : IScreenConnection
+    IDeviceSigner identity, string deviceName, bool wantAudio = false, bool wantMonitors = false, bool wantControl = false)
+    : IScreenConnection
 {
     private static readonly TimeSpan Heartbeat = TimeSpan.FromSeconds(2);
     private readonly SemaphoreSlim _write = new(1, 1);
@@ -60,6 +61,15 @@ public sealed class ScreenClient(string host, int port, string? pinnedFingerprin
     public event Action<bool>? PausedChanged;
     public event Action<AudioState>? AudioStateChanged;
     public event Action<Audio>? AudioReceived;
+    public event Action<MonitorList>? MonitorsChanged;
+    public event Action<ControlState>? ControlChanged;
+
+    /// <summary>The last monitor list the host sent (null: no picker offered).</summary>
+    public MonitorList? Monitors { get; private set; }
+
+    /// <summary>The host allows control right now.</summary>
+    public bool ControlAllowed => _control?.Allowed == true;
+    private volatile ControlState? _control;
 
     public async Task<VideoConfig> ConnectAsync(ScreenCredentials credentials, IProgress<string>? status, CancellationToken ct)
     {
@@ -93,7 +103,14 @@ public sealed class ScreenClient(string host, int port, string? pinnedFingerprin
             AcceptedFingerprint = seen;
         }
 
-        await SendAsync(new Hello(ScreenProtocol.Version, deviceName, identity.PublicKey) { Features = wantAudio ? [ScreenProtocol.FeaturePaused, ScreenProtocol.FeatureAudio] : [ScreenProtocol.FeaturePaused] }, ct);
+        string[] features =
+        [
+            ScreenProtocol.FeaturePaused,
+            .. wantAudio ? [ScreenProtocol.FeatureAudio] : Array.Empty<string>(),
+            .. wantMonitors ? [ScreenProtocol.FeatureMonitors] : Array.Empty<string>(),
+            .. wantControl ? [ScreenProtocol.FeatureControl] : Array.Empty<string>(),
+        ];
+        await SendAsync(new Hello(ScreenProtocol.Version, deviceName, identity.PublicKey) { Features = features }, ct);
         var first = await ScreenCodec.ReadAsync(_ssl, ct);
         var challenge = first switch
         {
@@ -153,6 +170,16 @@ public sealed class ScreenClient(string host, int port, string? pinnedFingerprin
                 {
                     case Audio a: AudioReceived?.Invoke(a); break;
                     case AudioState st: AudioStateChanged?.Invoke(st); break;
+                    case MonitorList list when wantMonitors:
+                        Monitors = list;
+                        MonitorsChanged?.Invoke(list);
+                        break;
+                    case ControlState control when wantControl:
+                        _control = control;
+                        ControlChanged?.Invoke(control);
+                        break;
+                    case MonitorList or ControlState:
+                        throw new ScreenProtocolException($"Unexpected {m.GetType().Name}: this viewer did not ask for it.");
                     default:
                         _inbox.Write(m);
                         if (m is Bye) { _inbox.Complete(); return; }
@@ -208,6 +235,17 @@ public sealed class ScreenClient(string host, int port, string? pinnedFingerprin
     }
 
     public Task RequestKeyframeAsync(CancellationToken ct) => SendAsync(new RequestKeyframe(), ct);
+
+    public Task SelectMonitorAsync(int index, CancellationToken ct) =>
+        Monitors is { CanChoose: true } ? SendAsync(new SelectMonitor(index), ct) : Task.CompletedTask;
+
+    public Task SendInputAsync(ScreenMessage input, CancellationToken ct)
+    {
+        if (input is not (Pointer or Key or ReleaseAll)) throw new ArgumentException("Only Pointer, Key or ReleaseAll.", nameof(input));
+        // Only while allowed: input sent after a stop is dropped by the host anyway, and a host that never offered
+        // control (an old one) would close the connection on a type it doesn't know.
+        return ControlAllowed ? SendAsync(input, ct) : Task.CompletedTask;
+    }
 
     private async Task HeartbeatAsync(CancellationToken ct)
     {

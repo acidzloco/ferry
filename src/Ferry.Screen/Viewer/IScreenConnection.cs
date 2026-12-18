@@ -28,4 +28,25 @@ public interface IScreenConnection : IAsyncDisposable
     IAsyncEnumerable<EncodedFrame> FramesAsync(CancellationToken ct);
 
     Task RequestKeyframeAsync(CancellationToken ct);
+
+    // ---- remote screen v2 (defaults: a connection without the features, e.g. fakes written before v2) ----
+
+    /// <summary>The host sent a new monitor list (raised on the network reader).</summary>
+    event Action<MonitorList>? MonitorsChanged { add { } remove { } }
+
+    /// <summary>The host allowed or stopped control (raised on the network reader).</summary>
+    event Action<ControlState>? ControlChanged { add { } remove { } }
+
+    /// <summary>The last monitor list, or null when the host offers no picker (old host, or the viewer didn't ask).</summary>
+    MonitorList? Monitors => null;
+
+    /// <summary>The host allows control right now.</summary>
+    bool ControlAllowed => false;
+
+    /// <summary>Asks for a monitor (−1 = all). Ignored unless the host sent a monitor list.</summary>
+    Task SelectMonitorAsync(int index, CancellationToken ct) => Task.CompletedTask;
+
+    /// <summary>A <see cref="Pointer"/>, <see cref="Key"/> or <see cref="ReleaseAll"/>. Not sent unless the host has
+    /// offered control (an old host would close the connection on an unknown type).</summary>
+    Task SendInputAsync(ScreenMessage input, CancellationToken ct) => Task.CompletedTask;
 }

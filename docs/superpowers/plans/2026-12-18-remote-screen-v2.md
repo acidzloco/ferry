@@ -54,3 +54,6 @@ After each task: the touched test project green; at the end the full suite green
 | 13 | Old Ferry 0.11 viewer → new host, and new viewer → old 0.11 host | Both connect and stream; no picker / control UI appears |
 | 14 | Phone (Android) viewer on the new host with the setting on | Picker works on the phone; no control option anywhere |
 | 15 | Click in the black bars of the viewer (window wider than the picture) | Nothing is clicked on the host |
+| 16 | Allow control, laptop presses **Win+L**; unlock the host, then type in Notepad on the host itself | Win key is not stuck (letters type normally, no Start menu shortcuts) — a key-up sent to the secure desktop can be lost |
+| 17 | Allow control, laptop drags a window, host presses **Ctrl+Alt+F12** mid-drag | Drag ends; the host's own cursor does not jump |
+| 18 | Allow control, switch monitors from the laptop a few times | Control stays on (no "screen locked" message on a switch) |

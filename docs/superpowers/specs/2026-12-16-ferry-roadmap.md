@@ -80,7 +80,8 @@ Not designed yet: each gets a design doc and the owner's approval before code.
    - Console-side setup for PS5 Remote Play (offline activation, chiaki account id, PIN): `docs/PS5-REMOTE-PLAY.md`.
    - Android 11+ package visibility: detecting another app needs a `<queries>` entry per package in the manifest (not a
      permission; the manifest test's allowed list stays the same). Package names to confirm when designing.
-2. **Remote screen v2.**
+2. **Remote screen v2.** — *Built 2026-12-18 (local commits, owner's two-PC checklist pending):* design
+   `2026-12-18-remote-screen-v2-design.md`, plan + checklist `plans/2026-12-18-remote-screen-v2.md`.
    - **Viewer-side monitor picker**: new host policy "All monitors — viewer may choose"; the viewer sends a
      `SelectMonitor` message and the host switches capture (the existing monitor-switch path, which already resets
      timing). Feature-flagged in the handshake: a host or viewer that doesn't announce it gets today's behaviour, so

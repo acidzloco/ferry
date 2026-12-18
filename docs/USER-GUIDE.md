@@ -84,7 +84,8 @@ folder, then to Sites; on Sites it leaves Ferry.
 
 ## 3. Remote screen
 
-View another PC's screen — **view only**, no mouse or keyboard control. Built into Ferry, nothing else to install.
+View another PC's screen. View only, unless the host allows control **for that session** — there is no "always allow"
+for the mouse and keyboard. Built into Ferry, nothing else to install.
 
 ![Remote screen](screenshots/screen.png)
 
@@ -95,12 +96,21 @@ View another PC's screen — **view only**, no mouse or keyboard control. Built 
 - **Who can sign in**: a Ferry server user of that PC, or a one-time **share code** (*New share code*: 6 digits,
   5 minutes, one use) for a guest.
 - **Share sound** (optional): viewers hear what the PC plays — never the microphone.
+- **Viewer may choose monitor** (optional, only while sharing *All monitors*): the viewer gets a monitor picker.
 - While someone watches, a notice in the corner says who, with **Stop sharing**. The remote screen port is **2122**.
+- **Allow control for this session** (on the page while a PC viewer is watching): that viewer may use your mouse and
+  keyboard until the session ends. It is off again next time. The notice then says "… is controlling your mouse and
+  keyboard" and has **Stop control**; **Ctrl+Alt+F12** stops it at once too, and so does locking the screen. When you
+  move your own mouse, yours wins. Ctrl+Alt+Del, UAC prompts and programs running as administrator can't be controlled.
 
 **From another PC:** *Sites* → the PC's card → *View screen*. **From the phone:** *Sites* → the PC's card → *Screen*.
 The first time you sign in (server user or share code) and the host clicks Allow; after *Always allow this device* the
 phone comes straight in next time. On the phone the picture turns landscape; pinch to zoom, double-tap to fit,
-*Mute* for the sound.
+*Mute* for the sound. If the host lets you, pick a monitor from the header (PC and phone).
+
+**Controlling (PC viewer only):** when the host allows it, the header shows *Control on*. Point into the picture and
+click and type as on the host; clicks in the black bars do nothing, and keys go to the host only while the pointer is
+over the picture. Win key, Alt+Tab and Ctrl+Alt+Del stay with your own PC. The phone is view only.
 
 ![Phone viewer](screenshots/android-viewer.png)
 

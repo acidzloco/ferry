@@ -45,7 +45,7 @@ Windows account).
 ## Ferry for Android (0.11.0, test build)
 
 The phone app is a **client**: Sites, Files (Phone | Remote), Queue and Settings, the PS5 browse preset and the remote
-screen viewer with sound (view only). It connects to Ferry on the PC (FTPS, key login for the screen), any FTP/FTPS/SFTP
+screen viewer with sound and the monitor picker (view only: the phone never asks for control). It connects to Ferry on the PC (FTPS, key login for the screen), any FTP/FTPS/SFTP
 server and the PS5's ftpsrv. It has **no server, no Push and no AI helpers**, and it never asks for the microphone,
 camera or screen capture. Android 11 (API 30) or later, arm64.
 
@@ -113,9 +113,10 @@ only your phone's run counts.
 - Logs: `%AppData%\Ferry\logs\ferry.log` (rotated at 1 MB, 5 files, passwords and tokens masked).
 - Start with Windows runs after you sign in, not before (no Windows service yet).
 
-## Remote screen (view only)
+## Remote screen
 
-Watch another PC's screen from Ferry, PC to PC. **View only: no mouse or keyboard control yet** (that is v2).
+Watch another PC's screen from Ferry, PC to PC — view only unless the host allows control **for that session**
+(there is no "always allow" for input). The viewer may pick a monitor if the host lets it.
 Built in, nothing else to install: Windows' own screen capture (DXGI) and H.264 (Media Foundation; the GPU
 encoder when there is one).
 
@@ -135,6 +136,18 @@ encoder when there is one).
 - Connections that haven't signed in are limited (3 per address, 8 in all); an unanswered connection can't block
   the one viewer slot.
 - **Share**: all monitors (side by side, as Windows arranges them) or one monitor. **Port** 2122 (FTP uses 2121).
+- **Viewer may choose monitor** (saved, off by default; only while sharing *All monitors* — your choice is the limit):
+  the viewer gets a picker (all monitors or one) in its window. Untick it, or pick one monitor yourself, and the
+  picture follows your choice again. The log notes each switch.
+- **Allow control for this session** (on the live-session card, only when the viewer can take control): the viewer
+  uses this PC's mouse and keyboard. **Off at the start of every session, never saved, no "always allow".** While it is
+  on, the corner notice and tray say "*Laptop* is controlling your mouse and keyboard — Ctrl+Alt+F12 stops", with a
+  **Stop control** button. **Ctrl+Alt+F12** on this PC stops it at once, as do Stop control, Stop sharing, a locked
+  screen (allow again after unlocking) and the session ending. Your own mouse wins: for ½ s after you move it, the
+  viewer's moves and clicks are dropped. Keys held by the viewer are lifted when control stops or the viewer leaves (no
+  stuck Ctrl). Not reachable: Ctrl+Alt+Del, UAC prompts, the sign-in screen and windows of programs running as
+  administrator (Windows blocks injected input there). The log says when control started and stopped, never what was
+  typed. AI helpers never get input control.
 - **Trusted networks only**: this PC, your home network and Tailscale can ask; anything else is refused,
   even if the FTP server is set to accept from anywhere. From outside, use Tailscale (section below).
 - Locked screen, UAC prompts and the sign-in screen are never shown. A short one is waited out (the viewer
@@ -149,6 +162,10 @@ Save the host as a site (its FTP login is reused; *Screen port* in the site edit
 certificate fingerprint against the host's Server page; it is remembered for that site. If the host doesn't
 know this device yet you sign in (Ferry user or share code), then wait for the host to allow. The window
 shows fps, Mbit/s and lag; *Refresh* asks for a fresh full picture; closing it ends the session.
+If the host lets you choose, a **monitor picker** sits in the header. When the host allows control, a chip says
+*Control on*: point into the picture and the host's mouse and keyboard follow (clicks in the black bars do nothing;
+keys go to the host only while the pointer is over the picture). Win key, Alt+Tab and Ctrl+Alt+Del stay with your own
+PC. Switching to another window lifts any keys you were holding on the host.
 
 **Sound (optional, off by default)**
 
@@ -377,6 +394,13 @@ commands, see or control the screen, or reach anything you didn't add.
 - [ ] Share code on a second device: wrong code 3 times → code is burnt; new code works once only.
 - [ ] Stop sharing from the page and from the tray; turn mode Off mid-stream → viewer told, nothing listens on 2122.
 - [ ] Tailscale from outside (phone hotspot): laptop → 4090's `100.x.y.z` works; the same from a non-Tailscale address is refused.
+
+### Remote screen v2: picker + control (real hardware)
+
+The 18-step two-PC checklist (host = Trading PC, viewer = Laptop) is in
+[the v2 plan](docs/superpowers/plans/2026-12-18-remote-screen-v2.md#owner-checklist--real-two-pc-setup-host--trading-pc-viewer--laptop):
+picker, cursor shape, no input before Allow, navigation keys, no stuck Ctrl, control off on reconnect, Ctrl+Alt+F12,
+host mouse priority, lock, old 0.11 peers both ways, phone picker without control, black bars.
 
 ### Remote screen sound (real hardware)
 

@@ -103,10 +103,11 @@ Viewer: a dropdown in the header ("All monitors", "Monitor 1 — 1920×1080 (mai
   ±1200; `Vk` 1..254 else dropped; `Scan` ≤ 0xFFFF.
 - Queue ≤ 64 events; consecutive `Move`s coalesce (latest wins). Overflow = flood → control stops ("too much input").
 - Moves applied at most every 16 ms (~60 Hz); clicks/keys go straight through, in order, after the move before them.
-- **Held tracker**: keys (vk + extended) and buttons that are down. `ReleaseAll` (viewer message, stop, pause,
+- **Held tracker**: keys (vk + extended — left and right Ctrl are separate) and buttons that are down. A button-up never
+  moves the pointer. `ReleaseAll` (viewer message, stop, pause,
   disconnect, monitor switch) clears the queue and injects key-up / button-up for each held one.
-- **Host mouse priority**: for 500 ms after the host user's own mouse moved, viewer `Move` and `Down` are dropped
-  (`Up` of a held button still goes through, so nothing sticks). Keys are not affected.
+- **Host mouse priority**: for 500 ms after the host user's own mouse moved, viewer `Move`, `Down` and wheel events
+  are dropped (`Up` of a held button still goes through, so nothing sticks). Keys are not affected.
 - **Ctrl+Alt+Del**: a `Delete` down while Ctrl and Alt are held is dropped (Windows ignores injected SAS anyway; this
   keeps it explicit and tested). Win+L is allowed — the host locks, the session pauses, control stops.
 
@@ -185,3 +186,10 @@ Mobile.Tests: the phone's Hello announces `monitors` but not `control`.
 6. **Picker policy has one boolean** (decided) — the ideas doc's three-way choice is not built.
 7. Open: approval-dialog checkbox "also allow control" — not built (one toggle on the page, decided). Could come later
    if the owner finds going to the page slow.
+8. **Viewer `ReleaseAll` is queued in order** (not applied the moment it arrives): a click sent just before it is still
+   delivered, then everything held is lifted. Only when the queue is full is it applied at once. Found while testing.
+9. **Keys go to the host only while the pointer is over the picture (or a button is held)** — the spec's rule, kept
+   strictly: typing with the pointer over the header stays on the viewer PC. If the owner finds this surprising after
+   real use, "while the window is active" is a one-line change (open question).
+10. **The viewer's picker sends at most one `SelectMonitor` per 500 ms itself** (first now, latest after the wait), so
+    quick clicking never hits the host's limit.

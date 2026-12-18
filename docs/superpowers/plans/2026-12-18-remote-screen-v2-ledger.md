@@ -7,18 +7,18 @@ App 356 green, Core 754/759 (5 failures before any change — see "Baseline note
 
 | # | Task | Status | Notes |
 |---|---|---|---|
-| 1 | Protocol | todo | |
-| 2 | InputRouter | todo | |
-| 3 | Viewer helpers | todo | |
-| 4 | Server — monitor picker | todo | |
-| 5 | Server — control | todo | |
-| 6 | Client | todo | |
-| 7 | Windows input | todo | |
-| 8 | App host side | todo | |
-| 9 | App viewer side | todo | |
-| 10 | Mobile | todo | |
-| 11 | Docs | todo | |
-| 12 | Finish + review | todo | |
+| 1 | Protocol | done | 8b643f4 · ScreenCodecV2Tests |
+| 2 | InputRouter | done | 8b643f4 · InputRouterTests |
+| 3 | Viewer helpers | done | 8b643f4 · ViewerInputTests (ViewportMap, queue) |
+| 4 | Server — monitor picker | done | 8b643f4 · ScreenServerV2Tests |
+| 5 | Server — control | done | 8b643f4 · ScreenServerV2Tests |
+| 6 | Client | done | ec75ef8 · ScreenClientV2Tests |
+| 7 | Windows input | done | ec75ef8 · WindowsInputTests (PointerMath, SendInput structs, guard smoke) |
+| 8 | App host side | done | cc7381c · RemoteScreenControlTests |
+| 9 | App viewer side | done | cc7381c · ScreenViewerControlTests, KeyMapTests |
+| 10 | Mobile | done | cc7381c · ViewerTests (Hello has "monitors", never "control") |
+| 11 | Docs | done | README, USER-GUIDE, AUDIT, roadmap, spec §9 |
+| 12 | Finish + review | done | see "Final run" and "Review" below |
 
 ## Baseline notes
 
@@ -27,6 +27,38 @@ App 356 green, Core 754/759 (5 failures before any change — see "Baseline note
   The owner's Ferry (publish\win-x64\Ferry.exe) was running during the run and uses the same default passive range
   40000-40100. Environment, not code; v2 does not touch Ferry.Core. Re-run Core with the owner's Ferry closed.
 
+## Final run (2026-12-18)
+
+- `dotnet build Ferry.sln -c Release`: 0 warnings, 0 errors.
+- Tests: Screen 357, App 398, Mobile 58 green (after the review fixes). Core 754/759: the same 5 `425 No passive port available` as the
+  baseline (the owner's Ferry was running on 40000-40100 again); v2 changes nothing in Ferry.Core.
+- One flaky assertion fixed: "no key code in the log" matched the digits `41` inside the random port / session id;
+  it now matches whole numbers only (Screen and App tests).
+
+## Review (independent reviewer, 2026-12-18) and fixes — all test-first
+
+Gating verified end to end by the reviewer (no input without the per-session Allow; old clients rejected; Version
+still 1; P/Invoke layouts correct). Findings fixed:
+
+| # | Finding | Fix | Test |
+|---|---|---|---|
+| 1 | A monitor switch (fresh hardware encoder, a frame or two empty) or one encoder hiccup revoked control as "screen locked" | Switch resets the pause bookkeeping; control stops only on a real lock or the picture missing ≥ 250 ms ("host screen can't be shown") | `A_lagging_encoder_after_a_switch_or_mid_stream_does_not_stop_control` |
+| 2 | Held keys tracked by VK only: left+right Ctrl (or Enter + numpad Enter) → one stays stuck | Tracker keyed by (VK, extended) | `Left_and_right_versions_of_a_key_are_held_and_lifted_separately` |
+| 3 | Ending a session lifted held keys only when the session task unwound (stuck write / app exit first) | `End` closes control and lifts at once | `Stop_sharing_lifts_held_input_before_it_returns` |
+| 4 | Low-level mouse hook ran handler code that took locks held around SendInput (stall / Windows drops the hook) | Hook hands the event to the thread pool; router/session note the time lock-free | `The_host_mouse_note_never_waits_for_an_injection_in_progress` |
+| 5 | Start/stop race could leave the hotkey+hook running or send "on" after "off" | Guard start/stop and the state message under the control lock (writer queues in call order) | covered by the control tests |
+| 6 | Shown monitor written outside the control lock | Written under it | — |
+| 8 | Lifting a held button moved the host's cursor to the viewer's last spot | Button-up carries no move | `A_button_release_does_not_move_the_pointer` |
+| 9 | Spammed SelectMonitor listed monitors (DXGI) every time | Cheap checks first; at most two listings a second | `Spammed_monitor_picks_do_not_list_the_monitors_every_time` |
+| 10 | Pending monitor switch taken non-atomically | `Interlocked.Exchange` | — |
+| 11a | Hostile `MonitorList` with no list crashed the viewer's UI | Sanitised (null, null entries, > 16) | `A_broken_monitor_list_from_the_host_shows_no_picker_and_does_not_crash` |
+| 11b | Input right after a switch mapped to the old picture's shape | Picture shape taken from the new VideoConfig at once | `After_a_monitor_switch_input_maps_to_the_new_picture_shape_at_once` |
+| 7 | A key-up lost to the secure desktop (Win+L) could leave Win stuck | Not reproducible without hardware: owner checklist row 16 | — |
+
 ## Deviations from the spec
+
+- Listed in the spec §9 (items 1-10): no Cursor message, ControlRevoked merged into ControlState, pause revokes,
+  local cursor visible, Scan=0, one boolean policy, no approval-dialog checkbox, viewer ReleaseAll queued in order,
+  keys only while the pointer is over the picture, viewer-side SelectMonitor pacing.
 
 ## Deferred minors

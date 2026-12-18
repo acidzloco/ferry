@@ -7,7 +7,8 @@ format at the bottom. Security reports from outside: see [SECURITY.md](SECURITY.
 ## What Ferry is
 
 One app with **both** an FTP/FTPS/SFTP client and an FTP/FTPS server (never two apps), plus **remote screen**: a host
-shares its screen (and, if switched on, what it plays — never the microphone) to a viewer over TLS, view-only.
+shares its screen (and, if switched on, what it plays — never the microphone) to a viewer over TLS; view-only unless the
+host allows input control for that one session (v2, 0.12).
 Windows now, Android next, macOS later. Use cases: PC ↔ PC on the LAN, phone outside the house → home PC over
 Tailscale, PC → PS5 running nexHEN's `ftpsrv` (plain FTP, port 2121, one connection).
 
@@ -27,6 +28,7 @@ Tailscale, PC → PS5 running nexHEN's `ftpsrv` (plain FTP, port 2121, one conne
 | `src/Ferry.Screen/Host/ScreenServer.cs` | Remote screen host: auth (device key / password / one-time code), approval, flow control, sound on/off. |
 | `src/Ferry.Screen/Viewer/{ScreenClient,FrameInbox,AvSync}.cs` | Viewer: bounded inbox, A/V sync, lag readout. |
 | `src/Ferry.Screen.Windows/` | Desktop Duplication capture, Media Foundation H.264, WASAPI loopback / playback. |
+| `src/Ferry.Screen/Host/InputRouter.cs`, `src/Ferry.Screen.Windows/Input/` | v2 input: validation, held-key tracker, caps (64 queued, ~60 Hz moves), host-mouse priority; SendInput, stop hotkey Ctrl+Alt+F12, monitor list. |
 | `src/Ferry.Desktop/{DpapiSecretStore.cs,app.manifest}` | Saved secrets (DPAPI, current user); runs asInvoker. |
 | `src/Ferry.Core/Ai/` | AI helpers (0.10.0): `AiReach` + `AiPaths` + `JailedFileSystem` (reach and path rules), `AiHelpers*.cs` (the tools: prepare → lock → one popup → queue), `McpBinding` (MCP SDK, nine tools), `AiHelpersHost` (sessions, first connect, kill switch), `AiClientResolver` (who is calling), `DestinationLocks`, `AiIdempotency`, `AiAudit`. **High risk.** |
 | `src/Ferry.Desktop/McpPipeHost.cs`, `src/Ferry.McpShim/` | The pipe (current user only, exists only while on) and the stdio shim. |
@@ -70,7 +72,13 @@ Every line has tests; the 0.8.0 audit added the ones marked ★.
 
 **Remote screen**
 12. Nobody views without signing in (device key, Ferry user, or a one-time 5-minute code) **and**, unless the device was
-    allowed before, the host clicking Allow. View-only: the viewer sends no input.
+    allowed before, the host clicking Allow. View-only by default: the host injects nothing unless the host user turned
+    on *Allow control for this session* for **this** session (never saved, never "always allow", off again on every
+    new session, after a pause/lock, Stop control, Ctrl+Alt+F12, Stop sharing, or input flood). Input messages from a
+    viewer that didn't announce `"control"`, or while control is off, are dropped; an `Up` is only injected for a key
+    or button the viewer pressed, and every held one is lifted when control ends ★. A viewer only switches monitors
+    when the host allows it, within the host's own choice ★. Logs say when control started/stopped and which monitor
+    is shown — never key codes or positions ★.
 13. Sound is off by default, is what the PC plays (never the microphone), stops whenever the picture pauses — lock, UAC,
     or a short capture loss ★ — and is never saved to disk.
 14. A broken or hostile host can't exhaust the viewer's memory: the incoming queue is capped (64 frames / 48 MB, control
@@ -142,8 +150,9 @@ Every line has tests; the 0.8.0 audit added the ones marked ★.
 
 ## Rules for later features (decided now)
 
-- **Input control (v2 remote screen):** Allow is per session only — never "always allow" control; a visible banner
-  and a hotkey on the host stop it at once; off unless the host turns it on for that session.
+- **Input control (v2 remote screen, built in 0.12):** Allow is per session only — never "always allow" control; a
+  visible banner and a hotkey on the host stop it at once; off unless the host turns it on for that session. The phone
+  viewer never asks for control.
 - **AI helpers / MCP:** never get input-control or command-execution tools; file access only through the same jail,
   read-only flag and write log as an FTP user, and only after the owner turns it on.
 - **Recommended share:** an empty folder made for sharing (e.g. `C:\FerryShare`), not the Desktop, Startup or profile.
@@ -164,6 +173,13 @@ Every line has tests; the 0.8.0 audit added the ones marked ★.
 - **Loopback counts as local.** A local tunnel (ngrok etc.) on the PC makes outside clients look local, so the TLS
   rules don't apply. Running such a tunnel is the owner's choice.
 - **Remote screen on an untrusted network.** It is meant for the home network / Tailscale; the default refuses others.
+- **While control is on, the viewer acts as the host user.** Anything the host user could do with mouse and keyboard
+  (open a terminal, read files on screen, send messages) the viewer can do until control stops. That is the feature; the
+  guards are per-session Allow, the visible banner, Ctrl+Alt+F12 and host-mouse priority.
+- **UIPI limits control.** Ferry runs unelevated, so Windows drops its injected input to elevated windows, UAC prompts
+  and the secure desktop (Ctrl+Alt+Del can't be sent; Ferry also drops it explicitly). Not a bug to report.
+- **Stop hotkey taken.** If another program owns Ctrl+Alt+F12, control still works; the log says so and the banner's
+  Stop control is the way to stop it.
 - **Username timing / success resets the address's failure count.** Low value without a password oracle.
 - **The owner can switch off "require TLS outside the LAN"** — then clear data is allowed too (consistent with the switch).
 - **AI helpers: identification, not authentication.** The pipe is current-user only, so any program running as the

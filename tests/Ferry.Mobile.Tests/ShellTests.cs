@@ -105,7 +105,7 @@ public class ShellTests
     {
         var (shell, dialogs, _) = Make();
         var time = new FakeTimeProvider();
-        var connection = new FakeConnection { OnConnect = _ => throw new ScreenCredentialsRequiredException() };
+        var connection = new FakeConnection { OnConnect = (_, _) => throw new ScreenCredentialsRequiredException() };
         var viewer = Viewer(connection, dialogs, time);
         var opening = shell.OpenViewerAsync(viewer);
         Assert.IsType<ScreenCredentialsSheet>(dialogs.Top);

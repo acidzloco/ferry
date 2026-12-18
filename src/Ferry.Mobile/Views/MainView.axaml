@@ -2,6 +2,8 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Ferry.Mobile.ViewModels"
              xmlns:sheets="using:Ferry.Mobile.Views.Sheets"
+             xmlns:views="using:Ferry.Mobile.Views"
+             xmlns:app="using:Ferry.App.ViewModels"
              x:Class="Ferry.Mobile.Views.MainView"
              x:DataType="vm:ShellViewModel"
              Background="{DynamicResource Ferry.Bg}">
@@ -12,6 +14,9 @@
     <DataTemplate DataType="vm:TrustSheet"><sheets:TrustSheetView /></DataTemplate>
     <DataTemplate DataType="vm:ConflictSheet"><sheets:ConflictSheetView /></DataTemplate>
     <DataTemplate DataType="vm:ScreenCredentialsSheet"><sheets:ScreenCredentialsSheetView /></DataTemplate>
+    <DataTemplate DataType="vm:SiteEditorSheet"><sheets:SiteEditorSheetView /></DataTemplate>
+    <DataTemplate DataType="app:SitesViewModel"><views:SitesView /></DataTemplate>
+    <DataTemplate DataType="app:ScreenViewerViewModel"><views:ViewerView /></DataTemplate>
   </UserControl.DataTemplates>
   <Panel>
     <Grid RowDefinitions="*,Auto" IsVisible="{Binding !HasOverlay}">

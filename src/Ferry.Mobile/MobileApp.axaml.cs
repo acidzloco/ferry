@@ -11,7 +11,7 @@ public partial class MobileApp : Application
     public static Func<IPlatform>? PlatformFactory { get; set; }
 
     /// <summary>The running app's services (null in tests, which build their own).</summary>
-    public MobileServices? Services { get; private set; }
+    public MobileComposition? Services { get; private set; }
 
     public override void Initialize() => AvaloniaXamlLoader.Load(this);
 
@@ -19,7 +19,7 @@ public partial class MobileApp : Application
     {
         if (ApplicationLifetime is ISingleViewApplicationLifetime single && PlatformFactory?.Invoke() is { } platform)
         {
-            var services = Services = new MobileServices(platform);
+            var services = Services = new MobileComposition(platform);
             single.MainView = services.CreateMainView();
             if (TryGetFeature(typeof(IActivatableLifetime)) is IActivatableLifetime life)
                 life.Deactivated += (_, e) => { if (e.Kind == ActivationKind.Background) services.Shell.OnBackgrounded(); };

@@ -58,10 +58,19 @@ public sealed partial class SiteEditorViewModel : ObservableObject
     public IReadOnlyList<SiteKind> Kinds { get; } = Enum.GetValues<SiteKind>();
     public bool IsSftp => Protocol == Protocol.Sftp;
 
+    /// <summary>False on the phone: Push, its staging folder and AI helpers are PC features, so those fields are hidden
+    /// and neither checked nor saved (a desktop site edited on the phone keeps them).</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsValid))] public partial bool PushAvailable { get; set; } = true;
+
     public bool IsValid => !string.IsNullOrWhiteSpace(Name) && !string.IsNullOrWhiteSpace(Host)
         && Port is >= 1 and <= 65535 && MaxConnections is >= 1 and <= 8 && ScreenPort is >= 1 and <= 65535
-        && (!IsPs5 || (!string.IsNullOrWhiteSpace(StagingFolder) && PushTargetError == null))
-        && AiRemoteFolderError == null;
+        && (!IsPs5 || !PushAvailable || (!string.IsNullOrWhiteSpace(StagingFolder) && PushTargetError == null))
+        && (!PushAvailable || AiRemoteFolderError == null);
+
+    partial void OnPushAvailableChanged(bool value)
+    {
+        if (!value && !_stagingTyped) SetStaging(""); // no PC folder is suggested (or created) on the phone
+    }
 
     public static SiteEditorViewModel New() => new();
 
@@ -117,19 +126,19 @@ public sealed partial class SiteEditorViewModel : ObservableObject
 
     partial void OnNameChanged(string value)
     {
-        if (!_stagingTyped) SetStaging(StagingPaths.DefaultFor(value)); // the default follows the name until edited
+        if (!_stagingTyped && PushAvailable) SetStaging(StagingPaths.DefaultFor(value)); // the default follows the name until edited
     }
 
     partial void OnKindChanged(SiteKind value)
     {
-        if (value == SiteKind.PS5 && !_stagingTyped) SetStaging(StagingPaths.DefaultFor(Name));
+        if (value == SiteKind.PS5 && !_stagingTyped && PushAvailable) SetStaging(StagingPaths.DefaultFor(Name));
         if (value == SiteKind.PS5 && string.IsNullOrWhiteSpace(AiRemoteFolder)) AiRemoteFolder = PushTarget;
     }
 
     /// <summary>Creates the staging folder (PS5). Returns an error to show, or null.</summary>
     public string? EnsureStagingFolder()
     {
-        if (!IsPs5) return null;
+        if (!IsPs5 || !PushAvailable) return null;
         try
         {
             Directory.CreateDirectory(StagingFolder.Trim());

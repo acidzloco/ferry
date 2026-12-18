@@ -1,0 +1,148 @@
+using System.Runtime.InteropServices;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
+using Ferry.Screen.Viewer;
+
+namespace Ferry.Mobile.Views;
+
+/// <summary>
+/// The remote picture: fits the page; pinch zooms 1×–4× around the fingers, one finger drags when zoomed, double-tap fits.
+/// <see cref="Show"/> copies the frame into the bitmap before it returns: the decoder reuses its buffers.
+/// </summary>
+public sealed class ZoomPanImage : Control
+{
+    public const double MaxZoom = 4;
+    private double _pinchStart = 1;
+    private double _zoomAtPinchStart = 1;
+    private Point? _dragFrom;
+
+    public ZoomPanImage()
+    {
+        ClipToBounds = true;
+        GestureRecognizers.Add(new PinchGestureRecognizer());
+        AddHandler(PinchEvent, OnPinch);
+        AddHandler(PinchEndedEvent, (_, _) => _pinchStart = 0);
+        DoubleTapped += (_, _) => Fit();
+    }
+
+    public WriteableBitmap? Bitmap { get; private set; }
+    public double Zoom { get; private set; } = 1;
+    /// <summary>How far the zoomed picture is moved from centred, in view pixels.</summary>
+    public Vector Offset { get; private set; }
+
+    /// <summary>Copies the picture in (synchronously) and redraws.</summary>
+    public void Show(DecodedFrame frame)
+    {
+        if (Bitmap == null || Bitmap.PixelSize.Width != frame.Width || Bitmap.PixelSize.Height != frame.Height)
+        {
+            Bitmap?.Dispose();
+            Bitmap = new WriteableBitmap(new PixelSize(frame.Width, frame.Height), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Opaque);
+        }
+        using (var fb = Bitmap.Lock())
+        {
+            var row = frame.Width * 4;
+            for (var y = 0; y < frame.Height; y++)
+                Marshal.Copy(frame.Bgra, y * row, fb.Address + y * fb.RowBytes, row);
+        }
+        InvalidateVisual();
+    }
+
+    /// <summary>The BGRA bytes of one bitmap pixel (tests).</summary>
+    internal byte[] PixelAt(int x, int y)
+    {
+        var px = new byte[4];
+        using var fb = Bitmap!.Lock();
+        Marshal.Copy(fb.Address + y * fb.RowBytes + x * 4, px, 0, 4);
+        return px;
+    }
+
+    /// <summary>Zooms by <paramref name="factor"/> keeping the point under <paramref name="center"/> (view coordinates) in place.</summary>
+    public void ZoomBy(double factor, Point center)
+    {
+        var zoom = Math.Clamp(Zoom * factor, 1, MaxZoom);
+        var mid = new Point(Bounds.Width / 2, Bounds.Height / 2);
+        // The picture point under the finger stays under it: offset' = c - (c - mid - offset) * zoom'/zoom - mid
+        var rel = center - mid - Offset;
+        Offset = (Vector)(center - mid) - rel * (zoom / Zoom);
+        Zoom = zoom;
+        Clamp();
+        InvalidateVisual();
+    }
+
+    public void PanBy(Vector delta)
+    {
+        if (Zoom <= 1) return;
+        Offset += delta;
+        Clamp();
+        InvalidateVisual();
+    }
+
+    public void Fit()
+    {
+        Zoom = 1;
+        Offset = default;
+        InvalidateVisual();
+    }
+
+    private Rect Fitted()
+    {
+        if (Bitmap == null || Bounds.Width <= 0 || Bounds.Height <= 0) return default;
+        var scale = Math.Min(Bounds.Width / Bitmap.PixelSize.Width, Bounds.Height / Bitmap.PixelSize.Height);
+        var size = new Size(Bitmap.PixelSize.Width * scale, Bitmap.PixelSize.Height * scale);
+        return new Rect(new Point((Bounds.Width - size.Width) / 2, (Bounds.Height - size.Height) / 2), size);
+    }
+
+    private void Clamp()
+    {
+        if (Zoom <= 1) { Offset = default; return; }
+        var fit = Fitted();
+        var maxX = Math.Max(0, (fit.Width * Zoom - Bounds.Width) / 2);
+        var maxY = Math.Max(0, (fit.Height * Zoom - Bounds.Height) / 2);
+        Offset = new Vector(Math.Clamp(Offset.X, -maxX, maxX), Math.Clamp(Offset.Y, -maxY, maxY));
+    }
+
+    private void OnPinch(object? sender, PinchEventArgs e)
+    {
+        if (_pinchStart == 0) { _pinchStart = e.Scale; _zoomAtPinchStart = Zoom; }
+        var origin = e.ScaleOrigin.X <= 1 && e.ScaleOrigin.Y <= 1
+            ? new Point(e.ScaleOrigin.X * Bounds.Width, e.ScaleOrigin.Y * Bounds.Height) // relative origin
+            : e.ScaleOrigin;
+        ZoomBy(_zoomAtPinchStart * (e.Scale / _pinchStart) / Zoom, origin);
+        e.Handled = true;
+    }
+
+    protected override void OnPointerPressed(PointerPressedEventArgs e)
+    {
+        base.OnPointerPressed(e);
+        _dragFrom = e.GetPosition(this);
+    }
+
+    protected override void OnPointerMoved(PointerEventArgs e)
+    {
+        base.OnPointerMoved(e);
+        if (_dragFrom is not { } from) return;
+        var now = e.GetPosition(this);
+        PanBy(now - from);
+        _dragFrom = now;
+    }
+
+    protected override void OnPointerReleased(PointerReleasedEventArgs e)
+    {
+        base.OnPointerReleased(e);
+        _dragFrom = null;
+    }
+
+    public override void Render(DrawingContext context)
+    {
+        context.FillRectangle(Brushes.Black, new Rect(Bounds.Size));
+        if (Bitmap == null) return;
+        var fit = Fitted();
+        var size = new Size(fit.Width * Zoom, fit.Height * Zoom);
+        var topLeft = new Point((Bounds.Width - size.Width) / 2 + Offset.X, (Bounds.Height - size.Height) / 2 + Offset.Y);
+        context.DrawImage(Bitmap, new Rect(Bitmap.Size), new Rect(topLeft, size));
+    }
+}

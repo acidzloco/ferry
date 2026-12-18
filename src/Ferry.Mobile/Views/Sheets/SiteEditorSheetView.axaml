@@ -1,0 +1,41 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Ferry.Mobile.ViewModels"
+             xmlns:remote="using:Ferry.Core.Remote"
+             xmlns:appviews="using:Ferry.App.Views"
+             x:Class="Ferry.Mobile.Views.Sheets.SiteEditorSheetView"
+             x:DataType="vm:SiteEditorSheet">
+  <!-- The phone editor: connection fields only. Push, staging and helper settings are PC features and are not shown. -->
+  <StackPanel Spacing="6">
+    <TextBlock Classes="sheetTitle" Text="{Binding Title}" Margin="0,0,0,8" />
+    <TextBlock Text="Name" />
+    <TextBox Text="{Binding Editor.Name}" />
+    <TextBlock Text="Kind" />
+    <ComboBox ItemsSource="{Binding Editor.Kinds}" SelectedItem="{Binding Editor.Kind}" HorizontalAlignment="Stretch" MinHeight="48" />
+    <TextBlock Text="Protocol" />
+    <ComboBox ItemsSource="{Binding Editor.Protocols}" SelectedItem="{Binding Editor.Protocol}" HorizontalAlignment="Stretch" MinHeight="48">
+      <ComboBox.ItemTemplate>
+        <DataTemplate x:DataType="remote:Protocol">
+          <TextBlock Text="{Binding Converter={x:Static appviews:ProtocolNames.Converter}}" />
+        </DataTemplate>
+      </ComboBox.ItemTemplate>
+    </ComboBox>
+    <TextBlock Text="Host" />
+    <TextBox Text="{Binding Editor.Host}" PlaceholderText="192.168.1.20" />
+    <TextBlock Text="Port" />
+    <TextBox Text="{Binding Editor.Port}" />
+    <TextBlock Text="User" />
+    <TextBox Text="{Binding Editor.User}" />
+    <TextBlock Text="Password" />
+    <TextBox Text="{Binding Editor.Password}" PasswordChar="•" />
+    <TextBlock Text="Start folder" />
+    <TextBox Text="{Binding Editor.Folder}" PlaceholderText="/" />
+    <TextBlock Text="Screen port" IsVisible="{Binding !Editor.IsPs5}" />
+    <TextBox Text="{Binding Editor.ScreenPort}" IsVisible="{Binding !Editor.IsPs5}" />
+    <UniformGrid Columns="2" ColumnSpacing="8" Margin="0,12,0,0">
+      <Button Content="Cancel" HorizontalAlignment="Stretch" Command="{Binding DismissCommand}" />
+      <Button Content="Save" Classes="accent" HorizontalAlignment="Stretch" Command="{Binding SaveCommand}"
+              IsEnabled="{Binding Editor.IsValid}" />
+    </UniformGrid>
+  </StackPanel>
+</UserControl>

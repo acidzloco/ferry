@@ -72,10 +72,12 @@ public sealed class PushHub : IAsyncDisposable
         }
     }
 
-    /// <summary>Turns a PS5 site's Push on or off and keeps it for the next start (the service follows the saved site).</summary>
+    /// <summary>Turns a PS5 site's Push on or off and keeps it for the next start (the service follows the saved site).
+    /// Never on without a staging folder (sites made on the phone have none until edited on the PC).</summary>
     public void SetEnabled(Guid siteId, bool on)
     {
         if (_sites.Sites.FirstOrDefault(s => s.Id == siteId) is not { } site || site.PushEnabled == on) return;
+        if (on && string.IsNullOrWhiteSpace(site.StagingFolder)) return; // a site made on the phone: set a staging folder first
         _sites.UpdatePush(siteId, site.StagingFolder, site.PushTarget, on, site.PushVerifyReadBack);
     }
 

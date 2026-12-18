@@ -94,21 +94,25 @@ public sealed class FakePlatform : IPlatform, IDisposable
 /// <summary>A remote-screen connection that never touches the network.</summary>
 public sealed class FakeConnection : IScreenConnection
 {
-    public event Action<AudioState>? AudioStateChanged { add { } remove { } }
+    public event Action<AudioState>? AudioStateChanged;
     public event Action<Audio>? AudioReceived { add { } remove { } }
     public event Action<VideoConfig>? ConfigChanged { add { } remove { } }
     public event Action<bool>? PausedChanged;
-    public Func<ScreenCredentials, Task<VideoConfig>> OnConnect { get; set; } =
-        _ => Task.FromResult(new VideoConfig("h264", 1280, 720, 30, 4_000_000));
+    public Func<ScreenCredentials, IProgress<string>?, Task<VideoConfig>> OnConnect { get; set; } =
+        (_, _) => Task.FromResult(new VideoConfig("h264", 1280, 720, 30, 4_000_000));
     public Channel<EncodedFrame> Frames { get; } = Channel.CreateUnbounded<EncodedFrame>();
+    public Exception? EndWith { get; set; }
     public string? AcceptedFingerprint { get; set; }
     public bool Disposed;
     public void Pause(bool on) => PausedChanged?.Invoke(on);
-    public Task<VideoConfig> ConnectAsync(ScreenCredentials credentials, IProgress<string>? status, CancellationToken ct) => OnConnect(credentials);
+    public void RaiseAudioState(AudioState state) => AudioStateChanged?.Invoke(state);
+    public void End(Exception e) { EndWith = e; Frames.Writer.TryComplete(); }
+    public Task<VideoConfig> ConnectAsync(ScreenCredentials credentials, IProgress<string>? status, CancellationToken ct) => OnConnect(credentials, status);
     public async IAsyncEnumerable<EncodedFrame> FramesAsync([EnumeratorCancellation] CancellationToken ct)
     {
         while (await Frames.Reader.WaitToReadAsync(ct))
             while (Frames.Reader.TryRead(out var f)) yield return f;
+        if (EndWith != null) throw EndWith;
     }
     public Task RequestKeyframeAsync(CancellationToken ct) => Task.CompletedTask;
     public ValueTask DisposeAsync() { Disposed = true; Frames.Writer.TryComplete(); return ValueTask.CompletedTask; }

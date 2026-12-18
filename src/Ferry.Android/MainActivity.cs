@@ -1,4 +1,6 @@
+using System.Collections.Concurrent;
 using Android.App;
+using Android.Content;
 using Android.Content.PM;
 using Android.OS;
 using Avalonia.Android;
@@ -21,6 +23,47 @@ public sealed class MainActivity : AvaloniaMainActivity
     {
         Current = this;
         base.OnCreate(savedInstanceState);
+    }
+
+    /// <summary>Ferry came back to the front (from the folder picker, system settings, another app).</summary>
+    public static event Action? Resumed;
+
+    private static int _nextRequest = 0x4600;
+    private static readonly ConcurrentDictionary<int, TaskCompletionSource<(Result, Intent?)>> Pending = new();
+
+    /// <summary>Starts a system page and waits for its answer; Canceled when there's no activity.</summary>
+    public static Task<(Result Result, Intent? Data)> StartForResultAsync(Intent intent)
+    {
+        if (Current is not { } activity) return Task.FromResult((Result.Canceled, (Intent?)null));
+        var code = 0x4600 + (Interlocked.Increment(ref _nextRequest) & 0xFF);
+        var wait = new TaskCompletionSource<(Result, Intent?)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Pending[code] = wait;
+        activity.RunOnUiThread(() =>
+        {
+            try
+            {
+#pragma warning disable CS0618, CA1422 // StartActivityForResult: fine for a single-activity app; Avalonia uses it too
+                activity.StartActivityForResult(intent, code);
+#pragma warning restore CS0618, CA1422
+            }
+            catch (ActivityNotFoundException)
+            {
+                if (Pending.TryRemove(code, out var w)) w.TrySetResult((Result.Canceled, null));
+            }
+        });
+        return wait.Task;
+    }
+
+    protected override void OnActivityResult(int requestCode, Result resultCode, Intent? data)
+    {
+        base.OnActivityResult(requestCode, resultCode, data);
+        if (Pending.TryRemove(requestCode, out var wait)) wait.TrySetResult((resultCode, data));
+    }
+
+    protected override void OnResume()
+    {
+        base.OnResume();
+        Resumed?.Invoke();
     }
 
     protected override void OnStop()

@@ -7,6 +7,7 @@ using Ferry.Core.Sites;
 using Ferry.Mobile.Services;
 using Ferry.Screen.Auth;
 using Ferry.Screen.Viewer;
+using Ferry.Android.Platform;
 using Orientation = Ferry.Mobile.Services.Orientation;
 
 namespace Ferry.Android;
@@ -16,9 +17,15 @@ public sealed class AndroidPlatform(Context context) : IPlatform
 {
     public const string FileProviderAuthority = "io.github.acidzloco.ferry.files";
 
-    public ISecretStore Secrets => throw new NotImplementedException("Task 13");
-    public IDeviceSigner DeviceKey => throw new NotImplementedException("Task 13");
-    public IStorageAccess Storage => throw new NotImplementedException("Task 13");
+    private readonly Lazy<ISecretStore> _secrets = new(() =>
+        new SealedSecretFile(new AppPaths(context.FilesDir!.AbsolutePath).Secrets, new KeystoreSealer(),
+            m => new FileLog(new AppPaths(context.FilesDir!.AbsolutePath).Logs).Info(m)));
+    private readonly Lazy<IDeviceSigner> _deviceKey = new(() => new KeystoreDeviceSigner());
+    private readonly Lazy<IStorageAccess> _storage = new(() => new AndroidStorageAccess(context));
+
+    public ISecretStore Secrets => _secrets.Value;
+    public IDeviceSigner DeviceKey => _deviceKey.Value;
+    public IStorageAccess Storage => _storage.Value;
     public Func<IScreenDecoder> Decoder => throw new NotImplementedException("Task 14");
     public Func<IAudioOutput> Audio => throw new NotImplementedException("Task 14");
     public ITransferKeepAlive KeepAlive => throw new NotImplementedException("Task 14");

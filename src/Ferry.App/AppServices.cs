@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using Ferry.App.Services;
 using Ferry.App.ViewModels;
 using Ferry.Core.Server;
@@ -36,8 +36,11 @@ public sealed class AppServices
         Func<IReadOnlyList<string>>? monitors = null, Func<Ferry.Screen.Viewer.IScreenDecoder>? decoder = null,
         Action<ScreenViewerViewModel>? showViewer = null, IAppLauncher? launcher = null, MachineInfo? machine = null,
         Func<Ferry.Screen.Host.IAudioSource>? audioSource = null, Func<Ferry.Screen.Viewer.IAudioOutput>? audioOutput = null,
-        Func<string, int, CancellationToken, Task<Ferry.Core.Push.PreflightResult>>? pushPreflight = null)
+        Func<string, int, CancellationToken, Task<Ferry.Core.Push.PreflightResult>>? pushPreflight = null,
+        Func<Func<Stream, int, CancellationToken, Task>, IAsyncDisposable>? createMcpPipe = null,
+        Ferry.Core.Ai.IProcessInfo? processes = null, TimeProvider? time = null, string? mcpShimPath = null)
     {
+        time ??= TimeProvider.System;
         log ??= new FileLog(paths.Logs);
         startup ??= NoStartup.Instance;
         Directory.CreateDirectory(paths.Root);
@@ -52,12 +55,20 @@ public sealed class AppServices
         void Save(AppSettings s) => self?._settingsStore.Save(s);
         // One connection at a time per PS5, shared by Browse, its queue and Push.
         var leases = new Ferry.Core.Push.SiteLeaseRegistry();
-        var push = new PushHub(sites, leases, paths, sites.Resolve, TimeProvider.System, preflight: pushPreflight);
+        // Where something is being written: shared by Browse, Push and AI helpers, so two never write one file.
+        var locks = new Ferry.Core.Ai.DestinationLocks();
+        var push = new PushHub(sites, leases, paths, sites.Resolve, TimeProvider.System, preflight: pushPreflight, locks: locks);
         push.Log += line => log.Info(line);
-        var serverVm = new ServerViewModel(paths, () => settings, Save, users, ui, dialogs, startup, trust, () => sites.Sites);
+        var writeLog = new WriteLog(paths.ServerWrites); // the FTP server's and the AI helpers' writes, one file
+        var serverVm = new ServerViewModel(paths, () => settings, Save, users, ui, dialogs, startup, trust, () => sites.Sites, writeLog);
+        BrowseViewModel? browse = null;
+        var ai = new AiHelpersService(paths, () => settings, Save, sites, leases, locks, new DialogAiApprover(dialogs, ui), processes,
+            createMcpPipe, () => new Ferry.Core.Ai.AiServerStatus(serverVm.IsRunning, serverVm.IsRunning ? serverVm.ActualPort : 0, serverVm.Sessions.Count),
+            () => browse?.Queue.ActiveCount ?? 0, ui, time, writeLog, mcpShimPath);
+        browse = new BrowseViewModel(sites, dialogs, ticker, () => settings, leases, ui, push, locks, ai.Connections);
         serverVm.ServerChanged += push.AttachServer;
         var main = new MainViewModel(
-            new BrowseViewModel(sites, dialogs, ticker, () => settings, leases, ui, push),
+            browse,
             serverVm,
             new SitesViewModel(sites, dialogs, decoder == null || showViewer == null ? null : (target, savePin, saveMuted) =>
             {
@@ -66,14 +77,26 @@ public sealed class AppServices
                     pin => new Ferry.Screen.Viewer.ScreenClient(target.Host, target.Port, pin, trust, identity.Value, Environment.MachineName,
                         wantAudio: audioOutput != null),
                     decoder, dialogs, ui, savePin, saveMuted: saveMuted, createAudio: audioOutput, log: log));
-            }),
-            new SettingsViewModel(() => settings, Save, applyTheme),
+            }, ai.Connections.DropSiteAsync),
+            new SettingsViewModel(() => settings, Save, applyTheme, ai.IsAvailable ? ai : null, dialogs, path => OpenLog(launcher, path)),
             new RemoteScreenViewModel(paths, () => settings, Save, users, ui, dialogs, log, screenSource, monitors, trust, ticker,
                 audioSource: audioSource),
             m => new OverviewViewModel(m, launcher ?? NoAppLauncher.Instance, machine ?? MachineInfo.Detect(), ui),
-            push);
+            push, ai.IsAvailable ? ai : null);
         self = new AppServices(paths, settings, store, main, log) { _startup = startup };
         return self;
+    }
+
+    /// <summary>Opens the AI helpers log (made empty first if nothing was logged yet).</summary>
+    private static void OpenLog(IAppLauncher? launcher, string path)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            if (!File.Exists(path)) File.WriteAllText(path, "");
+            (launcher ?? NoAppLauncher.Instance).Launch(path);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) { }
     }
 
     /// <summary>A damaged file is kept as *.bad and the app starts with an empty list instead of crashing.</summary>
@@ -107,6 +130,7 @@ public sealed class AppServices
         if (trayLaunch && server.Users.Count > 0) await server.StartCommand.ExecuteAsync(null);
         else await server.AutoStartAsync();
         await Main.Screen!.StartAsync(); // listens again only if the saved mode is not Off
+        if (Main.Ai is { } ai) await ai.StartAsync(); // the pipe comes back only if AI helpers were on
         Log.Info(trayLaunch ? $"Ferry started in the tray (server {(server.IsRunning ? "on" : "off")})" : "Ferry started");
         if (trayLaunch && !server.IsRunning)
         {
@@ -127,6 +151,7 @@ public sealed class AppServices
             await Bounded.RunAsync("disconnect", () => browse.DisconnectCommand.ExecuteAsync(null), Left(), Log);
         if (ExtraShutdownStep is { } extra) await Bounded.RunAsync("extra step", extra, Left(), Log);
         // Push pauses its file (resumed with APPE next start) and lets go of each PS5.
+        if (Main.Ai is { } ai) await Bounded.RunAsync("stop AI helpers", () => ai.DisposeAsync().AsTask(), Left(), Log);
         if (Main.Push is { } push) await Bounded.RunAsync("stop push", () => push.DisposeAsync().AsTask(), Left(), Log);
         await Bounded.RunAsync("stop server", () => Main.Server!.DisposeAsync().AsTask(), Left(), Log);
         await Bounded.RunAsync("stop remote screen", () => Main.Screen!.DisposeAsync().AsTask(), Left(), Log);

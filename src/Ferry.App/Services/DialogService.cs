@@ -1,4 +1,4 @@
-using Avalonia.Controls;
+﻿using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
@@ -12,19 +12,27 @@ using FluentAvalonia.UI.Controls;
 namespace Ferry.App.Services;
 
 /// <summary>Real dialogs (Fluent ContentDialog). One dialog at a time.</summary>
-public sealed class DialogService(Func<TopLevel?> topLevel) : IDialogService
+public sealed class DialogService(Func<TopLevel?> topLevel, TimeProvider? time = null) : IDialogService
 {
     private readonly SemaphoreSlim _one = new(1, 1);
+    private readonly TimeProvider _time = time ?? TimeProvider.System;
 
     /// <summary>A dialog is on screen or waiting to be shown.</summary>
     public bool IsOpen => _one.CurrentCount == 0;
 
     private async Task<FAContentDialogResult> ShowAsync(FAContentDialog dialog, CancellationToken ct = default)
     {
-        if (topLevel() is not { } top) return FAContentDialogResult.None;
-        await _one.WaitAsync();
         try
         {
+            await _one.WaitAsync(ct);
+        }
+        catch (OperationCanceledException)
+        {
+            return FAContentDialogResult.None; // the question stopped mattering while it waited in line: never shown
+        }
+        try
+        {
+            if (topLevel() is not { } top) return FAContentDialogResult.None;
             // Still waiting behind another dialog when the question stopped mattering: don't show a stale one.
             if (ct.IsCancellationRequested) return FAContentDialogResult.None;
             return await dialog.ShowAsync(top);
@@ -194,6 +202,74 @@ public sealed class DialogService(Func<TopLevel?> topLevel) : IDialogService
         FAContentDialogResult.Secondary => Approval.AlwaysAllow,
         _ => Approval.Deny,
     };
+
+    public Task<Ferry.Core.Ai.AiDecision> ApproveAiClientAsync(Ferry.Core.Ai.AiClientIdentity client, CancellationToken ct)
+    {
+        var vm = new AiApprovalViewModel(client, null, _time);
+        return AskAiAsync(vm, new ApproveAiClientDialog { DataContext = vm }, null, ct);
+    }
+
+    public Task<Ferry.Core.Ai.AiDecision> ApproveAiWriteAsync(Ferry.Core.Ai.AiWriteRequest request, CancellationToken ct)
+    {
+        var vm = new AiApprovalViewModel(request.Client, request, _time);
+        return AskAiAsync(vm, new ApproveAiWriteDialog { DataContext = vm }, "Deny & disconnect", ct); // = deny and end this AI's session (the full text doesn't fit the button)
+    }
+
+    /// <summary>
+    /// One AI question. Deny is the default button (Enter and Esc deny); Allow has no focus and stays disabled for
+    /// 1.5 s; the 60 s countdown — and the 1.5 s — start when the dialog opens, not while it waits behind another.
+    /// </summary>
+    private async Task<Ferry.Core.Ai.AiDecision> AskAiAsync(AiApprovalViewModel vm, Control view, string? secondary, CancellationToken ct)
+    {
+        var dialog = new FAContentDialog
+        {
+            Title = vm.Title, Content = view, PrimaryButtonText = "Allow", CloseButtonText = "Deny",
+            DefaultButton = FAContentDialogButton.Close, IsPrimaryButtonEnabled = false,
+        };
+        if (secondary != null) dialog.SecondaryButtonText = secondary;
+        var open = false;
+        var timedOut = false;
+        ITimer? clock = null;
+        void Close()
+        {
+            if (open) dialog.Hide();
+        }
+        vm.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(vm.CanAllow)) dialog.IsPrimaryButtonEnabled = vm.CanAllow;
+        };
+        vm.Expired += () =>
+        {
+            timedOut = true;
+            Close();
+        };
+        dialog.Opened += (_, _) =>
+        {
+            open = true;
+            if (ct.IsCancellationRequested) { Close(); return; }
+            vm.Shown();
+            clock = _time.CreateTimer(_ => Dispatcher.UIThread.Post(vm.Update), null, TimeSpan.FromMilliseconds(250), TimeSpan.FromMilliseconds(250));
+        };
+        dialog.Closed += (_, _) => open = false;
+        using var cancelled = ct.Register(() => Dispatcher.UIThread.Post(Close));
+        FAContentDialogResult result;
+        try
+        {
+            result = await ShowAsync(dialog, ct);
+        }
+        finally
+        {
+            clock?.Dispose();
+        }
+        if (timedOut) return Ferry.Core.Ai.AiDecision.TimedOut;
+        if (ct.IsCancellationRequested) return Ferry.Core.Ai.AiDecision.Deny;
+        return result switch
+        {
+            FAContentDialogResult.Primary when vm.CanAllow => Ferry.Core.Ai.AiDecision.Allow,
+            FAContentDialogResult.Secondary => Ferry.Core.Ai.AiDecision.DenyAndDisconnect,
+            _ => Ferry.Core.Ai.AiDecision.Deny,
+        };
+    }
 
     public async Task<bool> EditSiteAsync(SiteEditorViewModel editor)
     {

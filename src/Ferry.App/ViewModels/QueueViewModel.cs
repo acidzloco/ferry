@@ -1,7 +1,8 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Ferry.App.Services;
+using Ferry.Core.Ai;
 using Ferry.Core.Push;
 using Ferry.Core.Transfer;
 
@@ -23,6 +24,11 @@ public sealed partial class QueueViewModel : ObservableObject
     private TransferQueue? _queue;
     private PushHub? _push;
     private readonly Dictionary<Guid, PushService> _pushRows = []; // row id → its push service (absent = Browse's queue)
+    private readonly Dictionary<Guid, TransferQueue> _aiRows = []; // row id → the AI queue it is in
+    private readonly Dictionary<Guid, DestinationKey> _keys = [];  // row id → where it writes (for "cancel the AI's transfer")
+    private Func<TransferItem, DestinationKey>? _keyOf;
+    private AiSiteConnections? _ai;
+    private DestinationLocks? _locks;
 
     public QueueViewModel(ITicker ticker, IDialogService dialogs)
     {
@@ -46,12 +52,23 @@ public sealed partial class QueueViewModel : ObservableObject
     /// <summary>Also lists the files PS5 Push sends (read on each tick: the hub replaces a service when its site changes).</summary>
     public void AttachPush(PushHub? push) => _push = push;
 
-    /// <summary>Shows <paramref name="queue"/> (null = not connected).</summary>
-    public void Attach(TransferQueue? queue)
+    /// <summary>Also lists AI helpers' transfers ("AI: claude.exe → Box"; existing files answered in the row) and lets
+    /// a row waiting on an AI-held target cancel that AI transfer.</summary>
+    public void AttachAi(AiSiteConnections? ai, DestinationLocks? locks)
+    {
+        _ai = ai;
+        _locks = locks;
+    }
+
+    /// <summary>Shows <paramref name="queue"/> (null = not connected); <paramref name="keyOf"/> says where its items write.</summary>
+    public void Attach(TransferQueue? queue, Func<TransferItem, DestinationKey>? keyOf = null)
     {
         _queue = queue;
+        _keyOf = keyOf;
         _rows.Clear();
         _pushRows.Clear();
+        _aiRows.Clear();
+        _keys.Clear();
         Rows.Clear();
         _declined.Clear();
         _forAll = null;
@@ -68,14 +85,21 @@ public sealed partial class QueueViewModel : ObservableObject
     {
         var items = q?.Snapshot() ?? [];
         var pushed = (_push?.Services ?? []).SelectMany(s => s.Queue.Snapshot().Select(i => (Item: i, Service: s))).ToList();
-        var ids = items.Select(i => i.Id).Concat(pushed.Select(p => p.Item.Id)).ToHashSet();
+        var asked = (_ai?.Queues ?? []).SelectMany(a => a.Queue.Snapshot().Select(i => (Item: i, a.Site, a.Queue))).ToList();
+        var ids = items.Select(i => i.Id).Concat(pushed.Select(p => p.Item.Id)).Concat(asked.Select(a => a.Item.Id)).ToHashSet();
         foreach (var gone in _rows.Keys.Where(id => !ids.Contains(id)).ToList())
         {
             Rows.Remove(_rows[gone]);
             _rows.Remove(gone);
             _pushRows.Remove(gone);
+            _aiRows.Remove(gone);
+            _keys.Remove(gone);
         }
-        foreach (var item in items) Row(item).Refresh(item);
+        foreach (var item in items)
+        {
+            Row(item).Refresh(item);
+            if (_keyOf != null) _keys[item.Id] = _keyOf(item);
+        }
         foreach (var (item, service) in pushed)
         {
             var row = Row(item);
@@ -83,9 +107,21 @@ public sealed partial class QueueViewModel : ObservableObject
             row.Refresh(item);
             row.Source = $"Push → {service.Site.Name}";
             row.IsPushDecision = item.State == TransferState.NeedsDecision;
-            if (item.State == TransferState.Paused) row.StateText = "Waiting for the PS5"; // offline, busy or Push off
+            if (item.State == TransferState.Paused && item.WaitingFor == null) row.StateText = "Waiting for the PS5"; // offline, busy or Push off
+            _keys[item.Id] = DestinationKey.Remote(service.Site.Id, item.RemotePath);
         }
-        Summary = Summarize([.. items, .. pushed.Select(p => p.Item)]);
+        foreach (var (item, site, queue) in asked)
+        {
+            var row = Row(item);
+            _aiRows[item.Id] = queue;
+            row.Refresh(item);
+            row.Source = $"AI: {SafeText.Escape(item.AskedBy ?? "AI helper")} → {SafeText.Escape(site.Name)}";
+            row.IsPushDecision = item.State == TransferState.NeedsDecision; // answered in the row, never the pop-up
+            _keys[item.Id] = item.Direction == TransferDirection.Upload
+                ? DestinationKey.Remote(site.Id, item.RemotePath)
+                : DestinationKey.Local(item.LocalPath);
+        }
+        Summary = Summarize([.. items, .. pushed.Select(p => p.Item), .. asked.Select(a => a.Item)]);
         // "Do this for all remaining files" covers the batch it was given in; once nothing is left to do, ask again next time.
         if (!items.Any(i => i.State is TransferState.Queued or TransferState.Running or TransferState.NeedsDecision)) _forAll = null;
     }
@@ -103,7 +139,7 @@ public sealed partial class QueueViewModel : ObservableObject
 
     /// <summary>The queue a row belongs to: a push service's, or Browse's.</summary>
     private TransferQueue? QueueOf(TransferRowViewModel row) =>
-        _pushRows.TryGetValue(row.Id, out var service) ? service.Queue : _queue;
+        _pushRows.TryGetValue(row.Id, out var service) ? service.Queue : _aiRows.TryGetValue(row.Id, out var ai) ? ai : _queue;
 
     [RelayCommand]
     private void Overwrite(TransferRowViewModel? row) => Decide(row, ConflictAction.Overwrite);
@@ -113,9 +149,19 @@ public sealed partial class QueueViewModel : ObservableObject
 
     private void Decide(TransferRowViewModel? row, ConflictAction action)
     {
-        if (row == null || !_pushRows.TryGetValue(row.Id, out var service)) return;
-        service.Resolve(row.Id, action);
+        if (row == null) return;
+        if (_pushRows.TryGetValue(row.Id, out var service)) service.Resolve(row.Id, action);
+        else if (_aiRows.TryGetValue(row.Id, out var ai)) ai.Resolve(row.Id, action); // this row only: no "for all"
+        else return;
         row.IsPushDecision = false;
+    }
+
+    /// <summary>A row waiting because an AI helper writes its target: cancel that AI transfer (this row then runs).</summary>
+    [RelayCommand]
+    private void CancelAiTransfer(TransferRowViewModel? row)
+    {
+        if (row == null || _locks == null || !_keys.TryGetValue(row.Id, out var key)) return;
+        _locks.HolderOf(key)?.Cancel();
     }
 
     private static string Summarize(IReadOnlyList<TransferItem> items)
@@ -181,7 +227,7 @@ public sealed partial class QueueViewModel : ObservableObject
     {
         if (row == null || QueueOf(row) is not { } q) return;
         if (row.State != TransferState.Failed) q.Resume(row.Id);
-        else if (_pushRows.ContainsKey(row.Id)) q.Retry(row.Id); // one push file, not the whole Browse queue
+        else if (_pushRows.ContainsKey(row.Id) || _aiRows.ContainsKey(row.Id)) q.Retry(row.Id); // that file, not the whole Browse queue
         else q.RetryFailed();
     }
 
@@ -190,6 +236,7 @@ public sealed partial class QueueViewModel : ObservableObject
     {
         if (row == null) return;
         if (_pushRows.TryGetValue(row.Id, out var service)) service.Cancel(row.Id); // remembered: not pushed again
+        else if (_aiRows.TryGetValue(row.Id, out var ai)) ai.Cancel(row.Id);
         else _queue?.Cancel(row.Id);
     }
 
@@ -206,6 +253,7 @@ public sealed partial class QueueViewModel : ObservableObject
     {
         _queue?.RemoveFinished();
         foreach (var service in _push?.Services ?? []) service.Queue.RemoveFinished();
+        foreach (var (_, queue) in _ai?.Queues ?? []) queue.RemoveFinished();
         Sync(_queue);
     }
 }

@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using System.Net.Sockets;
 using System.Security.Cryptography.X509Certificates;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -29,10 +29,14 @@ public sealed partial class ServerViewModel : ObservableObject, IAsyncDisposable
     private readonly NetworkTrust? _trust;
     private readonly Func<IEnumerable<Ferry.Core.Sites.Site>>? _sites;
 
+    private readonly WriteLog? _writeLog;
+
     public ServerViewModel(AppPaths paths, Func<AppSettings> settings, Action<AppSettings> save, UserStore users, IUiDispatcher ui, IDialogService dialogs,
-        IStartupRegistration? startup = null, NetworkTrust? trust = null, Func<IEnumerable<Ferry.Core.Sites.Site>>? sites = null)
+        IStartupRegistration? startup = null, NetworkTrust? trust = null, Func<IEnumerable<Ferry.Core.Sites.Site>>? sites = null,
+        WriteLog? writeLog = null)
     {
         _sites = sites;
+        _writeLog = writeLog;
         _startup = startup ?? NoStartup.Instance;
         _trust = trust;
         _paths = paths;
@@ -165,7 +169,7 @@ public sealed partial class ServerViewModel : ObservableObject, IAsyncDisposable
         Fingerprint = CertificateProvider.Fingerprint(_certificate);
         var options = s.ToOptions();
         if (_trust != null) options.Trust = _trust;
-        options.WriteLog = new WriteLog(_paths.ServerWrites);
+        options.WriteLog = _writeLog ?? new WriteLog(_paths.ServerWrites); // shared with AI helpers' writes
         ConfigureOptions?.Invoke(options);
         var server = new FtpServer(options, _users, _certificate);
         server.Activity += message => _ui.Post(() => AddActivity(message));

@@ -1,4 +1,4 @@
-using Ferry.Core.Transfer;
+﻿using Ferry.Core.Transfer;
 
 namespace Ferry.App.Services;
 
@@ -23,6 +23,11 @@ public interface IDialogService
     /// <summary>The host doesn't know this device: sign in with a Ferry user there, or a share code. Null = cancelled.
     /// <paramref name="user"/>/<paramref name="password"/> prefill from the site.</summary>
     Task<Ferry.Screen.Viewer.ScreenCredentials?> AskScreenCredentialsAsync(string host, string? user, string? password);
+    /// <summary>An AI program not remembered yet wants to connect. Allow, Deny, or TimedOut after 60 s on screen; Deny when
+    /// <paramref name="ct"/> is cancelled (it disconnected) — while waiting in line it is then never shown.</summary>
+    Task<Ferry.Core.Ai.AiDecision> ApproveAiClientAsync(Ferry.Core.Ai.AiClientIdentity client, CancellationToken ct);
+    /// <summary>One AI write: Allow, Deny, DenyAndDisconnect, or TimedOut (same rules as <see cref="ApproveAiClientAsync"/>).</summary>
+    Task<Ferry.Core.Ai.AiDecision> ApproveAiWriteAsync(Ferry.Core.Ai.AiWriteRequest request, CancellationToken ct);
 }
 
 public sealed record UserEdit(string Name, string Password, string Folder, bool ReadOnly);

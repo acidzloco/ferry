@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 using System.Text.RegularExpressions;
 
 namespace Ferry.App.Services;
@@ -17,13 +17,13 @@ public sealed class NullLog : ILog
 }
 
 /// <summary>
-/// Plain text log at folder\ferry.log, rotated at <paramref name="maxBytes"/> keeping <paramref name="keep"/> files.
+/// Plain text log at folder\<paramref name="fileName"/> (ferry.log), rotated at <paramref name="maxBytes"/> keeping <paramref name="keep"/> files.
 /// Every line is redacted (passwords, tokens). Logging never throws: a log that cannot be written is skipped.
 /// </summary>
-public sealed partial class FileLog(string folder, long maxBytes = 1_048_576, int keep = 5) : ILog
+public sealed partial class FileLog(string folder, long maxBytes = 1_048_576, int keep = 5, string fileName = "ferry.log") : ILog
 {
     private readonly Lock _gate = new();
-    private string Current => Path.Combine(folder, "ferry.log");
+    private string Current => Path.Combine(folder, fileName);
 
     public void Info(string message) => Write("INFO ", message);
 
@@ -55,8 +55,10 @@ public sealed partial class FileLog(string folder, long maxBytes = 1_048_576, in
     /// </summary>
     private void Rotate()
     {
-        string Name(int i) => Path.Combine(folder, i == 0 ? "ferry.log" : $"ferry.{i}.log");
-        var aside = Path.Combine(folder, "ferry.rotating");
+        var stem = Path.GetFileNameWithoutExtension(fileName);
+        var ext = Path.GetExtension(fileName);
+        string Name(int i) => Path.Combine(folder, i == 0 ? fileName : $"{stem}.{i}{ext}");
+        var aside = Path.Combine(folder, $"{stem}.rotating");
         try
         {
             File.Move(Name(0), aside, overwrite: true);

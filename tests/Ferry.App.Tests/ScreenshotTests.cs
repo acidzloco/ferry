@@ -1,4 +1,4 @@
-using Avalonia.Headless;
+﻿using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Styling;
 using Avalonia.Threading;
@@ -21,6 +21,23 @@ public class ScreenshotTests
 
     /// <summary>A made-up machine for the Overview (never this PC's real name or address).</summary>
     internal static readonly MachineInfo DemoMachine = new("FERRY-PC", "Windows 11", "NVIDIA GeForce RTX 4090", null, "192.168.1.20");
+
+    /// <summary>A made-up AI program for the shots (no user name in its path).</summary>
+    internal static readonly Ferry.Core.Ai.AiClientIdentity DemoAiClient =
+        new(new string('c', 64), "claude.exe", @"C:\Program Files\Claude\claude.exe", null, null, false);
+
+    private sealed class NoPipe : IAsyncDisposable
+    {
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private sealed class NoProcesses : Ferry.Core.Ai.IProcessInfo
+    {
+        public string? ImagePath(int pid) => null;
+        public int? ParentId(int pid) => null;
+        public DateTime? StartTimeUtc(int pid) => null;
+        public string? CommandLine(int pid) => null;
+    }
 
     [Fact]
     public void Screenshot_demo_path_is_neutral()
@@ -132,12 +149,22 @@ public class ScreenshotTests
         store.UpdatePush(ps5.Id, staging, Site.DefaultPushTarget, enabled: true, verifyReadBack: false);
         store.Save("Phone", new ConnectionProfile("192.168.1.50", 2221, Protocol.Sftp, "ali"), kind: SiteKind.Phone);
 
+        // AI helpers: one read-only folder and one remembered program (a neutral path), switched on after the page shots.
+        new SettingsStore(paths.Settings).Save(new AppSettings
+        {
+            Ai = new AiSettings { Folders = [new Ferry.Core.Ai.AiFolder("Games", demo, ReadOnly: true)] },
+        });
+        new Ferry.Core.Ai.AiClientStore(Path.Combine(paths.Root, "ai-clients.json"), TimeProvider.System)
+            .Remember(DemoAiClient);
+
         var ui = new RecordingDispatcher();
         var services = AppServices.Create(paths, new InMemorySecretStore(), ui,
             new ManualTicker(), new FakeDialogs(), Ferry.App.App.ApplyTheme,
             screenSource: () => new FakeScreenSource(), monitors: () => ["Monitor 1 — 3840×2160", "Monitor 2 — 2560×1440"],
             decoder: () => new FakeDecoder(), showViewer: _ => { }, machine: DemoMachine,
-            pushPreflight: (_, _, _) => Task.FromResult(Ferry.Core.Push.PreflightResult.Offline)); // never touches the network
+            pushPreflight: (_, _, _) => Task.FromResult(Ferry.Core.Push.PreflightResult.Offline), // never touches the network
+            createMcpPipe: _ => new NoPipe(), processes: new NoProcesses(), // no real pipe is ever created
+            mcpShimPath: @"C:\Program Files\Ferry\ferry-mcp.exe"); // never this PC's real build folder
         var screen = services.Main.Screen!;
         screen.ConfigureOptions = o => { o.Port = 0; o.BindAddress = System.Net.IPAddress.Loopback; }; // never listens on the LAN
         screen.Mode = Ferry.Screen.Host.ScreenMode.AskEveryTime;
@@ -154,10 +181,10 @@ public class ScreenshotTests
         Assert.Equal("PS5 offline — 2 waiting", card.PushLine);
         await services.Main.Browse.Queue.TickAsync(); // the transfer list shows Push's two files
         // One window per page, opened on that page: the sidebar's selection bar has no animation to catch mid-way.
-        void Shoot(string key, string file)
+        void Shoot(string key, string file, int height = 800)
         {
             services.Main.Go(key);
-            var w = new MainWindow { DataContext = services.Main, Width = 1280, Height = 800 };
+            var w = new MainWindow { DataContext = services.Main, Width = 1280, Height = height };
             w.Show();
             Settle();
             w.CaptureRenderedFrame()?.Save(Path.Combine(outDir, file), Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
@@ -170,6 +197,25 @@ public class ScreenshotTests
         app.RequestedThemeVariant = ThemeVariant.Light;
         try { Shoot("overview", "overview-light.png"); }
         finally { app.RequestedThemeVariant = theme; }
+
+        // AI helpers on: the Settings section, the Overview card and one write approval popup.
+        await services.Main.Ai!.SetEnabledAsync(true);
+        ui.RunAll();
+        Shoot("settings", "settings-ai.png", 1150);
+        Shoot("overview", "overview-ai-on.png");
+        services.Main.Go("overview");
+        var shown = new MainWindow { DataContext = services.Main, Width = 1280, Height = 800 };
+        shown.Show();
+        var dialogs = new DialogService(() => shown);
+        var ask = dialogs.ApproveAiWriteAsync(new Ferry.Core.Ai.AiWriteRequest(DemoAiClient, "download", "site:PS5/data/ferry/saves",
+            "local:Games/PS5 backups", 2_400_000, 3, 0, 1, null), CancellationToken.None);
+        for (var i = 0; i < 60; i++) { Settle(); Thread.Sleep(10); } // the dialog fades in on real time
+        shown.CaptureRenderedFrame()?.Save(Path.Combine(outDir, "ai-approval.png"), Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
+        shown.KeyPressQwerty(Avalonia.Input.PhysicalKey.Escape, Avalonia.Input.RawInputModifiers.None);
+        shown.KeyReleaseQwerty(Avalonia.Input.PhysicalKey.Escape, Avalonia.Input.RawInputModifiers.None);
+        for (var i = 0; i < 60 && !ask.IsCompleted; i++) { Settle(); Thread.Sleep(10); }
+        shown.Close();
+        await services.Main.Ai.DisposeAsync();
 
         await screen.DisposeAsync();
         await services.Main.Push!.DisposeAsync();

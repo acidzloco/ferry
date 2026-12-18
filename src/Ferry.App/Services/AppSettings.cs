@@ -1,4 +1,4 @@
-using System.Net;
+﻿using System.Net;
 using Ferry.Core.Server;
 using Ferry.Core.Transfer;
 using Ferry.Screen.Host;
@@ -18,6 +18,15 @@ public sealed class AppSettings
     public bool StartWithWindows { get; set; }
     public ServerSettings Server { get; set; } = new();
     public ScreenSettings Screen { get; set; } = new();
+    public AiSettings Ai { get; set; } = new();
+}
+
+/// <summary>AI helpers (MCP): off by default, and reach starts empty — no folders until the owner adds one.</summary>
+public sealed class AiSettings
+{
+    public bool Enabled { get; set; }
+    /// <summary>Local folders an AI may list; each new one is read-only.</summary>
+    public List<Ferry.Core.Ai.AiFolder> Folders { get; set; } = [];
 }
 
 /// <summary>Remote screen (host side). The share code is never stored: it lives only in memory.</summary>

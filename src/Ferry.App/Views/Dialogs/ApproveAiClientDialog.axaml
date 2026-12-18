@@ -1,0 +1,13 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Ferry.App.ViewModels"
+             x:Class="Ferry.App.Views.Dialogs.ApproveAiClientDialog"
+             x:DataType="vm:AiApprovalViewModel" Width="460">
+  <StackPanel Spacing="10">
+    <TextBlock Text="Program" Classes="meta" />
+    <SelectableTextBlock x:Name="Program" Text="{Binding Program}" TextWrapping="Wrap" FontFamily="Consolas,monospace" FontSize="12" />
+    <TextBlock TextWrapping="Wrap" Opacity="0.85"
+               Text="If you allow it, it can list the folders and sites you gave AI helpers, and ask you before every change. Ferry remembers this program (by its path) until you press Forget in Settings." />
+    <TextBlock Classes="meta" x:Name="Countdown" Text="{Binding CountdownText}" />
+  </StackPanel>
+</UserControl>

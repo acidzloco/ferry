@@ -1,4 +1,4 @@
-using Ferry.Core.Push;
+﻿using Ferry.Core.Push;
 using Ferry.Core.Remote;
 using Ferry.Core.Server;
 using Ferry.Core.Sites;
@@ -30,12 +30,14 @@ public sealed class PushHub : IAsyncDisposable
     private readonly SemaphoreSlim _refreshing = new(1, 1);
     private readonly Dictionary<Guid, Entry> _entries = [];
     private FtpServer? _server;
+    private readonly Ferry.Core.Ai.DestinationLocks? _locks;
     private bool _disposed;
 
     public PushHub(SiteStore sites, SiteLeaseRegistry leases, AppPaths paths, Func<Site, ConnectionProfile> profileFor, TimeProvider time,
         Func<ConnectionProfile, IRemoteFileSystem>? remoteFactory = null,
-        Func<string, int, CancellationToken, Task<PreflightResult>>? preflight = null)
+        Func<string, int, CancellationToken, Task<PreflightResult>>? preflight = null, Ferry.Core.Ai.DestinationLocks? locks = null)
     {
+        _locks = locks;
         _remoteFactory = remoteFactory;
         _preflight = preflight;
         _sites = sites;
@@ -89,7 +91,7 @@ public sealed class PushHub : IAsyncDisposable
     {
         var record = PushRecord.Load(_paths.PushRecord(site.Id));
         var scanner = new StagingScanner(site.StagingFolder!, record, _time);
-        var service = new PushService(site, profile, _leases.Get(site.Id), record, scanner, _time, _remoteFactory, _preflight);
+        var service = new PushService(site, profile, _leases.Get(site.Id), record, scanner, _time, _remoteFactory, _preflight, _locks);
         service.Changed += () => Changed?.Invoke();
         service.Log += line => Log?.Invoke(line);
         lock (_lock) _entries[site.Id] = new Entry(service, site, profile);

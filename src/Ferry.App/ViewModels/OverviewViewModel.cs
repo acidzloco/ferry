@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -156,7 +156,33 @@ public sealed partial class OverviewViewModel : ObservableObject
         if (main.Screen != null) main.Screen.PropertyChanged += (_, _) => ThisPc.Changed();
         if (main.Sites != null) main.Sites.Sites.CollectionChanged += (_, _) => Refresh();
         if (main.Browse != null) main.Browse.Connection.PropertyChanged += OnConnectionChanged;
+        if (main.Ai != null) main.Ai.Changed += () =>
+        {
+            OnPropertyChanged(nameof(IsAiOn));
+            OnPropertyChanged(nameof(AiTitle));
+            OnPropertyChanged(nameof(AiText));
+            OnPropertyChanged(nameof(AiSettingsText));
+        };
         Refresh();
+    }
+
+    // ---- AI helpers card ----
+
+    public bool IsAiOn => _main.Ai?.Enabled == true;
+
+    public string AiTitle => IsAiOn ? $"AI helpers on — {_main.Ai!.ConnectedCount} connected" : "AI helpers are off";
+
+    public string AiText => IsAiOn
+        ? "AI programs you allowed can list your AI folders and sites and queue transfers; every change asks you first."
+        : "AI programs on this PC can be allowed to list and move files through Ferry (MCP). Nothing is shared until you turn it on.";
+
+    public string AiSettingsText => IsAiOn ? "AI settings" : "Turn on in Settings";
+
+    /// <summary>The kill switch: off, every AI session ended, every AI transfer cancelled.</summary>
+    [RelayCommand]
+    private async Task StopAiHelpersAsync()
+    {
+        if (_main.Ai != null) await _main.Ai.StopAllAsync();
     }
 
     public ThisPcViewModel ThisPc { get; }

@@ -1,11 +1,11 @@
-<UserControl xmlns="https://github.com/avaloniaui"
+﻿<UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Ferry.App.ViewModels"
              xmlns:remote="using:Ferry.Core.Remote"
              xmlns:views="using:Ferry.App.Views"
              x:Class="Ferry.App.Views.Dialogs.SiteEditorView"
              x:DataType="vm:SiteEditorViewModel" Width="440">
-  <Grid ColumnDefinitions="130,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="8">
+  <Grid ColumnDefinitions="130,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="8">
     <TextBlock Text="Name" VerticalAlignment="Center" />
     <TextBox Grid.Column="1" Text="{Binding Name}" />
     <TextBlock Grid.Row="1" Text="Device" VerticalAlignment="Center" />
@@ -57,5 +57,14 @@
               Content="Send staged files to this PS5 when it is on" />
     <CheckBox x:Name="VerifyBox" Grid.Row="14" Grid.Column="1" IsChecked="{Binding PushVerifyReadBack}" IsVisible="{Binding IsPs5}"
               Content="Verify by reading back (slow)" />
+
+    <!-- AI helpers -->
+    <TextBlock Grid.Row="15" Text="AI helpers" VerticalAlignment="Center" />
+    <CheckBox x:Name="AiBox" Grid.Row="15" Grid.Column="1" IsChecked="{Binding AiEnabled}" Content="AI helpers may use this site" />
+    <StackPanel Grid.Row="16" Grid.Column="1" Spacing="4" IsVisible="{Binding AiEnabled}">
+      <TextBox x:Name="AiFolderBox" Text="{Binding AiRemoteFolder}" PlaceholderText="/the/one/folder/an/AI/may/use" />
+      <TextBlock Classes="error" Text="{Binding AiRemoteFolderError}"
+                 IsVisible="{Binding AiRemoteFolderError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+    </StackPanel>
   </Grid>
 </UserControl>

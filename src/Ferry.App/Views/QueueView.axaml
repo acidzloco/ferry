@@ -1,4 +1,4 @@
-<UserControl xmlns="https://github.com/avaloniaui"
+﻿<UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ui="using:FluentAvalonia.UI.Controls"
              xmlns:vm="using:Ferry.App.ViewModels"
@@ -32,13 +32,16 @@
               <TextBlock Grid.Column="4" Classes="mono" Text="{Binding EtaText}" VerticalAlignment="Center" HorizontalAlignment="Right" FontSize="12.5" Foreground="{DynamicResource Ferry.Muted}" />
               <TextBlock Grid.Column="5" Classes="meta" Text="{Binding StateText}" Margin="12,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding StateText}" />
               <StackPanel Grid.Column="6" Orientation="Horizontal" Spacing="2">
-                <!-- Push runs unattended: a file the PS5 already has is decided here, not in a pop-up -->
+                <!-- Push and AI helpers run without you at the screen: an existing file is decided here, not in a pop-up -->
                 <Button Classes="small" Content="Overwrite" IsVisible="{Binding IsPushDecision}" CommandParameter="{Binding}"
-                        ToolTip.Tip="Replace the file on the PS5"
+                        ToolTip.Tip="Replace the existing file"
                         Command="{Binding $parent[UserControl].((vm:QueueViewModel)DataContext).OverwriteCommand}" />
                 <Button Classes="ghost small" Content="Skip" IsVisible="{Binding IsPushDecision}" CommandParameter="{Binding}"
-                        ToolTip.Tip="Leave the PS5's file as it is"
+                        ToolTip.Tip="Leave the existing file as it is"
                         Command="{Binding $parent[UserControl].((vm:QueueViewModel)DataContext).SkipCommand}" />
+                <Button Classes="ghost small" Content="Cancel AI's transfer" IsVisible="{Binding CanCancelAi}" CommandParameter="{Binding}"
+                        ToolTip.Tip="Stop the AI helper's transfer to this file; yours then runs"
+                        Command="{Binding $parent[UserControl].((vm:QueueViewModel)DataContext).CancelAiTransferCommand}" />
                 <Button Classes="ghost small" Padding="4" ToolTip.Tip="Pause" IsVisible="{Binding CanPause}" CommandParameter="{Binding}"
                         Command="{Binding $parent[UserControl].((vm:QueueViewModel)DataContext).PauseCommand}">
                   <ui:FASymbolIcon Symbol="Pause" />

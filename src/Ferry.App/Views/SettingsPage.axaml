@@ -1,9 +1,10 @@
-<UserControl xmlns="https://github.com/avaloniaui"
+﻿<UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Ferry.App.ViewModels"
              x:Class="Ferry.App.Views.SettingsPage"
              x:DataType="vm:SettingsViewModel">
-  <StackPanel Margin="28,24" Spacing="14" MaxWidth="640" HorizontalAlignment="Left">
+  <ScrollViewer>
+  <StackPanel Margin="28,24" Spacing="14" MaxWidth="680" HorizontalAlignment="Left">
     <TextBlock Classes="title" Text="Settings" />
     <Grid ColumnDefinitions="260,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="10">
       <TextBlock Text="Theme" VerticalAlignment="Center" />
@@ -14,6 +15,68 @@
       <ComboBox Grid.Row="2" Grid.Column="1" ItemsSource="{Binding ConflictChoices}" SelectedItem="{Binding DefaultConflict}" Width="200" />
     </Grid>
     <TextBlock Classes="meta" Text="Changes to 'files at the same time' apply the next time you connect." TextWrapping="Wrap" />
+
+    <!-- AI helpers (MCP) -->
+    <Border x:Name="AiSection" IsVisible="{Binding HasAi}" Classes="card" Padding="16" Margin="0,8,0,0"
+            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8">
+      <StackPanel Spacing="10">
+        <DockPanel>
+          <ToggleSwitch x:Name="AiToggle" DockPanel.Dock="Right" IsChecked="{Binding AiEnabled}" OnContent="On" OffContent="Off" />
+          <TextBlock Text="AI helpers" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+        </DockPanel>
+        <TextBlock TextWrapping="Wrap" Opacity="0.85"
+                   Text="AI programs on this PC (Claude Code, Claude Desktop…) can list the folders and sites below and queue transfers — and ask you before every change. They can't read file contents, run commands or control this PC." />
+
+        <TextBlock Text="Folders an AI may use" FontWeight="SemiBold" Margin="0,6,0,0" />
+        <TextBlock Classes="meta" Text="None yet. Each new folder is read-only until you untick it."
+                   IsVisible="{Binding !AiFolders.Count}" />
+        <ItemsControl x:Name="AiFolderList" ItemsSource="{Binding AiFolders}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:AiFolderRow">
+              <DockPanel Margin="0,2">
+                <Button DockPanel.Dock="Right" Content="Remove" Margin="8,0,0,0"
+                        Command="{Binding $parent[UserControl].((vm:SettingsViewModel)DataContext).RemoveAiFolderCommand}" CommandParameter="{Binding}" />
+                <CheckBox DockPanel.Dock="Right" Content="Read-only" IsChecked="{Binding ReadOnly}" Margin="8,0,0,0" />
+                <StackPanel>
+                  <TextBlock Text="{Binding Token}" FontFamily="Consolas,monospace" />
+                  <TextBlock Classes="meta" Text="{Binding Path}" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+              </DockPanel>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <Button Content="Add folder…" Command="{Binding AddAiFolderCommand}" />
+        <TextBlock Classes="meta" TextWrapping="Wrap"
+                   Text="Sites: tick 'AI helpers may use this site' in a site's editor and choose its one folder. Quick Connect is never reachable." />
+
+        <TextBlock Text="AI programs you allowed" FontWeight="SemiBold" Margin="0,6,0,0" />
+        <TextBlock Classes="meta" Text="None yet. The first time a program connects, Ferry asks you." IsVisible="{Binding !AiClients.Count}" />
+        <ItemsControl x:Name="AiClientList" ItemsSource="{Binding AiClients}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:AiClientRow">
+              <DockPanel Margin="0,2">
+                <Button DockPanel.Dock="Right" Content="Forget" Margin="8,0,0,0"
+                        Command="{Binding $parent[UserControl].((vm:SettingsViewModel)DataContext).ForgetAiClientCommand}" CommandParameter="{Binding}" />
+                <StackPanel>
+                  <TextBlock Text="{Binding Label}" FontWeight="SemiBold" />
+                  <TextBlock Classes="meta" Text="{Binding Program}" TextTrimming="CharacterEllipsis" />
+                  <TextBlock Classes="meta" Text="{Binding LastUsed}" />
+                </StackPanel>
+              </DockPanel>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <TextBlock Text="Connect an AI program" FontWeight="SemiBold" Margin="0,6,0,0" />
+        <TextBlock Classes="meta" Text="Claude Code — run once in a terminal:" />
+        <SelectableTextBlock x:Name="AiSetupLine" Text="{Binding SetupLine}" FontFamily="Consolas,monospace" FontSize="12" TextWrapping="Wrap" />
+        <TextBlock Classes="meta" Text="Other apps (mcpServers JSON):" />
+        <SelectableTextBlock Text="{Binding SetupJson}" FontFamily="Consolas,monospace" FontSize="12" TextWrapping="Wrap" />
+        <Button Content="Open AI helpers log" Command="{Binding OpenAiLogCommand}" />
+      </StackPanel>
+    </Border>
+
     <TextBlock Classes="meta" Text="{Binding Version}" Margin="0,20,0,0" />
   </StackPanel>
+  </ScrollViewer>
 </UserControl>

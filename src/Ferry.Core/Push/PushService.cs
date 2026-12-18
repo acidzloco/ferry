@@ -1,4 +1,4 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using Ferry.Core.Remote;
 using Ferry.Core.Server;
 using Ferry.Core.Sites;
@@ -61,7 +61,7 @@ public sealed class PushService : IAsyncDisposable
 
     public PushService(Site site, ConnectionProfile profile, SiteLease lease, PushRecord record, StagingScanner scanner,
         TimeProvider time, Func<ConnectionProfile, IRemoteFileSystem>? remoteFactory = null,
-        Func<string, int, CancellationToken, Task<PreflightResult>>? preflight = null)
+        Func<string, int, CancellationToken, Task<PreflightResult>>? preflight = null, Ai.DestinationLocks? locks = null)
     {
         _site = site;
         _profile = profile;
@@ -71,7 +71,10 @@ public sealed class PushService : IAsyncDisposable
         _time = time;
         _preflight = preflight ?? ((host, port, ct) => Ps5Preflight.CheckAsync(host, port, time, ct));
         var factory = remoteFactory ?? (p => RemoteFactory.Create(p, RefuseUnknown.Instance));
-        Queue = new TransferQueue(() => new PushRemote(factory(profile)), 1, ConflictAction.Ask, time, gate: GateAsync);
+        // Push shares the destination locks with Browse and AI helpers: a PS5 file an AI is writing waits, and vice versa.
+        Queue = new TransferQueue(() => new PushRemote(factory(profile)), 1, ConflictAction.Ask, time, gate: GateAsync,
+            locks: locks, keyOf: locks == null ? null : item => Ai.DestinationKey.Remote(site.Id, item.RemotePath),
+            owner: new Ai.DestinationHolder("Push", () => { }));
         Queue.ItemSettled += OnSettled;
         Queue.TargetWriteStarted += OnTargetWriteStarted;
         _enabled = site.PushEnabled;

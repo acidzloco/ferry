@@ -1,4 +1,4 @@
-using CommunityToolkit.Mvvm.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
 using Ferry.App.Services;
 using Ferry.Core.Transfer;
 
@@ -24,11 +24,21 @@ public sealed partial class TransferRowViewModel(Guid id) : ObservableObject
     [ObservableProperty] public partial bool CanCancel { get; set; }
     /// <summary>"Push → PS5 Ruang Tamu" for Push's files; null for Browse transfers.</summary>
     [ObservableProperty] public partial string? Source { get; set; }
-    /// <summary>A pushed file the PS5 already has (not Ferry's): Overwrite / Skip right in the row.</summary>
+    /// <summary>Answered right in the row with Overwrite / Skip (never the pop-up): a pushed file the PS5 already has, or an
+    /// AI helper's file that already exists.</summary>
     [ObservableProperty] public partial bool IsPushDecision { get; set; }
+    /// <summary>"waiting: Claude is writing this" while an AI helper holds this row's target.</summary>
+    [ObservableProperty] public partial string? WaitingFor { get; set; }
+    /// <summary>The owner may cancel the AI's transfer that this row waits for.</summary>
+    [ObservableProperty] public partial bool CanCancelAi { get; set; }
 
-    public void Refresh(TransferItem item) =>
+    public void Refresh(TransferItem item)
+    {
         Apply(item.Direction, item.Name, item.TotalBytes, item.TransferredBytes, item.BytesPerSecond, item.Eta, item.State, item.Error);
+        WaitingFor = item.WaitingFor;
+        CanCancelAi = WaitingFor != null;
+        if (WaitingFor is { } waiting) StateText = waiting;
+    }
 
     internal void Apply(TransferDirection direction, string name, long total, long done, double bytesPerSecond,
         TimeSpan? eta, TransferState state, string? error)

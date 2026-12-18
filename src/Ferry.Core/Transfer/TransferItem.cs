@@ -1,4 +1,4 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.Runtime.CompilerServices;
 
 namespace Ferry.Core.Transfer;
@@ -46,7 +46,37 @@ public sealed class TransferItem : INotifyPropertyChanged
     public long TransferredBytes { get => _transferredBytes; internal set => Set(ref _transferredBytes, value); }
     public double BytesPerSecond { get => _bytesPerSecond; internal set => Set(ref _bytesPerSecond, value); }
     public TimeSpan? Eta { get => _eta; internal set => Set(ref _eta, value); }
-    public TransferState State { get => _state; internal set => Set(ref _state, value); }
+    public TransferState State
+    {
+        get => _state;
+        internal set
+        {
+            Set(ref _state, value);
+            // A settled item frees its destination (a waiting Overwrite/Skip question or a pause keeps it).
+            if (value is TransferState.Completed or TransferState.Failed or TransferState.Skipped or TransferState.Cancelled)
+                ReleaseDestination();
+        }
+    }
+
+    /// <summary>Frees the destination this item holds (settled, forgotten, or its queue closed).</summary>
+    internal void ReleaseDestination()
+    {
+        Lock?.Dispose();
+        Lock = null;
+        WaitingFor = null;
+    }
+
+    /// <summary>The AI that asked for this transfer (its label), or null for the owner's own.</summary>
+    public string? AskedBy { get; set; }
+    /// <summary>For AI transfers: the source's size and last-write as the owner approved them. Checked before every
+    /// attempt; a change fails the item with "changed since approval" and sends nothing.</summary>
+    public ApprovedSnapshot? Approved { get; set; }
+    /// <summary>The destination this item holds (taken before its target is opened; released when it settles).</summary>
+    public Ai.DestinationLock? Lock { get; set; }
+
+    private string? _waitingFor;
+    /// <summary>"waiting: &lt;AI&gt; is writing this" while another writer holds the destination.</summary>
+    public string? WaitingFor { get => _waitingFor; internal set => Set(ref _waitingFor, value); }
     public string? Error { get => _error; internal set => Set(ref _error, value); }
     public int Attempts { get => _attempts; internal set => Set(ref _attempts, value); }
     /// <summary>Why the item failed (the last exception), set with <see cref="TransferState.Failed"/>.</summary>
@@ -70,3 +100,9 @@ public sealed class TransferItem : INotifyPropertyChanged
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
     }
 }
+
+/// <summary>A source file as the owner saw it in an approval popup.</summary>
+public sealed record ApprovedSnapshot(long Size, DateTimeOffset? LastWriteUtc);
+
+/// <summary>The source changed after the owner approved it: never retried, nothing of it is sent.</summary>
+public sealed class ChangedSinceApprovalException() : IOException(Ai.AiText.Changed);

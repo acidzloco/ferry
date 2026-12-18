@@ -8,6 +8,8 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Ferry.App\Ferry.App.csproj" />
     <ProjectReference Include="..\..\src\Ferry.Desktop\Ferry.Desktop.csproj" />
+    <!-- Built (not referenced) so the shim tests can run the real ferry-mcp.exe. -->
+    <ProjectReference Include="..\..\src\Ferry.McpShim\Ferry.McpShim.csproj" ReferenceOutputAssembly="false" />
     <!-- The PS5 stand-in (Ferry.Core + BCL only), shared with the Core tests. -->
     <Compile Include="..\Ferry.Core.Tests\TestUtil\Ps5Fake.cs" Link="TestUtil\Ps5Fake.cs" />
   </ItemGroup>

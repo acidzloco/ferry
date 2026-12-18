@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- ferry-mcp.exe: what an AI program starts ("command": ".../ferry-mcp.exe"). A dumb byte pump between its stdio
+       and Ferry's current-user pipe; it knows nothing else. No package or project references. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>ferry-mcp</AssemblyName>
+    <RootNamespace>Ferry.McpShim</RootNamespace>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <UseSystemResourceKeys>true</UseSystemResourceKeys>
+    <Product>Ferry</Product>
+  </PropertyGroup>
+  <!-- Published as one NativeAOT file (0.10.0, built with SDK 10.0.405: ILCompiler and runtime 10.0.16, patched for
+       GHSA-p3jp-9v83-76w9 / CVE-2026-111497). PublishAot also runs the AOT/trim analyzers on every build. -->
+  <PropertyGroup>
+    <PublishAot>true</PublishAot>
+    <OptimizationPreference>Size</OptimizationPreference>
+    <StackTraceSupport>false</StackTraceSupport>
+    <DebuggerSupport>false</DebuggerSupport>
+    <EventSourceSupport>false</EventSourceSupport>
+    <MetricsSupport>false</MetricsSupport>
+    <HttpActivityPropagationSupport>false</HttpActivityPropagationSupport>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\Ferry.Core\Ai\McpPipeName.cs" Link="McpPipeName.cs" />
+  </ItemGroup>
+</Project>

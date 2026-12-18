@@ -1,4 +1,4 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
@@ -52,6 +52,14 @@ public partial class App : Application
 
     /// <summary>Finds and starts Moonlight / chiaki-ng / PS Remote Play for "Play" (set by the platform head).</summary>
     public static Func<Services.IAppLauncher>? CreateLauncher { get; set; }
+
+    /// <summary>Opens the AI helpers pipe for a serve loop (stream, client pid, ct) and returns what closes it (set by the
+    /// platform head; null = no AI helpers on this platform).</summary>
+    public static Func<Func<Stream, int, CancellationToken, Task>, IAsyncDisposable>? CreateMcpPipe { get; set; }
+
+    /// <summary>Who is at the other end of a pipe (Windows: process image path, parent, start time, command line).
+    /// Null = AI helpers are not available on this platform.</summary>
+    public static Func<Ferry.Core.Ai.IProcessInfo>? CreateProcessInfo { get; set; }
 
     /// <summary>Command-line arguments (e.g. --tray when started at sign-in).</summary>
     public static string[] LaunchArgs { get; set; } = [];
@@ -113,6 +121,7 @@ public partial class App : Application
             dialogs, ApplyTheme, startup: CreateStartup?.Invoke(), trust: CreateNetworkTrust?.Invoke(),
             screenSource: CreateScreenSource, monitors: ListMonitors, decoder: CreateDecoder,
             audioSource: CreateAudioSource, audioOutput: CreateAudioOutput,
+            createMcpPipe: CreateMcpPipe, processes: CreateProcessInfo?.Invoke(),
             launcher: CreateLauncher?.Invoke(), machine: Services.MachineInfo.Detect(GpuName), showViewer: vm =>
             {
                 new Views.ScreenViewerWindow { DataContext = vm }.Show();
@@ -140,7 +149,7 @@ public partial class App : Application
 
         var exiting = false;
         TrayIcon tray = null!;
-        tray = CreateTray(icon, server, screen, ShowWindow, () => _ = ConfirmThenExitAsync());
+        tray = CreateTray(icon, server, screen, services.Main.Ai, ShowWindow, () => _ = ConfirmThenExitAsync());
 
         // Exiting drops queued/running transfers: ask first (the window comes back to show the question).
         async Task ConfirmThenExitAsync()
@@ -238,13 +247,23 @@ public partial class App : Application
         return item;
     }
 
+    /// <summary>"Stop AI helpers" (the kill switch): in the tray menu only while AI helpers are on.</summary>
+    internal static NativeMenuItem CreateStopAiItem(Services.AiHelpersService ai)
+    {
+        var item = new NativeMenuItem("Stop AI helpers") { IsVisible = ai.Enabled };
+        item.Click += async (_, _) => await ai.StopAllAsync();
+        ai.Changed += () => item.IsVisible = ai.Enabled;
+        return item;
+    }
+
     /// <summary>Banner + tray tooltip while someone watches (see <see cref="Views.SharingIndicator"/>).</summary>
     internal static Views.SharingIndicator CreateSharingIndicator(ViewModels.RemoteScreenViewModel screen, Action<string?> setTooltip) =>
         new(screen, setTooltip);
 
     private Views.SharingIndicator? _sharing;
 
-    private TrayIcon CreateTray(WindowIcon icon, ViewModels.ServerViewModel server, ViewModels.RemoteScreenViewModel screen, Action show, Action exit)
+    private TrayIcon CreateTray(WindowIcon icon, ViewModels.ServerViewModel server, ViewModels.RemoteScreenViewModel screen,
+        Services.AiHelpersService? ai, Action show, Action exit)
     {
         var open = new NativeMenuItem("Open Ferry");
         open.Click += (_, _) => show();
@@ -265,6 +284,7 @@ public partial class App : Application
             Icon = icon,
             Menu = new NativeMenu { Items = { open, toggle, CreateStopSharingItem(screen), new NativeMenuItemSeparator(), quit } },
         };
+        if (ai != null) tray.Menu.Items.Insert(3, CreateStopAiItem(ai));
         tray.Clicked += (_, _) => show();
         string? sharingTip = null;
         _sharing = CreateSharingIndicator(screen, tip => { sharingTip = tip; Refresh(); });

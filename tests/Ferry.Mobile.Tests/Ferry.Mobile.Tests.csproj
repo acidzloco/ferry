@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Ferry.Mobile\Ferry.Mobile.csproj" />
+    <!-- The SAF stand-in and '/'-path memory fs, shared with the Core tests. -->
+    <Compile Include="..\Ferry.Core.Tests\TestUtil\FakeSafDocuments.cs" Link="TestUtil\FakeSafDocuments.cs" />
+    <Compile Include="..\Ferry.Core.Tests\TestUtil\PathMemoryFileSystem.cs" Link="TestUtil\PathMemoryFileSystem.cs" />
+    <None Include="..\..\src\Ferry.Mobile\Assets\check-clip.h264" Link="check-clip.h264" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Headless.XUnit" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Skia" Version="12.2.2" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" Version="11.1.0" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="xunit.v3" Version="3.2.2" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+</Project>

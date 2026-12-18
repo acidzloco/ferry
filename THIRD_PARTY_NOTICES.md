@@ -34,6 +34,96 @@ a microphone.
 
 Checked with `dotnet list package --vulnerable --include-transitive`: no known vulnerable packages (2026-12-16).
 
+## Ferry for Android (the APK)
+
+The Android app (`src/Ferry.Android`, test APK `Ferry-<version>.apk`) uses the packages above that the shared code needs
+(Avalonia, CommunityToolkit.Mvvm, FluentFTP, SSH.NET + BouncyCastle, Concentus, …) plus the ones below, which only the
+APK contains. The full list comes from `dotnet list src/Ferry.Android package --include-transitive`. The app shows this
+file and the native-library notices under Settings → Notices.
+
+**Apache-2.0 components in an MIT app:** the `Xamarin.AndroidX.*`, `Xamarin.Kotlin*`, `Xamarin.KotlinX.*`,
+`Xamarin.Google.Guava.ListenableFuture`, `Xamarin.JSpecify` and `Xamarin.Jetbrains.Annotations` packages are Microsoft's
+MIT-licensed .NET bindings around Google's, JetBrains' and the JSpecify authors' Apache-2.0 Java/Kotlin libraries, used
+unmodified. The NOTICE each binding package ships (`THIRD-PARTY-NOTICES.txt`) is the Apache License 2.0 text, reproduced
+in full at the end of this file.
+
+**Native graphics libraries:** `SkiaSharp.NativeAssets.Android` and `HarfBuzzSharp.NativeAssets.Android` (MIT,
+© Microsoft) contain native builds of Skia (BSD-3-Clause), HarfBuzz (Old MIT), FreeType (FreeType License), libpng,
+expat, ICU, the DNG SDK, libjpeg-turbo, libwebp, zlib and others. Their notices, as shipped in those packages, are in
+[`docs/notices/SkiaSharp-HarfBuzzSharp-THIRD-PARTY-NOTICES.txt`](docs/notices/SkiaSharp-HarfBuzzSharp-THIRD-PARTY-NOTICES.txt)
+and inside the app. The Windows build uses the Windows builds of the same SkiaSharp/HarfBuzzSharp packages (through
+Avalonia), and the same notices apply to it.
+
+| Package | Version | License | Used for |
+|---|---|---|---|
+| Avalonia.Android | 12.2.2 | MIT | Avalonia on Android (activity, input, rendering surface) |
+| HarfBuzzSharp.NativeAssets.Android | 8.3.1.3 | MIT | HarfBuzz text shaping, native arm64 library (notices above) |
+| SkiaSharp.NativeAssets.Android | 3.119.4 | MIT | Skia graphics, native arm64 library (notices above) |
+| Xamarin.AndroidX.Activity | 1.12.4.1 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
+| Xamarin.AndroidX.Annotation | 1.9.1.7 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
+| Xamarin.AndroidX.Annotation.Experimental | 1.5.1.3 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
+| Xamarin.AndroidX.Annotation.Jvm | 1.9.1.7 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
+| Xamarin.AndroidX.AppCompat | 1.7.1.3 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
+| Xamarin.AndroidX.AppCompat.AppCompatResources | 1.7.1.3 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
+| Xamarin.AndroidX.Arch.Core.Common | 2.2.0.20 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
+| Xamarin.AndroidX.Arch.Core.Runtime | 2.2.0.20 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
+| Xamarin.AndroidX.Collection | 1.5.0.5 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
+| Xamarin.AndroidX.Collection.Jvm | 1.5.0.5 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
+| Xamarin.AndroidX.Compose.Runtime.Annotation | 1.10.4.1 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
+| Xamarin.AndroidX.Compose.Runtime.Annotation.Android | 1.10.4.1 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
+| Xamarin.AndroidX.Concurrent.Futures | 1.3.0.3 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
+| Xamarin.AndroidX.Core | 1.17.0.2 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
+| Xamarin.AndroidX.Core.Core.Ktx | 1.17.0.2 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
+| Xamarin.AndroidX.Core.ViewTree | 1.0.0.5 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
+| Xamarin.AndroidX.CursorAdapter | 1.0.0.36 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
+| Xamarin.AndroidX.CustomView | 1.2.0.3 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
+| Xamarin.AndroidX.DocumentFile | 1.1.0.3 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
+| Xamarin.AndroidX.DrawerLayout | 1.2.0.20 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
+| Xamarin.AndroidX.Emoji2 | 1.6.0.2 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
+| Xamarin.AndroidX.Emoji2.ViewsHelper | 1.6.0.2 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
+| Xamarin.AndroidX.Fragment | 1.8.9.2 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
+| Xamarin.AndroidX.Interpolator | 1.0.0.36 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
+| Xamarin.AndroidX.Lifecycle.Common | 2.10.0.2 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
+| Xamarin.AndroidX.Lifecycle.Common.Jvm | 2.10.0.2 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
+| Xamarin.AndroidX.Lifecycle.LiveData.Core | 2.10.0.2 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
+| Xamarin.AndroidX.Lifecycle.Process | 2.10.0.2 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
+| Xamarin.AndroidX.Lifecycle.Runtime | 2.10.0.2 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
+| Xamarin.AndroidX.Lifecycle.Runtime.Android | 2.10.0.2 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
+| Xamarin.AndroidX.Lifecycle.ViewModel | 2.10.0.2 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
+| Xamarin.AndroidX.Lifecycle.ViewModel.Android | 2.10.0.2 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
+| Xamarin.AndroidX.Lifecycle.ViewModelSavedState | 2.10.0.2 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
+| Xamarin.AndroidX.Lifecycle.ViewModelSavedState.Android | 2.10.0.2 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
+| Xamarin.AndroidX.Loader | 1.1.0.36 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
+| Xamarin.AndroidX.NavigationEvent | 1.0.2.1 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
+| Xamarin.AndroidX.NavigationEvent.Android | 1.0.2.1 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
+| Xamarin.AndroidX.ProfileInstaller.ProfileInstaller | 1.4.1.7 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
+| Xamarin.AndroidX.ResourceInspection.Annotation | 1.0.1.24 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
+| Xamarin.AndroidX.SavedState | 1.4.0.2 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
+| Xamarin.AndroidX.SavedState.SavedState.Android | 1.4.0.2 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
+| Xamarin.AndroidX.Startup.StartupRuntime | 1.2.0.7 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
+| Xamarin.AndroidX.Tracing.Tracing | 1.3.0.3 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
+| Xamarin.AndroidX.Tracing.Tracing.Android | 1.3.0.3 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
+| Xamarin.AndroidX.VectorDrawable | 1.2.0.10 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
+| Xamarin.AndroidX.VectorDrawable.Animated | 1.2.0.10 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
+| Xamarin.AndroidX.VersionedParcelable | 1.2.1.5 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
+| Xamarin.AndroidX.ViewPager | 1.1.0.6 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
+| Xamarin.AndroidX.Window | 1.5.1.2 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
+| Xamarin.AndroidX.Window.WindowCore | 1.5.1.2 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
+| Xamarin.AndroidX.Window.WindowCore.Jvm | 1.5.1.2 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
+| Xamarin.Google.Guava.ListenableFuture | 1.0.0.31 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
+| Xamarin.JSpecify | 1.0.0.6 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
+| Xamarin.Jetbrains.Annotations | 26.1.0.1 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
+| Xamarin.Kotlin.StdLib | 2.3.10.1 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
+| Xamarin.KotlinX.Coroutines.Android | 1.10.2.3 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
+| Xamarin.KotlinX.Coroutines.Core | 1.10.2.3 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
+| Xamarin.KotlinX.Coroutines.Core.Jvm | 1.10.2.3 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
+| Xamarin.KotlinX.Serialization.Core | 1.10.0.1 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
+| Xamarin.KotlinX.Serialization.Core.Jvm | 1.10.0.1 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
+
+The phone uses the platform's own MediaCodec for H.264 and AudioTrack for sound; Ferry bundles no codec and never
+opens the microphone or camera on the phone either.
+
+
 ## Concentus 2.2.3 — BSD-3-Clause
 
 ```
@@ -76,7 +166,7 @@ at https://gitlab.xiph.org/xiph/opus/-/tags/v1.5.2, and all binaries are being
 redistributed to you under the same terms of the general Opus license dictated above.
 ```
 
-## ModelContextProtocol.Core 2.4.1 — Apache-2.0
+## Apache License 2.0 — ModelContextProtocol.Core 2.4.1, and the NOTICE of the Android binding packages above
 
 © Model Context Protocol a Series of LF Projects, LLC.
 https://github.com/modelcontextprotocol/csharp-sdk

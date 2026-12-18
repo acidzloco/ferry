@@ -137,7 +137,8 @@ public sealed class TransferQueue : IAsyncDisposable
     }
 
     /// <summary>Lists the remote tree over <paramref name="remote"/> (an open connection the caller owns), then queues the files.</summary>
-    public async Task EnqueueFolderDownloadAsync(string remoteDir, string localDir, IRemoteFileSystem remote, CancellationToken ct)
+    public async Task EnqueueFolderDownloadAsync(string remoteDir, string localDir, IRemoteFileSystem remote, CancellationToken ct,
+        ICollection<string>? skipped = null)
     {
         var pending = new Stack<(string Remote, string Local)>();
         pending.Push((remoteDir, localDir));
@@ -147,8 +148,10 @@ public sealed class TransferQueue : IAsyncDisposable
             _local.CreateFolder(l);
             foreach (var e in await remote.ListAsync(r, ct))
             {
-                if (e.Name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) continue; // cannot exist on this disk
-                var local = _local.Combine(l, e.Name);
+                if (e.Name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) { skipped?.Add(e.Name); continue; } // cannot exist on this disk
+                string local;
+                try { local = _local.Combine(l, e.Name); }
+                catch (UnauthorizedAccessException) { skipped?.Add(e.Name); continue; } // a name this storage refuses (':' on a phone)
                 if (e.IsDirectory) pending.Push((RemoteCombine(r, e.Name), local));
                 else EnqueueDownload(RemoteCombine(r, e.Name), local);
             }
@@ -392,6 +395,7 @@ public sealed class TransferQueue : IAsyncDisposable
             item.State = TransferState.Running;
             item.Error = null;
             item.Failure = null;
+            var freeRestarts = 0;
             while (true)
             {
                 item.Attempts++;
@@ -426,6 +430,14 @@ public sealed class TransferQueue : IAsyncDisposable
                     // An interrupted FTP connection is in an unknown state: start a new one next time.
                     await SafeDisposeAsync(remote);
                     remote = null;
+                    if (e is ResumeNotSupportedException && freeRestarts++ < MaxAttempts)
+                    {
+                        // Resume isn't possible here (a phone folder without "rw", a source that can't seek): start
+                        // over from 0 at once. Not a failed attempt; offset 0 can't hit this again, the cap is a guard.
+                        item.ForceRestart = true;
+                        item.Attempts--;
+                        continue;
+                    }
                     if (e is ResumeNotSupportedException) item.ForceRestart = true;
                     if (lease != null && !IsPermanent(e) && await lease.UnavailableReasonAsync(ct) is { } gone)
                     {
@@ -542,7 +554,8 @@ public sealed class TransferQueue : IAsyncDisposable
         }
 
         long offset = 0;
-        if (_local.Stat(part) is { } partial)
+        // ForceRestart: the local folder couldn't resume last time (a phone folder without "rw"): write the part from 0.
+        if (!item.ForceRestart && _local.Stat(part) is { } partial)
         {
             // A .ferrypart is always Ferry's own partial download, so it may be resumed.
             var d = ResumePlanner.Plan(src.Size, src.Modified, partial.Size, null, ConflictAction.Resume, _ => false, "");
@@ -554,6 +567,7 @@ public sealed class TransferQueue : IAsyncDisposable
         await using (var file = _local.OpenWriteAt(part, offset))
         {
             item.TargetStarted = true;
+            item.ForceRestart = false;
             await using var stream = await remote.OpenReadAsync(item.RemotePath, offset, ct);
             await CopyAsync(stream, file, item, offset, ct);
         }

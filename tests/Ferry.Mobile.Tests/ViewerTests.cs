@@ -1,0 +1,123 @@
+using Avalonia;
+using Avalonia.Headless.XUnit;
+using Avalonia.Threading;
+using Ferry.App.ViewModels;
+using Ferry.Core.Remote;
+using Ferry.Core.Sites;
+using Ferry.Mobile.Tests.TestUtil;
+using Ferry.Mobile.Views;
+using Ferry.Screen.Protocol;
+using Ferry.Screen.Viewer;
+using Microsoft.Extensions.Time.Testing;
+
+namespace Ferry.Mobile.Tests;
+
+public class ViewerTests
+{
+    private static async Task Until(Func<bool> cond)
+    {
+        var until = DateTime.UtcNow.AddSeconds(5);
+        while (!cond() && DateTime.UtcNow < until) await Task.Delay(5, TestContext.Current.CancellationToken);
+        Assert.True(cond());
+    }
+
+    [AvaloniaFact]
+    public async Task Screen_opens_the_viewer_rotatable_full_screen_and_closing_restores_portrait()
+    {
+        using var platform = new FakePlatform();
+        var connection = new FakeConnection();
+        (string Host, int Port, string? Pin)? asked = null;
+        var app = Ui.Compose(platform, (h, p, pin) => { asked = (h, p, pin); return connection; }, new FakeTimeProvider());
+        var site = app.Sites.Save("Gaming PC", new ConnectionProfile("192.168.1.20", 21, Protocol.Ftp, "ali"), kind: SiteKind.PC);
+        app.Sites.UpdateScreen(site.Id, fingerprint: "AB:CD");
+        app.SitesPage.Reload();
+        var w = Ui.Phone(app);
+        app.SitesPage.ViewScreenCommand.Execute(app.SitesPage.Sites.Single());
+        var viewer = Assert.IsType<ScreenViewerViewModel>(app.Shell.Overlay);
+        await Until(() => viewer.State == ViewerState.Streaming);
+        Assert.Equal(("192.168.1.20", Site.DefaultScreenPort, (string?)"AB:CD"), asked);
+        Assert.Equal(["fullscreen:True", "orientation:Sensor"], platform.Calls.Take(2).Order());
+        w.UpdateLayout();
+        Assert.Contains("Close", Ui.ButtonTexts(w));
+        viewer.DisconnectCommand.Execute(null);
+        await Until(() => app.Shell.Overlay == null);
+        Assert.True(connection.Disposed);
+        Assert.Equal("orientation:Portrait", platform.Calls.Last(c => c.StartsWith("orientation:")));
+        Assert.Equal("fullscreen:False", platform.Calls.Last(c => c.StartsWith("fullscreen:")));
+    }
+
+    [AvaloniaFact]
+    public void The_viewer_copies_each_frame_before_returning()
+    {
+        var image = new ZoomPanImage();
+        Ui.Host(image, 200, 200);
+        var frame = new DecodedFrame(0, 4, 2, Enumerable.Repeat((byte)0x11, 4 * 2 * 4).ToArray());
+        image.Show(frame);
+        Array.Fill(frame.Bgra, (byte)0x22); // the decoder reuses its buffer for the next picture
+        Assert.Equal(new PixelSize(4, 2), image.Bitmap!.PixelSize);
+        Assert.Equal(0x11, image.PixelAt(3, 1)[0]);
+    }
+
+    [AvaloniaFact]
+    public void Double_tap_fits_and_zoom_stays_between_1x_and_4x()
+    {
+        var image = new ZoomPanImage();
+        Ui.Host(image, 200, 200);
+        image.Show(new DecodedFrame(0, 4, 2, new byte[32]));
+        image.ZoomBy(10, new Point(100, 100));
+        Assert.Equal(4, image.Zoom);
+        image.ZoomBy(0.01, new Point(100, 100));
+        Assert.Equal(1, image.Zoom);
+        image.ZoomBy(2, new Point(50, 50));
+        image.PanBy(new Vector(30, 0));
+        Assert.NotEqual(default, image.Offset);
+        image.Fit();
+        Assert.Equal((1d, default(Vector)), (image.Zoom, image.Offset));
+    }
+
+    [AvaloniaFact]
+    public async Task Viewer_states_render()
+    {
+        var connection = new FakeConnection();
+        var connected = new TaskCompletionSource<VideoConfig>();
+        IProgress<string>? status = null;
+        connection.OnConnect = (_, s) => { status = s; return connected.Task; };
+        var viewer = new ScreenViewerViewModel(new ScreenViewerTarget("Gaming PC", "192.168.1.20", 2122, "AA", null, null),
+            _ => connection, () => new FakeDecoder(), new Ferry.Mobile.Services.MobileDialogService(new ImmediateDispatcher()),
+            new Ferry.App.Services.AvaloniaUiDispatcher(), _ => { }, new FakeTimeProvider(), _ => { }, () => new FakeAudio());
+        var view = new ViewerView { DataContext = viewer };
+        var w = Ui.Host(view, 915, 412);
+
+        var starting = viewer.StartAsync();
+        Dispatcher.UIThread.RunJobs();
+        w.UpdateLayout();
+        Assert.Contains("Connecting to 192.168.1.20…", Ui.Texts(w));
+
+        status!.Report("Waiting for the host to allow this device…");
+        Dispatcher.UIThread.RunJobs();
+        w.UpdateLayout();
+        Assert.Equal(ViewerState.Waiting, viewer.State);
+        Assert.Contains("Waiting for the host to allow this device…", Ui.Texts(w));
+
+        connected.SetResult(new VideoConfig("h264", 1280, 720, 30, 4_000_000));
+        await starting;
+        connection.Pause(true);
+        Dispatcher.UIThread.RunJobs();
+        w.UpdateLayout();
+        Assert.Contains(ScreenViewerViewModel.PausedText, Ui.Texts(w));
+        Assert.DoesNotContain("Mute", Ui.ButtonTexts(w)); // no sound from the host
+        connection.Pause(false);
+        Dispatcher.UIThread.RunJobs();
+
+        connection.RaiseAudioState(new AudioState(true));
+        await Until(() => viewer.HasSound);
+        w.UpdateLayout();
+        Assert.Contains("Mute", Ui.ButtonTexts(w));
+
+        connection.End(new ScreenEndedException("stopped"));
+        await Until(() => viewer.State == ViewerState.Ended);
+        w.UpdateLayout();
+        Assert.Contains(viewer.StatusText, Ui.Texts(w));
+        Assert.DoesNotContain(ScreenViewerViewModel.PausedText, Ui.Texts(w));
+    }
+}

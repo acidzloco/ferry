@@ -1,0 +1,37 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Ferry.App.ViewModels"
+             xmlns:views="using:Ferry.Mobile.Views"
+             x:Class="Ferry.Mobile.Views.ViewerView"
+             x:DataType="vm:ScreenViewerViewModel"
+             Background="Black">
+  <!-- View only: nothing on this page sends input to the host. -->
+  <Grid RowDefinitions="Auto,*">
+    <Border Background="{DynamicResource Ferry.Sidebar}" Padding="12,4">
+      <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+        <Ellipse Width="8" Height="8" Margin="0,0,10,0" Fill="{DynamicResource Ferry.Mint}" IsVisible="{Binding IsStreaming}" />
+        <Ellipse Width="8" Height="8" Margin="0,0,10,0" Fill="{DynamicResource Ferry.Offline}" IsVisible="{Binding !IsStreaming}" />
+        <TextBlock Grid.Column="1" Text="{Binding Title}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                   Foreground="{DynamicResource Ferry.Ink}" />
+        <StackPanel Grid.Column="2" Orientation="Horizontal" IsVisible="{Binding HasSound}">
+          <Button Content="Mute" Command="{Binding ToggleMuteCommand}" IsVisible="{Binding !IsMuted}" Background="Transparent" />
+          <Button Content="Unmute" Command="{Binding ToggleMuteCommand}" IsVisible="{Binding IsMuted}" Background="Transparent" />
+        </StackPanel>
+        <Button Grid.Column="3" Content="Close" Command="{Binding DisconnectCommand}" Background="Transparent" />
+      </Grid>
+    </Border>
+    <views:ZoomPanImage x:Name="Picture" Grid.Row="1" />
+    <TextBlock Grid.Row="1" Text="{Binding StatusText}" IsVisible="{Binding !IsStreaming}" Margin="24"
+               HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"
+               FontSize="16" Foreground="{DynamicResource Ferry.Ink2}" />
+    <Border Grid.Row="1" Background="{DynamicResource Ferry.Overlay}" IsVisible="{Binding IsHostPaused}">
+      <Border Classes="card" HorizontalAlignment="Center" VerticalAlignment="Center">
+        <StackPanel Orientation="Horizontal" Spacing="12">
+          <Ellipse Width="10" Height="10" Fill="{DynamicResource Ferry.Amber}" VerticalAlignment="Center" />
+          <TextBlock Text="{x:Static vm:ScreenViewerViewModel.PausedText}" VerticalAlignment="Center" TextWrapping="Wrap"
+                     Foreground="{DynamicResource Ferry.Ink}" />
+        </StackPanel>
+      </Border>
+    </Border>
+  </Grid>
+</UserControl>

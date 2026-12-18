@@ -1,0 +1,50 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:app="using:Ferry.App.ViewModels"
+             x:Class="Ferry.Mobile.Views.QueueView"
+             x:DataType="app:QueueViewModel">
+  <Grid RowDefinitions="Auto,*,Auto">
+    <StackPanel Margin="16,16,16,8" Spacing="2">
+      <TextBlock Classes="pageTitle" Text="Queue" />
+      <TextBlock Classes="body" Text="{Binding Summary}" />
+    </StackPanel>
+    <ScrollViewer Grid.Row="1">
+      <ItemsControl ItemsSource="{Binding Rows}" Margin="12,0">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate><StackPanel Spacing="8" /></ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="app:TransferRowViewModel">
+            <Border Classes="card">
+              <StackPanel Spacing="6">
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Ferry.Ink}" FontWeight="SemiBold" />
+                  <TextBlock Grid.Column="1" Text="{Binding StateText}" Foreground="{DynamicResource Ferry.Muted}" FontSize="13" Margin="8,0,0,0" />
+                </Grid>
+                <ProgressBar Value="{Binding Percent}" Maximum="100" MinHeight="6" />
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Text="{Binding ProgressText}" Foreground="{DynamicResource Ferry.Ink2}" FontSize="13" />
+                  <TextBlock Grid.Column="1" Text="{Binding SpeedText}" Foreground="{DynamicResource Ferry.Ink2}" FontSize="13" />
+                </Grid>
+                <TextBlock Text="{Binding Error}" Foreground="{DynamicResource Ferry.Red}" TextWrapping="Wrap" FontSize="13"
+                           IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <Button Content="Pause" IsVisible="{Binding CanPause}"
+                          Command="{Binding $parent[ItemsControl].((app:QueueViewModel)DataContext).PauseCommand}" CommandParameter="{Binding}" />
+                  <Button Content="Resume" IsVisible="{Binding CanResume}"
+                          Command="{Binding $parent[ItemsControl].((app:QueueViewModel)DataContext).ResumeCommand}" CommandParameter="{Binding}" />
+                  <Button Content="Cancel" IsVisible="{Binding CanCancel}"
+                          Command="{Binding $parent[ItemsControl].((app:QueueViewModel)DataContext).CancelCommand}" CommandParameter="{Binding}" />
+                </StackPanel>
+              </StackPanel>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </ScrollViewer>
+    <UniformGrid Grid.Row="2" Columns="2" ColumnSpacing="8" Margin="12">
+      <Button Content="Retry failed" HorizontalAlignment="Stretch" Command="{Binding RetryFailedCommand}" />
+      <Button Content="Clear finished" HorizontalAlignment="Stretch" Command="{Binding ClearFinishedCommand}" />
+    </UniformGrid>
+  </Grid>
+</UserControl>

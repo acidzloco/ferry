@@ -16,7 +16,7 @@ namespace Ferry.App.ViewModels;
 /// </summary>
 public sealed partial class ConnectionViewModel(SiteStore sites, IDialogService dialogs, Func<AppSettings> settings,
     SiteLeaseRegistry? leases = null, TimeProvider? time = null, IUiDispatcher? ui = null,
-    Ferry.Core.Ai.DestinationLocks? locks = null) : ObservableObject, IAsyncDisposable
+    Ferry.Core.Ai.DestinationLocks? locks = null, Ferry.Core.Storage.IFileSystem? local = null) : ObservableObject, IAsyncDisposable
 {
     // Quick Connect has no site id: its remote targets get a key of their own (no AI can reach them anyway).
     private readonly Guid _quickKey = Guid.NewGuid();
@@ -108,8 +108,8 @@ public sealed partial class ConnectionViewModel(SiteStore sites, IDialogService 
             var s = settings();
             Parallelism = _lease != null ? 1 : Math.Max(1, Math.Min(s.Parallelism, Profile!.MaxConnections));
             Queue = _lease != null
-                ? new TransferQueue(CreateRemote, 1, s.DefaultConflict, gate: QueueGateAsync, locks: locks, keyOf: locks == null ? null : KeyOf)
-                : new TransferQueue(CreateRemote, Parallelism, s.DefaultConflict, locks: locks, keyOf: locks == null ? null : KeyOf);
+                ? new TransferQueue(CreateRemote, 1, s.DefaultConflict, local: local, gate: QueueGateAsync, locks: locks, keyOf: locks == null ? null : KeyOf)
+                : new TransferQueue(CreateRemote, Parallelism, s.DefaultConflict, local: local, locks: locks, keyOf: locks == null ? null : KeyOf);
             Title = $"{profile.User}@{profile.Host}:{profile.Port}";
             IsConnected = true;
             Connected?.Invoke();
@@ -368,7 +368,7 @@ public sealed partial class ConnectionViewModel(SiteStore sites, IDialogService 
                 await remote.DisposeAsync();
                 if (!await dialogs.TrustAsync(e.Host, e.Actual, changed: true))
                 {
-                    Error = e.Message;
+                    Error = RemoteErrors.Describe(e);
                     return null;
                 }
                 profile = Pin(profile, e.Actual);
@@ -376,7 +376,7 @@ public sealed partial class ConnectionViewModel(SiteStore sites, IDialogService 
             catch (Exception e) when (RemoteErrors.IsExpected(e) || e is FingerprintMismatchException)
             {
                 await remote.DisposeAsync();
-                Error = e.Message;
+                Error = RemoteErrors.Describe(e);
                 return null;
             }
         }

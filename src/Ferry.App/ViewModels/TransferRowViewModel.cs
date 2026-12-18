@@ -34,7 +34,8 @@ public sealed partial class TransferRowViewModel(Guid id) : ObservableObject
 
     public void Refresh(TransferItem item)
     {
-        Apply(item.Direction, item.Name, item.TotalBytes, item.TransferredBytes, item.BytesPerSecond, item.Eta, item.State, item.Error);
+        Apply(item.Direction, item.Name, item.TotalBytes, item.TransferredBytes, item.BytesPerSecond, item.Eta, item.State,
+            item.Failure is { } failure ? RemoteErrors.Describe(failure) : item.Error);
         WaitingFor = item.WaitingFor;
         CanCancelAi = WaitingFor != null;
         if (WaitingFor is { } waiting) StateText = waiting;

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Permissions: only these. Never RECORD_AUDIO, CAMERA, FOREGROUND_SERVICE_MEDIA_PROJECTION or
+     FOREGROUND_SERVICE_MICROPHONE: Ferry has no microphone, camera or screen capture on the phone, ever. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-permission android:name="android.permission.INTERNET" />
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+  <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <uses-permission android:name="android.permission.WAKE_LOCK" />
+  <application android:label="Ferry"
+               android:icon="@mipmap/ic_launcher"
+               android:allowBackup="false"
+               android:fullBackupContent="false"
+               android:dataExtractionRules="@xml/data_extraction_rules"
+               android:theme="@style/FerryTheme"
+               android:supportsRtl="true">
+    <!-- Keeps transfers running in the background (Task 14). -->
+    <service android:name="io.github.acidzloco.ferry.TransferService"
+             android:exported="false"
+             android:foregroundServiceType="dataSync" />
+    <!-- Share log: hands the log copy in the cache folder to the share sheet. -->
+    <provider android:name="androidx.core.content.FileProvider"
+              android:authorities="io.github.acidzloco.ferry.files"
+              android:exported="false"
+              android:grantUriPermissions="true">
+      <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
+    </provider>
+  </application>
+</manifest>

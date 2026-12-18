@@ -1,0 +1,14 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Ferry.Mobile.ViewModels"
+             x:Class="Ferry.Mobile.Views.Sheets.PromptSheetView"
+             x:DataType="vm:PromptSheet">
+  <StackPanel Spacing="14">
+    <TextBlock Classes="sheetTitle" Text="{Binding Title}" />
+    <TextBox Text="{Binding Text}" />
+    <UniformGrid Columns="2" ColumnSpacing="8">
+      <Button Content="Cancel" HorizontalAlignment="Stretch" Command="{Binding DismissCommand}" />
+      <Button Content="OK" Classes="accent" HorizontalAlignment="Stretch" Command="{Binding OkCommand}" />
+    </UniformGrid>
+  </StackPanel>
+</UserControl>

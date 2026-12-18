@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The Android head. Not in Ferry.sln or CI (needs the android workload). Fixed build command:
+       dotnet build src/Ferry.Android -c Release  →  publish\android-<version>\Ferry-<version>.apk (+ .sha256) -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-android</TargetFramework>
+    <SupportedOSPlatformVersion>30</SupportedOSPlatformVersion>
+    <OutputType>Exe</OutputType>
+    <ApplicationId>io.github.acidzloco.ferry</ApplicationId>
+    <ApplicationTitle>Ferry</ApplicationTitle>
+    <ApplicationDisplayVersion>$(Version)</ApplicationDisplayVersion>
+    <ApplicationVersion>1100</ApplicationVersion>
+    <AndroidPackageFormat>apk</AndroidPackageFormat>
+    <!-- The owner's phone is arm64; one ABI keeps the test APK small. -->
+    <RuntimeIdentifiers>android-arm64</RuntimeIdentifiers>
+    <TrimMode>partial</TrimMode>
+    <!-- MediaCodecDecoder reads the codec's direct plane buffers without a copy. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Ferry.Mobile\Ferry.Mobile.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Android" Version="12.2.2" />
+  </ItemGroup>
+
+  <!-- Copies the signed test APK to publish\android-<version>\ and writes its SHA-256 (owner addition 4).
+       A Release `dotnet build` signs inside Build (_Sign) without SignAndroidPackage, so both are hooked; it runs once. -->
+  <Target Name="PublishTestApk" AfterTargets="_Sign;SignAndroidPackage" Condition="'$(Configuration)'=='Release'">
+    <PropertyGroup>
+      <FerryApkDir>$(MSBuildThisFileDirectory)..\..\publish\android-$(Version)\</FerryApkDir>
+      <FerryApk>$(FerryApkDir)Ferry-$(Version).apk</FerryApk>
+    </PropertyGroup>
+    <Copy SourceFiles="$(OutputPath)$(ApplicationId)-Signed.apk" DestinationFiles="$(FerryApk)" />
+    <GetFileHash Files="$(FerryApk)" Algorithm="SHA256">
+      <Output TaskParameter="Hash" PropertyName="FerryApkHash" />
+    </GetFileHash>
+    <WriteLinesToFile File="$(FerryApk).sha256" Lines="$(FerryApkHash.ToLowerInvariant()) *Ferry-$(Version).apk" Overwrite="true" />
+    <Message Importance="high" Text="Test APK: $(FerryApk)  SHA-256 $(FerryApkHash.ToLowerInvariant())" />
+  </Target>
+</Project>

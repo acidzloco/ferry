@@ -1,0 +1,68 @@
+<!-- Phone styles over Style C: 48 dp touch targets, radius 16 cards, bottom navigation, sheets. Token keys only. -->
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Style Selector="Button">
+    <Setter Property="MinHeight" Value="48" />
+    <Setter Property="MinWidth" Value="48" />
+    <Setter Property="Padding" Value="16,0" />
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Button.accent">
+    <Setter Property="Background" Value="{DynamicResource Ferry.Mint}" />
+    <Setter Property="Foreground" Value="{DynamicResource Ferry.OnMint}" />
+  </Style>
+  <Style Selector="TextBox">
+    <Setter Property="MinHeight" Value="48" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="CheckBox, RadioButton">
+    <Setter Property="MinHeight" Value="48" />
+  </Style>
+  <Style Selector="Border.card">
+    <Setter Property="Background" Value="{DynamicResource Ferry.Card}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Ferry.Line}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="16" />
+    <Setter Property="Padding" Value="16" />
+  </Style>
+  <Style Selector="Border.sheet">
+    <Setter Property="Background" Value="{DynamicResource Ferry.CardRaised}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Ferry.Line}" />
+    <Setter Property="BorderThickness" Value="1,1,1,0" />
+    <Setter Property="CornerRadius" Value="16,16,0,0" />
+    <Setter Property="Padding" Value="20,20,20,28" />
+  </Style>
+  <Style Selector="TextBlock.sheetTitle">
+    <Setter Property="FontSize" Value="20" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Foreground" Value="{DynamicResource Ferry.Ink}" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+  </Style>
+  <Style Selector="TextBlock.body">
+    <Setter Property="Foreground" Value="{DynamicResource Ferry.Ink2}" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+  </Style>
+  <Style Selector="TextBlock.pageTitle">
+    <Setter Property="FontSize" Value="22" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Foreground" Value="{DynamicResource Ferry.Ink}" />
+  </Style>
+  <Style Selector="Border.bottomnav">
+    <Setter Property="Background" Value="{DynamicResource Ferry.Sidebar}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Ferry.Line}" />
+    <Setter Property="BorderThickness" Value="0,1,0,0" />
+  </Style>
+  <Style Selector="Button.tab">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource Ferry.Muted}" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="MinHeight" Value="56" />
+    <Setter Property="CornerRadius" Value="0" />
+  </Style>
+  <Style Selector="Button.tab.selected">
+    <Setter Property="Foreground" Value="{DynamicResource Ferry.Mint}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+</Styles>

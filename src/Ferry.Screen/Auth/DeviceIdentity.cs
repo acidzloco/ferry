@@ -23,7 +23,7 @@ public static class ChannelBinding
 }
 
 /// <summary>This device's ECDSA P-256 key, kept in the secret store (DPAPI on Windows). Portable .NET only.</summary>
-public sealed class DeviceIdentity
+public sealed class DeviceIdentity : IDeviceSigner
 {
     private const string SecretKey = "screen-device-key";
     private readonly ECDsa _key;

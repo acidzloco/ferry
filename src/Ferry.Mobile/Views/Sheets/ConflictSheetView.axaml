@@ -1,0 +1,19 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Ferry.Mobile.ViewModels"
+             xmlns:t="using:Ferry.Core.Transfer"
+             x:Class="Ferry.Mobile.Views.Sheets.ConflictSheetView"
+             x:DataType="vm:ConflictSheet">
+  <StackPanel Spacing="14">
+    <TextBlock Classes="sheetTitle" Text="{Binding Title}" />
+    <TextBlock Classes="body" Text="{Binding Message}" />
+    <UniformGrid Columns="2" ColumnSpacing="8" RowSpacing="8">
+      <Button Content="Overwrite" HorizontalAlignment="Stretch" Command="{Binding ChooseCommand}" CommandParameter="{x:Static t:ConflictAction.Overwrite}" />
+      <Button Content="Resume" HorizontalAlignment="Stretch" Command="{Binding ChooseCommand}" CommandParameter="{x:Static t:ConflictAction.Resume}" />
+      <Button Content="Rename" HorizontalAlignment="Stretch" Command="{Binding ChooseCommand}" CommandParameter="{x:Static t:ConflictAction.Rename}" />
+      <Button Content="Skip" HorizontalAlignment="Stretch" Command="{Binding ChooseCommand}" CommandParameter="{x:Static t:ConflictAction.Skip}" />
+    </UniformGrid>
+    <CheckBox Content="Do this for all remaining files" IsChecked="{Binding ForAll}" />
+    <Button Content="Decide later" HorizontalAlignment="Stretch" Command="{Binding DismissCommand}" />
+  </StackPanel>
+</UserControl>

@@ -1,0 +1,14 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Ferry.Mobile.ViewModels"
+             x:Class="Ferry.Mobile.Views.Sheets.ConfirmSheetView"
+             x:DataType="vm:ConfirmSheet">
+  <StackPanel Spacing="14">
+    <TextBlock Classes="sheetTitle" Text="{Binding Title}" />
+    <TextBlock Classes="body" Text="{Binding Message}" />
+    <UniformGrid Columns="2" ColumnSpacing="8">
+      <Button Content="Cancel" HorizontalAlignment="Stretch" Command="{Binding DismissCommand}" />
+      <Button Content="Yes" Classes="accent" HorizontalAlignment="Stretch" Command="{Binding YesCommand}" />
+    </UniformGrid>
+  </StackPanel>
+</UserControl>

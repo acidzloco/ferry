@@ -1,0 +1,53 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Ferry.Mobile.ViewModels"
+             xmlns:sheets="using:Ferry.Mobile.Views.Sheets"
+             xmlns:views="using:Ferry.Mobile.Views"
+             xmlns:app="using:Ferry.App.ViewModels"
+             x:Class="Ferry.Mobile.Views.MainView"
+             x:DataType="vm:ShellViewModel"
+             Background="{DynamicResource Ferry.Bg}">
+  <UserControl.DataTemplates>
+    <DataTemplate DataType="vm:ConfirmSheet"><sheets:ConfirmSheetView /></DataTemplate>
+    <DataTemplate DataType="vm:ErrorSheet"><sheets:ErrorSheetView /></DataTemplate>
+    <DataTemplate DataType="vm:PromptSheet"><sheets:PromptSheetView /></DataTemplate>
+    <DataTemplate DataType="vm:TrustSheet"><sheets:TrustSheetView /></DataTemplate>
+    <DataTemplate DataType="vm:ConflictSheet"><sheets:ConflictSheetView /></DataTemplate>
+    <DataTemplate DataType="vm:ScreenCredentialsSheet"><sheets:ScreenCredentialsSheetView /></DataTemplate>
+    <DataTemplate DataType="vm:SiteEditorSheet"><sheets:SiteEditorSheetView /></DataTemplate>
+    <DataTemplate DataType="app:SitesViewModel"><views:SitesView /></DataTemplate>
+    <DataTemplate DataType="vm:FilesViewModel"><views:FilesView /></DataTemplate>
+    <DataTemplate DataType="app:QueueViewModel"><views:QueueView /></DataTemplate>
+    <DataTemplate DataType="vm:PhoneSettingsViewModel"><views:SettingsView /></DataTemplate>
+    <DataTemplate DataType="vm:DeviceCheckViewModel"><views:DeviceCheckView /></DataTemplate>
+    <DataTemplate DataType="vm:NoticesSheet"><sheets:NoticesSheetView /></DataTemplate>
+    <DataTemplate DataType="app:ScreenViewerViewModel"><views:ViewerView /></DataTemplate>
+  </UserControl.DataTemplates>
+  <Panel>
+    <Grid RowDefinitions="*,Auto" IsVisible="{Binding !HasOverlay}">
+      <ContentControl Name="Page" Content="{Binding CurrentPage}" />
+      <Border Grid.Row="1" Classes="bottomnav">
+        <UniformGrid Columns="4">
+          <Button Classes="tab" Classes.selected="{Binding IsSites}" Content="Sites"
+                  Command="{Binding ShowTabCommand}" CommandParameter="{x:Static vm:MobileTab.Sites}" />
+          <Button Classes="tab" Classes.selected="{Binding IsFiles}" Content="Files"
+                  Command="{Binding ShowTabCommand}" CommandParameter="{x:Static vm:MobileTab.Files}" />
+          <Button Classes="tab" Classes.selected="{Binding IsQueue}" Content="Queue"
+                  Command="{Binding ShowTabCommand}" CommandParameter="{x:Static vm:MobileTab.Queue}" />
+          <Button Classes="tab" Classes.selected="{Binding IsSettings}" Content="Settings"
+                  Command="{Binding ShowTabCommand}" CommandParameter="{x:Static vm:MobileTab.Settings}" />
+        </UniformGrid>
+      </Border>
+    </Grid>
+    <!-- The screen viewer, full screen over the tabs. -->
+    <ContentControl Name="Overlay" Content="{Binding Overlay}" IsVisible="{Binding HasOverlay}" />
+    <!-- Sheets: the newest on top; the dim layer blocks the page under it. -->
+    <Panel Name="SheetLayer" IsVisible="{Binding Dialogs.HasSheet}" Background="{DynamicResource Ferry.Overlay}">
+      <Border Classes="sheet" VerticalAlignment="Bottom" MaxHeight="{Binding $parent[Panel].Bounds.Height}">
+        <ScrollViewer>
+          <ContentControl Content="{Binding Dialogs.Top}" />
+        </ScrollViewer>
+      </Border>
+    </Panel>
+  </Panel>
+</UserControl>

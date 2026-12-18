@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <color name="ferry_bg">#0F1215</color>
+  <style name="FerryTheme" parent="Theme.AppCompat.NoActionBar">
+    <item name="android:windowBackground">@color/ferry_bg</item>
+    <item name="android:statusBarColor">@color/ferry_bg</item>
+    <item name="android:navigationBarColor">@color/ferry_bg</item>
+  </style>
+</resources>

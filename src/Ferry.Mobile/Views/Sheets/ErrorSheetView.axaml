@@ -1,0 +1,11 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Ferry.Mobile.ViewModels"
+             x:Class="Ferry.Mobile.Views.Sheets.ErrorSheetView"
+             x:DataType="vm:ErrorSheet">
+  <StackPanel Spacing="14">
+    <TextBlock Classes="sheetTitle" Text="{Binding Title}" />
+    <TextBlock Classes="body" Text="{Binding Message}" />
+    <Button Content="OK" Classes="accent" HorizontalAlignment="Stretch" Command="{Binding OkCommand}" />
+  </StackPanel>
+</UserControl>

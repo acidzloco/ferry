@@ -39,13 +39,16 @@ public sealed partial class SitesViewModel : ObservableObject
     private readonly IDialogService _dialogs;
     private readonly Action<ScreenViewerTarget, Action<string>, Action<bool>>? _viewScreen;
     private readonly Func<Guid, Task>? _dropAiSite;
+    private readonly bool _pushAvailable;
 
     /// <param name="viewScreen">Opens a remote-screen viewer (target, save-the-pin, save-the-mute); null where viewing isn't available.</param>
     /// <param name="dropAiSite">An AI site was unticked, moved to another folder or deleted: close its AI connection and
     /// cancel its queued AI transfers.</param>
+    /// <param name="pushAvailable">False on the phone: the editor hides Push / staging / AI and saving leaves them as they are.</param>
     public SitesViewModel(SiteStore store, IDialogService dialogs, Action<ScreenViewerTarget, Action<string>, Action<bool>>? viewScreen = null,
-        Func<Guid, Task>? dropAiSite = null)
+        Func<Guid, Task>? dropAiSite = null, bool pushAvailable = true)
     {
+        _pushAvailable = pushAvailable;
         _store = store;
         _dialogs = dialogs;
         _viewScreen = viewScreen;
@@ -66,10 +69,16 @@ public sealed partial class SitesViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private Task AddAsync() => CreateAsync(SiteEditorViewModel.New());
+    private Task AddAsync() => CreateAsync(Editor(SiteEditorViewModel.New()));
 
     [RelayCommand]
-    private Task AddPs5Async() => CreateAsync(SiteEditorViewModel.Ps5());
+    private Task AddPs5Async() => CreateAsync(Editor(SiteEditorViewModel.Ps5()));
+
+    private SiteEditorViewModel Editor(SiteEditorViewModel editor)
+    {
+        editor.PushAvailable = _pushAvailable;
+        return editor;
+    }
 
     private async Task CreateAsync(SiteEditorViewModel editor)
     {
@@ -77,7 +86,7 @@ public sealed partial class SitesViewModel : ObservableObject
         if (editor.EnsureStagingFolder() is { } error) { await _dialogs.ShowErrorAsync("Site", error); return; }
         var site = _store.Save(editor.Name.Trim(), editor.ToProfile(null), NullIfEmpty(editor.Folder), screenPort: editor.ScreenPort, kind: editor.Kind);
         SavePush(site.Id, editor);
-        _store.UpdateAi(site.Id, editor.AiEnabled, NullIfEmpty(editor.AiRemoteFolder.Trim()));
+        if (editor.PushAvailable) _store.UpdateAi(site.Id, editor.AiEnabled, NullIfEmpty(editor.AiRemoteFolder.Trim()));
         Reload();
     }
 
@@ -88,11 +97,12 @@ public sealed partial class SitesViewModel : ObservableObject
     private async Task EditAsync(SiteRowViewModel? row)
     {
         if (row == null || Current(row) is not { } site) return;
-        var editor = SiteEditorViewModel.FromSite(site, _store.Resolve(site));
+        var editor = Editor(SiteEditorViewModel.FromSite(site, _store.Resolve(site)));
         if (!await _dialogs.EditSiteAsync(editor) || !editor.IsValid) return;
         if (editor.EnsureStagingFolder() is { } error) { await _dialogs.ShowErrorAsync("Site", error); return; }
         _store.Save(editor.Name.Trim(), editor.ToProfile(site.ProfileWithoutSecret), NullIfEmpty(editor.Folder), site.Id, editor.ScreenPort, editor.Kind);
         SavePush(site.Id, editor);
+        if (!editor.PushAvailable) { Reload(); return; }
         var folder = NullIfEmpty(editor.AiRemoteFolder.Trim());
         _store.UpdateAi(site.Id, editor.AiEnabled, folder);
         if (site.AiEnabled && (!editor.AiEnabled || folder != site.AiRemoteFolder?.Trim()) && _dropAiSite != null) await _dropAiSite(site.Id);
@@ -101,7 +111,7 @@ public sealed partial class SitesViewModel : ObservableObject
 
     private void SavePush(Guid id, SiteEditorViewModel editor)
     {
-        if (editor.IsPs5)
+        if (editor.IsPs5 && editor.PushAvailable)
             _store.UpdatePush(id, editor.StagingFolder.Trim(), editor.PushTarget.Trim(), editor.PushEnabled, editor.PushVerifyReadBack);
     }
 

@@ -1,0 +1,89 @@
+using Android.Content;
+using Android.Content.PM;
+using Android.OS;
+using Android.Views;
+using Ferry.App.Services;
+using Ferry.Core.Sites;
+using Ferry.Mobile.Services;
+using Ferry.Screen.Auth;
+using Ferry.Screen.Viewer;
+using Ferry.Android.Platform;
+using Orientation = Ferry.Mobile.Services.Orientation;
+
+namespace Ferry.Android;
+
+/// <summary>What the phone supplies to Ferry.Mobile: Keystore, storage, codec, sound, the transfer service and the activity's
+/// orientation/full-screen/share.</summary>
+public sealed class AndroidPlatform(Context context) : IPlatform
+{
+    public const string FileProviderAuthority = "io.github.acidzloco.ferry.files";
+
+    private readonly Lazy<ISecretStore> _secrets = new(() =>
+        new SealedSecretFile(new AppPaths(context.FilesDir!.AbsolutePath).Secrets, new KeystoreSealer(),
+            m => new FileLog(new AppPaths(context.FilesDir!.AbsolutePath).Logs).Info(m)));
+    private readonly Lazy<IDeviceSigner> _deviceKey = new(() => new KeystoreDeviceSigner());
+    private readonly Lazy<IStorageAccess> _storage = new(() => new AndroidStorageAccess(context));
+
+    public ISecretStore Secrets => _secrets.Value;
+    public IDeviceSigner DeviceKey => _deviceKey.Value;
+    public IStorageAccess Storage => _storage.Value;
+    private readonly Lazy<ITransferKeepAlive> _keepAlive = new(() => new AndroidKeepAlive(context));
+
+    public Func<IScreenDecoder> Decoder => () => new MediaCodecDecoder();
+    public Func<IAudioOutput> Audio => () => new AudioTrackOutput(context);
+    public ITransferKeepAlive KeepAlive => _keepAlive.Value;
+
+    public AppPaths Paths { get; } = new(context.FilesDir!.AbsolutePath);
+
+    public string DefaultDeviceName => string.IsNullOrWhiteSpace(Build.Model) ? "Android phone" : Build.Model!;
+
+    public IReadOnlyList<string> DeclaredPermissions
+    {
+        get
+        {
+            var pm = context.PackageManager!;
+            var info = OperatingSystem.IsAndroidVersionAtLeast(33)
+                ? pm.GetPackageInfo(context.PackageName!, PackageManager.PackageInfoFlags.Of((long)PackageInfoFlags.Permissions))
+#pragma warning disable CA1422 // API 30–32 path
+                : pm.GetPackageInfo(context.PackageName!, PackageInfoFlags.Permissions);
+#pragma warning restore CA1422
+            return [.. info?.RequestedPermissions ?? []];
+        }
+    }
+
+    public void SetOrientation(Orientation o) => OnActivity(a =>
+        a.RequestedOrientation = o == Orientation.Sensor ? ScreenOrientation.FullSensor : ScreenOrientation.Portrait);
+
+    public void SetFullScreen(bool on) => OnActivity(a =>
+    {
+        if (a.Window?.InsetsController is not { } bars) return;
+        if (on)
+        {
+            bars.SystemBarsBehavior = (int)WindowInsetsControllerBehavior.ShowTransientBarsBySwipe;
+            bars.Hide(WindowInsets.Type.SystemBars());
+        }
+        else bars.Show(WindowInsets.Type.SystemBars());
+    });
+
+    /// <summary>Copies the file into the cache share folder and offers it to the share sheet (read-only grant).</summary>
+    public void ShareFile(string path) => OnActivity(a =>
+    {
+        if (!File.Exists(path)) return;
+        var dir = Path.Combine(context.CacheDir!.AbsolutePath, "share");
+        Directory.CreateDirectory(dir);
+        var copy = Path.Combine(dir, Path.GetFileName(path));
+        File.Copy(path, copy, overwrite: true);
+        var uri = AndroidX.Core.Content.FileProvider.GetUriForFile(context, FileProviderAuthority, new Java.IO.File(copy));
+        var send = new Intent(Intent.ActionSend);
+        send.SetType("text/plain");
+        send.PutExtra(Intent.ExtraStream, uri);
+        send.PutExtra(Intent.ExtraSubject, "Ferry log");
+        send.AddFlags(ActivityFlags.GrantReadUriPermission);
+        a.StartActivity(Intent.CreateChooser(send, "Share Ferry log"));
+    });
+
+    private static void OnActivity(Action<MainActivity> action)
+    {
+        if (MainActivity.Current is { } a) a.RunOnUiThread(() => action(a));
+    }
+}

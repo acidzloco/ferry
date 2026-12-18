@@ -30,6 +30,10 @@ Tailscale, PC → PS5 running nexHEN's `ftpsrv` (plain FTP, port 2121, one conne
 | `src/Ferry.Desktop/{DpapiSecretStore.cs,app.manifest}` | Saved secrets (DPAPI, current user); runs asInvoker. |
 | `src/Ferry.Core/Ai/` | AI helpers (0.10.0): `AiReach` + `AiPaths` + `JailedFileSystem` (reach and path rules), `AiHelpers*.cs` (the tools: prepare → lock → one popup → queue), `McpBinding` (MCP SDK, nine tools), `AiHelpersHost` (sessions, first connect, kill switch), `AiClientResolver` (who is calling), `DestinationLocks`, `AiIdempotency`, `AiAudit`. **High risk.** |
 | `src/Ferry.Desktop/McpPipeHost.cs`, `src/Ferry.McpShim/` | The pipe (current user only, exists only while on) and the stdio shim. |
+| `src/Ferry.Core/Storage/{SafFileSystem,CompositeFileSystem,PhonePaths}.cs` | Phone storage (0.11.0): a granted SAF tree by document id; one tree over granted folders + disks; the `saf:` path rules. **High risk.** |
+| `src/Ferry.Core/Sites/SealedSecretFile.cs`, `src/Ferry.Android/Platform/Keystore*.cs` | Phone secrets: `secrets.dat` sealed by a Keystore AES-GCM key; the Keystore P-256 screen device key. |
+| `src/Ferry.Mobile/` | Phone UI: Back/background rules, sheets (cancel on Back), Files/Queue/Settings/Device check, viewer. |
+| `src/Ferry.Android/{AndroidManifest.xml,Platform/}` | Permissions, backup rules, SAF + MediaCodec + AudioTrack + dataSync service glue. |
 
 ## Threat model (what must hold)
 
@@ -110,6 +114,32 @@ Every line has tests; the 0.8.0 audit added the ones marked ★.
 28. Every connect, tool call, answer and switch is in `logs\ai-helpers.log` (no contents, escaped names); local writes
     also in `server-writes.log`.
 
+**Ferry for Android (0.11.0)**
+29. A server can't make the phone write outside a granted folder: `CompositeFileSystem` refuses `..`, NUL/control
+    characters and absolute or drive-rooted segments inside `saf:` paths; `SafFileSystem` walks only document ids the
+    provider listed under the granted tree.
+30. A provider that renames a new file, or a finished download's rename, to dodge a clash ("clip (1).mkv") is treated as
+    "already exists": a stray new document is deleted, a renamed one gets its old name back, nothing is written or
+    reported under the wrong name. Names that differ only in case count as the same file (shared storage and SD cards
+    are case-insensitive), so the user gets the Overwrite/Skip/Rename question instead.
+31. A folder revoked in Android's settings, forgotten in Ferry, or on an SD card that was taken out fails its items with
+    "Ferry no longer has access to <folder>" (no retries) and disappears from Files (an SD card folder comes back when the
+    card does; a revoked one also leaves the saved settings); nothing crashes. Folder downloads skip names the phone
+    can't store (':' etc.) and list them, instead of stopping half-way.
+32. Phone secrets: site passwords only in `secrets.dat`, sealed with a non-exportable Keystore AES-256-GCM key (12-byte
+    IV + tag; tamper → unreadable → moved to `.bad`, store starts empty); the screen device key is a non-exportable
+    Keystore P-256 key (StrongBox when present). Neither is in JSON, logs or Device check output.
+33. The merged manifest asks only for INTERNET, ACCESS_NETWORK_STATE, MANAGE_EXTERNAL_STORAGE, FOREGROUND_SERVICE,
+    FOREGROUND_SERVICE_DATA_SYNC, POST_NOTIFICATIONS and WAKE_LOCK (plus androidx's own signature permission) — never
+    RECORD_AUDIO, CAMERA or the media-projection/microphone service types; `allowBackup="false"` and data-extraction
+    rules exclude everything (manifest tests + `aapt2 dump permissions` on the built APK).
+34. An FTPS server that demands TLS session reuse on the data channel shows "This server requires TLS session reuse…"
+    instead of a raw 425/522.
+35. The phone viewer speaks the unchanged host protocol (device-key login as on the PC); the decoder is fed nothing
+    before an IDR after a start, a size change or a codec error; a damaged SPS or repeated codec errors end the session
+    with "This phone can't decode the host's video.", and any other decoder error ends it with a reason — never a crash
+    or a frozen picture.
+
 ## Rules for later features (decided now)
 
 - **Input control (v2 remote screen):** Allow is per session only — never "always allow" control; a visible banner
@@ -145,6 +175,13 @@ Every line has tests; the 0.8.0 audit added the ones marked ★.
 - **Third-party Play apps** (Moonlight, chiaki-ng, PS Remote Play) are started from their install folders; their own
   security is theirs. `%LOCALAPPDATA%\Programs` can't be shared, so a shared user can't replace them.
 
+- **Sideloaded test APK (0.11.0).** Signed with the Android debug key and installed by hand; anyone holding the file can
+  install it, and a later release key means uninstall/reinstall. Cost: test builds only.
+- **All files access is broad.** When the owner turns it on, Ferry can read and write all shared storage on the phone
+  (that is what it's for); it is off by default and one switch in Settings.
+- **Phone video is converted on the CPU.** The decoder's YUV picture is converted with the PC's BT.709 maths in managed
+  code (a GPU surface could pick the wrong matrix or be refused by the codec); costs a few ms per 1080p frame.
+
 ## Deferred findings (known, not yet fixed)
 
 Security-relevant:
@@ -164,6 +201,9 @@ Reliability / UX (selection; full list in the plan final messages in git history
 - Total retry backoff is ~15 s; after a router reboot RetryFailed is manual.
 - Stopping/starting sound runs on the video loop (short picture hitch on lock/toggle); 5.1/7.1 downmix drops rear channels.
 - MfH264Encoder ignores MEError (GPU reset ends the session after 10 s instead of at once).
+- Two desktop Push UI tests (`PushServiceTests.Reading_held_files_never_walks_the_staging_folder`,
+  `OverviewPageTests.Ps5_push_card_fits_the_minimum_window`) can fail once under load (a background scan racing the
+  test's synthetic write event); both pass on rerun.
 
 Every decision taken during the build is in the git history; the ones that change behaviour are listed in the final
 message of each plan (the ledgers are not committed).

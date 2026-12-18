@@ -16,7 +16,7 @@ public class ScreenClientTests
         public Task<bool> ConfirmUnknownAsync(string host, string fingerprintSha256) { Asked++; return Task.FromResult(answer); }
     }
 
-    private static ScreenClient Client(ScreenHost h, string? pinned, ICertificateTrust trust, DeviceIdentity? id = null, bool wantAudio = false) =>
+    private static ScreenClient Client(ScreenHost h, string? pinned, ICertificateTrust trust, IDeviceSigner? id = null, bool wantAudio = false) =>
         new("127.0.0.1", h.Server.Port, pinned, trust, id ?? DeviceIdentity.LoadOrCreate(new InMemorySecretStore()), "Laptop", wantAudio);
 
     [Fact]
@@ -160,6 +160,32 @@ public class ScreenClientTests
         await using (var c = Client(h, h.Fingerprint, new Trust(false), id))
             await c.ConnectAsync(new ScreenCredentials(null, null, h.Codes.Issue()), new Progress<string>(statuses.Add), CancellationToken.None);
         Assert.Contains(statuses, s => s.Contains("Waiting for the host"));
+        await WaitUntil(() => h.Server.Active == null);
+
+        await using var again = Client(h, h.Fingerprint, new Trust(false), id);
+        var cfg = await again.ConnectAsync(new ScreenCredentials(null, null, null), null, CancellationToken.None);
+        Assert.Equal(1920, cfg.Width);
+        Assert.Single(h.Approver.Asked);
+    }
+
+    /// <summary>Signs like the Android Keystore does (DER), converted to what the host verifies.</summary>
+    private sealed class DerSigner : IDeviceSigner
+    {
+        private readonly System.Security.Cryptography.ECDsa _key = System.Security.Cryptography.ECDsa.Create(System.Security.Cryptography.ECCurve.NamedCurves.nistP256);
+        public byte[] PublicKey => _key.ExportSubjectPublicKeyInfo();
+        public byte[] Sign(ReadOnlySpan<byte> nonce, string hostFingerprint) => EcdsaSignature.DerToP1363(
+            _key.SignData(ChannelBinding.SignedData(nonce, hostFingerprint), System.Security.Cryptography.HashAlgorithmName.SHA256,
+                System.Security.Cryptography.DSASignatureFormat.Rfc3279DerSequence));
+    }
+
+    [Fact]
+    public async Task A_der_signer_logs_in_by_key_after_always_allow()
+    {
+        await using var h = await ScreenHost.StartAsync(o => o.Mode = ScreenMode.OnlyAllowedDevices);
+        h.Approver.Answer = _ => Task.FromResult(Approval.AlwaysAllow);
+        var id = new DerSigner();
+        await using (var c = Client(h, h.Fingerprint, new Trust(false), id))
+            await c.ConnectAsync(new ScreenCredentials(null, null, h.Codes.Issue()), null, CancellationToken.None);
         await WaitUntil(() => h.Server.Active == null);
 
         await using var again = Client(h, h.Fingerprint, new Trust(false), id);

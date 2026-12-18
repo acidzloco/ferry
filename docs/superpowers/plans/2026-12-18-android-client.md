@@ -443,6 +443,10 @@ Expected: build FAIL (project/types missing)
 [Fact] public void A_ps5_site_saves_without_a_staging_folder_when_push_is_not_available()   // App test: PushAvailable=false → IsValid
 [Fact] public void The_desktop_editor_still_requires_staging_for_a_ps5()                     // App test: default → invalid without staging
 [AvaloniaFact] public void The_phone_editor_hides_push_staging_and_ai_fields()
+// Owner note (2026-12-18): a PS5 site made on the phone (no staging folder) loads cleanly on the desktop — Push off,
+// Browse works — and the desktop editor still requires a staging folder before Push can be enabled. App tests:
+[Fact] public void A_phone_made_ps5_site_loads_on_the_desktop_with_push_off_and_browse_available()
+[Fact] public void The_desktop_editor_requires_staging_before_push_can_be_enabled_on_a_phone_made_site()
 [AvaloniaFact] public async Task Screen_opens_the_viewer_rotatable_full_screen_and_closing_restores_portrait() // FakePlatform records calls
 [AvaloniaFact] public void The_viewer_copies_each_frame_before_returning()     // Show(frame) then mutate frame.Bgra → bitmap pixel unchanged
 [AvaloniaFact] public void Viewer_states_render()                              // Connecting, Waiting, paused text, Ended with reason, mute shown only with sound

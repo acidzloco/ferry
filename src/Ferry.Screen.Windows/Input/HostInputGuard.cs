@@ -88,7 +88,10 @@ public sealed class HostInputGuard : IHostInputGuard, IDisposable
                 if (now - Interlocked.Read(ref _lastLocalMouse) >= LocalMouseEveryMs)
                 {
                     Interlocked.Exchange(ref _lastLocalMouse, now);
-                    try { LocalMouse?.Invoke(); } catch { /* never break the user's mouse */ }
+                    // Never run handlers inside the hook: SendInput on another thread waits for this hook, so a handler
+                    // that takes a lock held around SendInput would stall the user's mouse (and Windows drops slow hooks).
+                    if (LocalMouse is { } handler)
+                        ThreadPool.UnsafeQueueUserWorkItem(static h => { try { h(); } catch { /* never break the user's mouse */ } }, handler, preferLocal: false);
                 }
             }
         }

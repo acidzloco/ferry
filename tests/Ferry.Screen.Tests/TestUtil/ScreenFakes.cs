@@ -28,6 +28,7 @@ public sealed class FakeScreenSource(FakeSourceLog log) : IScreenSource
             if (!log.Starts.IsEmpty) clock.Advance(log.RestartDelay); // restarting capture takes time
             _started = clock.GetTimestamp();
         }
+        if (!log.Starts.IsEmpty) Interlocked.Exchange(ref log.Hiccups, log.NullAfterRestart);
         log.Starts.Enqueue(scope);
         return new VideoConfig("h264", scope.MonitorIndex is { } i ? 1000 + i : 1920, 1080, 20, maxBitrate);
     }
@@ -36,6 +37,7 @@ public sealed class FakeScreenSource(FakeSourceLog log) : IScreenSource
     {
         await Task.Delay(20, ct);
         if (log.Unavailable) return null; // locked / monitor gone
+        if (Volatile.Read(ref log.Hiccups) > 0 && Interlocked.Decrement(ref log.Hiccups) >= 0) return null; // encoder lag
         var key = _key;
         _key = false;
         _pts = log.Clock is { } clock ? (long)clock.GetElapsedTime(_started).TotalMilliseconds : _pts + 50;
@@ -56,6 +58,10 @@ public sealed class FakeSourceLog
     /// <summary>Monitors that can't be captured (Start throws for them).</summary>
     public readonly ConcurrentDictionary<int, bool> FailScopes = new();
     public volatile bool Unavailable;
+    /// <summary>The next N frames come out empty (a hardware encoder lagging a frame or two).</summary>
+    public int Hiccups;
+    /// <summary>Empty frames right after every restart (monitor switch), like a fresh hardware encoder.</summary>
+    public int NullAfterRestart;
     public volatile bool FailStart;
     /// <summary>The desktop isn't showing (lock/UAC). Set together with <see cref="Unavailable"/> for a real lock.</summary>
     public volatile bool Locked;
@@ -98,6 +104,9 @@ public sealed class ScreenHost : IAsyncDisposable
     public RecordingInjector Input { get; } = new();
     public FakeGuard Guard { get; } = new();
     /// <summary>What the host reports as its monitors (two by default).</summary>
+    private int _monitorCalls;
+    /// <summary>How often the server listed the monitors (a DXGI enumeration on a real PC).</summary>
+    public int MonitorCalls => Volatile.Read(ref _monitorCalls);
     public List<MonitorEntry> Monitors { get; } =
         [new(0, "Monitor 1 — 1920×1080 (main)", 1920, 1080, true), new(1, "Monitor 2 — 2560×1440", 2560, 1440, false)];
 
@@ -118,7 +127,7 @@ public sealed class ScreenHost : IAsyncDisposable
         Options = options;
         Server = new ScreenServer(options, users, cert, Allowed, Codes, source ?? (() => new FakeScreenSource(Log)), Approver, time: time,
             audioFactory: audio ?? (() => AudioLog.CreateFails ? throw new System.Runtime.InteropServices.COMException("audio service down") : new FakeAudioSource(AudioLog)),
-            monitors: () => Monitors.ToList(), inputFactory: () => Input, guard: Guard);
+            monitors: () => { Interlocked.Increment(ref _monitorCalls); return Monitors.ToList(); }, inputFactory: () => Input, guard: Guard);
         Server.Activity += m => Activity.Enqueue(m);
     }
 

@@ -54,10 +54,10 @@ public sealed class InputRouter(IInputInjector injector)
 
     private readonly Lock _gate = new();
     private readonly LinkedList<ScreenMessage> _queue = new();
-    private readonly Dictionary<int, bool> _keysHeld = []; // vk → extended
+    private readonly HashSet<(int Vk, bool Extended)> _keysHeld = []; // left and right Ctrl are different keys
     private readonly HashSet<MouseButton> _buttonsHeld = [];
     private long? _lastMoveMs;
-    private long? _hostMouseMs;
+    private long _hostMouseMs = long.MinValue; // written lock-free: the low-level mouse hook must never wait
     private int _x, _y;
 
     public bool Enabled { get { lock (_gate) return _enabled; } }
@@ -100,10 +100,9 @@ public sealed class InputRouter(IInputInjector injector)
         lock (_gate) ReleaseLocked();
     }
 
-    public void HostMouseMoved(long nowMs)
-    {
-        lock (_gate) _hostMouseMs = nowMs;
-    }
+    /// <summary>The host user moved their own mouse. Lock-free: it can be called from a low-level mouse hook while an
+    /// injection holds the gate.</summary>
+    public void HostMouseMoved(long nowMs) => Interlocked.Exchange(ref _hostMouseMs, nowMs);
 
     /// <summary>A viewer's <see cref="Pointer"/>, <see cref="Key"/> or <see cref="ReleaseAll"/>.</summary>
     public InputOffer Offer(ScreenMessage message, long nowMs)
@@ -168,7 +167,8 @@ public sealed class InputRouter(IInputInjector injector)
 
     private void Apply(ScreenMessage m, long nowMs)
     {
-        var hostHand = _hostMouseMs is { } h && nowMs - h < HostMouseGraceMs;
+        var h = Interlocked.Read(ref _hostMouseMs);
+        var hostHand = h != long.MinValue && nowMs - h < HostMouseGraceMs;
         switch (m)
         {
             case Pointer p:
@@ -198,10 +198,10 @@ public sealed class InputRouter(IInputInjector injector)
             case Key k:
                 if (k.Down)
                 {
-                    if (k.Vk == VkDelete && CtrlKeys.Any(_keysHeld.ContainsKey) && AltKeys.Any(_keysHeld.ContainsKey)) return;
-                    _keysHeld[k.Vk] = k.Extended;
+                    if (k.Vk == VkDelete && _keysHeld.Any(x => CtrlKeys.Contains(x.Vk)) && _keysHeld.Any(x => AltKeys.Contains(x.Vk))) return;
+                    _keysHeld.Add((k.Vk, k.Extended));
                 }
-                else if (!_keysHeld.Remove(k.Vk)) return;
+                else if (!_keysHeld.Remove((k.Vk, k.Extended))) return;
                 injector.Key(k.Vk, k.Scan, k.Down, k.Extended);
                 break;
         }

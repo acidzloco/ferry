@@ -93,8 +93,10 @@ public sealed class SendInputInjector(Func<ScreenScope, OutputRect?>? areaOf = n
     {
         if (action is PointerAction.Wheel or PointerAction.HWheel)
             return [Mouse(0, 0, unchecked((uint)delta), action == PointerAction.Wheel ? Native.MOUSEEVENTF_WHEEL : Native.MOUSEEVENTF_HWHEEL)];
-        var (ax, ay) = PointerMath.ToAbsolute(x, y, area, virtualScreen);
-        var flags = Native.MOUSEEVENTF_MOVE | Native.MOUSEEVENTF_ABSOLUTE | Native.MOUSEEVENTF_VIRTUALDESK;
+        // A release happens where the pointer already is (the viewer's move comes first): no move, so lifting a held
+        // button at stop or during host-mouse priority never yanks the host's own cursor.
+        var (ax, ay) = action == PointerAction.Up ? (0, 0) : PointerMath.ToAbsolute(x, y, area, virtualScreen);
+        var flags = action == PointerAction.Up ? 0u : Native.MOUSEEVENTF_MOVE | Native.MOUSEEVENTF_ABSOLUTE | Native.MOUSEEVENTF_VIRTUALDESK;
         uint data = 0;
         if (action is PointerAction.Down or PointerAction.Up)
         {

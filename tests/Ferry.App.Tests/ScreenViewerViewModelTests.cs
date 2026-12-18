@@ -37,6 +37,7 @@ public sealed class FakeConnection : IScreenConnection
     public event Action<VideoConfig>? ConfigChanged;
     public event Action<bool>? PausedChanged;
     public void Pause(bool on) => PausedChanged?.Invoke(on);
+    public void RaiseConfig(VideoConfig config) => ConfigChanged?.Invoke(config);
 
     public Task<VideoConfig> ConnectAsync(ScreenCredentials credentials, IProgress<string>? status, CancellationToken ct)
     {

@@ -68,6 +68,14 @@ public class SendInputBuildTests
     }
 
     [Fact]
+    public void A_button_release_does_not_move_the_pointer()
+    {
+        // Lifting a held button at stop / during host-mouse priority must not yank the host's cursor away.
+        var up = Assert.Single(SendInputInjector.BuildPointer(PointerAction.Up, 60000, 60000, MouseButton.Left, 0, Screen, Screen));
+        Assert.Equal(Native.MOUSEEVENTF_LEFTUP, up.U.mi.dwFlags);
+    }
+
+    [Fact]
     public void Wheels_carry_their_delta_and_do_not_move_the_pointer()
     {
         var wheel = Assert.Single(SendInputInjector.BuildPointer(PointerAction.Wheel, 9, 9, MouseButton.Left, -120, Screen, Screen));

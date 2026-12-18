@@ -400,4 +400,55 @@ public class ScreenServerV2Tests
         await WaitUntil(() => h.Input.Calls.Contains("area 1"));
         Assert.True(h.Server.ControlActive);
     }
+
+    [Fact]
+    public async Task A_lagging_encoder_after_a_switch_or_mid_stream_does_not_stop_control()
+    {
+        await using var h = await ScreenHost.StartAsync(o => o.ViewerMayChooseMonitor = true);
+        h.Log.NullAfterRestart = 2; // a fresh hardware encoder gives nothing for a frame or two
+        await using var v = await StreamAsync(h, Both);
+        await v.NextAsync<MonitorList>();
+        h.Server.SetControl(true);
+        await v.NextAsync<ControlState>();
+        await v.Send(new SelectMonitor(1));
+        await v.NextAsync<VideoConfig>();
+        await v.NextAsync<MonitorList>();
+        await v.NextFrameAsync(); // pictures flow again on the new monitor
+        Interlocked.Exchange(ref h.Log.Hiccups, 2); // and one more hiccup mid-stream
+        await Task.Delay(150);
+        await v.NextFrameAsync();
+        Assert.True(h.Server.ControlActive);
+        Assert.DoesNotContain(h.Activity, a => a.Contains("control stopped"));
+    }
+
+    [Fact]
+    public async Task Stop_sharing_lifts_held_input_before_it_returns()
+    {
+        await using var h = await ScreenHost.StartAsync();
+        await using var v = await StreamAsync(h, Both);
+        await v.NextAsync<MonitorList>();
+        h.Server.SetControl(true);
+        await v.NextAsync<ControlState>();
+        await v.Send(new Key(0xA0, 0, true, false)); // Shift held
+        await v.Send(new Pointer(PointerAction.Down, 10, 10, MouseButton.Left, 0)); // dragging
+        await WaitUntil(() => h.Input.Calls.Contains("Down Left 10,10 0"));
+
+        h.Server.StopSharing();
+        Assert.Contains("key A0 up", h.Input.Calls); // at once, not when the session task unwinds
+        Assert.Contains(h.Input.Calls, c => c.StartsWith("Up Left"));
+        Assert.False(h.Server.ControlActive);
+        Assert.False(h.Server.SetControl(true)); // and it can't be switched back on for the ending session
+    }
+
+    [Fact]
+    public async Task Spammed_monitor_picks_do_not_list_the_monitors_every_time()
+    {
+        await using var h = await ScreenHost.StartAsync(o => o.ViewerMayChooseMonitor = true);
+        await using var v = await StreamAsync(h, Both);
+        await v.NextAsync<MonitorList>();
+        var before = h.MonitorCalls;
+        for (var i = 0; i < 40; i++) await v.Send(new SelectMonitor(i % 2 == 0 ? 7 : 1));
+        await Task.Delay(300);
+        Assert.True(h.MonitorCalls - before < 12, $"listed {h.MonitorCalls - before} times");
+    }
 }

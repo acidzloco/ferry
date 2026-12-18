@@ -446,6 +446,9 @@ public sealed class ScreenServer
         {
             _endReason ??= reason;
             _loop.Cancel();
+            // Lift what the viewer holds now, not when the session task unwinds (a stuck write or app exit could come first).
+            lock (_control) _closed = true;
+            StopControl("session ended", notify: false);
         }
 
         private void SetWindow(VideoConfig config) => _maxInFlight = Math.Max(2, (int)Math.Ceiling(config.Fps / 4.0));
@@ -591,9 +594,8 @@ public sealed class ScreenServer
             {
                 while (!ct.IsCancellationRequested)
                 {
-                    if (PendingScope is { } next)
+                    if (Interlocked.Exchange(ref PendingScope, null) is { } next)
                     {
-                        PendingScope = null;
                         _source.Stop();
                         _source = server._sourceFactory();
                         VideoConfig changed;
@@ -622,9 +624,16 @@ public sealed class ScreenServer
                             next = fallback;
                         }
                         var startedAt = SessionMs;
-                        _shownScope = next;
                         if (Interlocked.Exchange(ref _switchNote, null) is { } note) server.Log($"Remote screen: {name}: {note}");
-                        lock (_control) _router?.SetArea(next); // lifts held input, then maps to the new monitor
+                        lock (_control)
+                        {
+                            _shownScope = next;
+                            _router?.SetArea(next); // lifts held input, then maps to the new monitor
+                        }
+                        // A fresh capture (and hardware encoder) has no picture for a frame or two: not a pause.
+                        sentAny = false;
+                        unavailableSince = null;
+                        _missingSince = null;
                         SetWindow(changed);
                         await Send(changed);
                         _source.RequestKeyframe();
@@ -658,15 +667,17 @@ public sealed class ScreenServer
                         {
                             server.Log($"Remote screen: picture paused for {name} — the screen is locked or can't be shown");
                             if (WantsPaused) await Send(new Paused(true));
-                            // Input must never reach a lock / UAC / sign-in screen: control stops and must be allowed again.
-                            _pictureMissing = true;
-                            StopControl("host screen locked");
                         }
                         unavailableSince ??= now;
                         _missingSince ??= server._time.GetTimestamp();
-                        // A frame or two missing is an encoder hiccup; longer, or a lock, is a pause: sound follows it.
+                        // A frame or two missing is an encoder hiccup; longer, or a lock, is a pause: sound follows it,
+                        // and input must never reach a lock / UAC / sign-in screen: control stops, to be allowed again.
                         if (_source.ScreenLocked || server._time.GetElapsedTime(_missingSince.Value) >= SoundPauseGrace)
+                        {
                             _picturePaused = true;
+                            _pictureMissing = true;
+                            StopControl(_source.ScreenLocked ? "host screen locked" : "host screen can't be shown");
+                        }
                         await UpdateSoundAsync(frameSent: false);
                         if (now - unavailableSince.Value > (long)o.UnavailableTimeout.TotalMilliseconds)
                         {
@@ -739,18 +750,24 @@ public sealed class ScreenServer
         private void OnSelect(int index)
         {
             var now = NowMs;
-            var monitors = SafeMonitors();
             lock (_choice)
             {
-                var ok = CanChoose
-                         && (_lastSelectMs is not { } last || now - last >= SelectDebounceMs)
-                         && (index == -1 || monitors.Any(m => m.Index == index));
-                if (!ok)
+                // Cheap checks first: listing monitors is a DXGI enumeration, a viewer spamming picks must not cost it.
+                if (!CanChoose || (_lastSelectMs is { } last && now - last < SelectDebounceMs))
                 {
                     _listDirty = true;
                     return;
                 }
-                _lastSelectMs = now;
+                _lastSelectMs = now; // also for a pick that turns out invalid: at most two listings a second
+            }
+            var monitors = SafeMonitors();
+            lock (_choice)
+            {
+                if (!CanChoose || (index != -1 && !monitors.Any(m => m.Index == index)))
+                {
+                    _listDirty = true;
+                    return;
+                }
                 _viewerChoice = index;
                 var scope = index < 0 ? ScreenScope.AllMonitors : new ScreenScope(index);
                 if (scope == _shownScope && PendingScope == null)
@@ -767,6 +784,7 @@ public sealed class ScreenServer
         public bool StartControl()
         {
             if (!Streamed || !WantsControl || _pictureMissing || _loop.IsCancellationRequested) return false;
+            bool hotkey;
             lock (_control)
             {
                 if (_closed) return false;
@@ -778,12 +796,13 @@ public sealed class ScreenServer
                     return false;
                 }
                 _router.Enable(_shownScope);
+                // Under the lock with Enable: a stop can't slip in between and leave the hotkey/hook running or send
+                // "on" after "off" (the writer queues in call order).
+                try { hotkey = server._guard?.Start() ?? true; }
+                catch (Exception) { hotkey = false; }
+                SendQuietly(new ControlState(true, null));
             }
-            bool hotkey;
-            try { hotkey = server._guard?.Start() ?? true; }
-            catch (Exception) { hotkey = false; }
             if (!hotkey) server.Log("Remote screen: the stop hotkey Ctrl+Alt+F12 is not available (another program uses it) — use Stop control on the banner");
-            SendQuietly(new ControlState(true, null));
             server.Log($"Remote screen: control started by {name} ({ip})");
             server.ActiveChanged?.Invoke();
             return true;
@@ -798,19 +817,15 @@ public sealed class ScreenServer
             {
                 if (_router is not { Enabled: true } router) return;
                 router.Disable();
+                try { server._guard?.Stop(); } catch { /* best effort */ }
+                if (notify) SendQuietly(new ControlState(false, reason));
             }
-            try { server._guard?.Stop(); } catch { /* best effort */ }
-            if (notify) SendQuietly(new ControlState(false, reason));
             server.Log($"Remote screen: control stopped ({reason})");
             server.ActiveChanged?.Invoke();
         }
 
-        public void HostMouseMoved()
-        {
-            InputRouter? r;
-            lock (_control) r = _router;
-            r?.HostMouseMoved(NowMs);
-        }
+        /// <summary>The host user's own mouse moved. No locks: called (via the thread pool) for every hook event.</summary>
+        public void HostMouseMoved() => Volatile.Read(ref _router)?.HostMouseMoved(NowMs);
 
         private void OnInput(ScreenMessage m)
         {

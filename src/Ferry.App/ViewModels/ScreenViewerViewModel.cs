@@ -337,10 +337,13 @@ public sealed partial class ScreenViewerViewModel : ObservableObject, IAsyncDisp
         var floor = new NetworkFloor(); // follows clock drift between the two PCs, so "lag" stays the real extra delay
         long lastDelay = 0;
         string? ended = null;
-        connection.ConfigChanged += _ =>
+        connection.ConfigChanged += config =>
         {
             floor.Reset(); // new stream timing after a monitor switch
             _audio?.Reset();
+            // Map input to the new picture's shape now, not when its first frame is shown (a click in between
+            // would land on the wrong spot of the new monitor).
+            if (config.Width > 0 && config.Height > 0) _ui.Post(() => (PictureWidth, PictureHeight) = (config.Width, config.Height));
         };
         try
         {
@@ -433,12 +436,14 @@ public sealed partial class ScreenViewerViewModel : ObservableObject, IAsyncDisp
     private void ShowMonitors(MonitorList list)
     {
         if (Volatile.Read(ref _disposed) != 0) return;
-        var choose = list.CanChoose && list.Monitors.Length > 0;
-        _choiceIndexes = [-1, .. list.Monitors.Select(m => m.Index)];
+        // The host is not trusted to send a sane list: no list, null entries, too many.
+        var monitors = (list.Monitors ?? []).Where(m => m != null).Take(ScreenProtocol.MaxMonitors).ToArray();
+        var choose = list.CanChoose && monitors.Length > 0;
+        _choiceIndexes = [-1, .. monitors.Select(m => m.Index)];
         _syncingChoice = true;
         try
         {
-            MonitorNames = ["All monitors", .. list.Monitors.Select(m => m.Name)];
+            MonitorNames = ["All monitors", .. monitors.Select(m => m.Name ?? $"Monitor {m.Index + 1}")];
             SelectedMonitorChoice = Math.Max(0, Array.IndexOf(_choiceIndexes, list.Selected));
         }
         finally { _syncingChoice = false; }

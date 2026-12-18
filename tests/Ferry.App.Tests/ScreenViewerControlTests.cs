@@ -125,6 +125,27 @@ public class ScreenViewerControlTests
     }
 
     [Fact]
+    public async Task A_broken_monitor_list_from_the_host_shows_no_picker_and_does_not_crash()
+    {
+        var w = new World();
+        await w.StreamingAsync();
+        w.Connection.RaiseMonitors(new MonitorList(null!, -1, true));
+        Assert.False(w.Vm.HasMonitorPicker);
+        Assert.Equal(["All monitors"], w.Vm.MonitorNames);
+    }
+
+    [Fact]
+    public async Task After_a_monitor_switch_input_maps_to_the_new_picture_shape_at_once()
+    {
+        var w = new World();
+        await w.StreamingAsync(); // a 4×2 picture: in a 400×100 box it has 100 px bars left and right
+        w.Connection.RaiseControl(new ControlState(true, null));
+        Assert.False(w.Vm.PointerInput(PointerAction.Down, 50, 50, 400, 100, MouseButton.Left));
+        w.Connection.RaiseConfig(new VideoConfig("h264", 2560, 640, 30, 4_000_000)); // the host switched: now 4:1
+        Assert.True(w.Vm.PointerInput(PointerAction.Down, 50, 50, 400, 100, MouseButton.Left)); // no bars any more
+    }
+
+    [Fact]
     public async Task Without_control_nothing_is_sent()
     {
         var w = new World();

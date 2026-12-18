@@ -20,6 +20,46 @@ public sealed class FakeInjector : IInputInjector
 
 public class InputRouterTests
 {
+    [Fact]
+    public void Left_and_right_versions_of_a_key_are_held_and_lifted_separately()
+    {
+        var inj = new FakeInjector();
+        var r = new InputRouter(inj);
+        r.Enable(ScreenScope.AllMonitors);
+        r.Offer(new Key(0x11, 0, true, false), 0);   // left Ctrl
+        r.Offer(new Key(0x11, 0, true, true), 0);    // right Ctrl
+        r.Offer(new Key(0x0D, 0, true, false), 0);   // Enter
+        r.Offer(new Key(0x0D, 0, false, true), 0);   // numpad Enter up: never went down → not sent
+        r.Pump(0);
+        r.Disable();
+        Assert.Equal(["area all", "key 11 down", "key 11 down ext", "key 0D down"], inj.Calls.Take(4));
+        Assert.Equal(["key 0D up", "key 11 up", "key 11 up ext"], inj.Calls.Skip(4).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void The_host_mouse_note_never_waits_for_an_injection_in_progress()
+    {
+        InputRouter? r = null;
+        var noted = false;
+        var inj = new BlockingInjector(() => noted = Task.Run(() => r!.HostMouseMoved(1)).Wait(TimeSpan.FromSeconds(2)));
+        r = new InputRouter(inj);
+        r.Enable(ScreenScope.AllMonitors);
+        r.Offer(new Pointer(PointerAction.Move, 1, 1, MouseButton.Left, 0), 0);
+        r.Pump(0); // injecting: the low-level mouse hook fires from inside SendInput
+        Assert.True(noted);
+        r.Offer(new Pointer(PointerAction.Move, 2, 2, MouseButton.Left, 0), 100);
+        r.Pump(100); // within the grace: dropped
+        Assert.Single(inj.Moves);
+    }
+
+    private sealed class BlockingInjector(Action onPointer) : IInputInjector
+    {
+        public List<string> Moves { get; } = [];
+        public void SetArea(ScreenScope scope) { }
+        public void Pointer(PointerAction action, int x, int y, MouseButton button, int delta) { Moves.Add($"{x},{y}"); onPointer(); }
+        public void Key(int vk, int scan, bool down, bool extended) { }
+    }
+
     private readonly FakeInjector _inj = new();
     private readonly InputRouter _r;
     private long _now = 1000;

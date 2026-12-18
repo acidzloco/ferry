@@ -5,19 +5,22 @@
              x:Class="Ferry.Mobile.Views.ViewerView"
              x:DataType="vm:ScreenViewerViewModel"
              Background="Black">
-  <!-- View only: nothing on this page sends input to the host. -->
+  <!-- View only: nothing on this page sends input to the host (the phone never asks for control). It may pick which
+       of the host's monitors to watch when the host allows it. -->
   <Grid RowDefinitions="Auto,*">
     <Border Background="{DynamicResource Ferry.Sidebar}" Padding="12,4">
-      <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+      <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto">
         <Ellipse Width="8" Height="8" Margin="0,0,10,0" Fill="{DynamicResource Ferry.Mint}" IsVisible="{Binding IsStreaming}" />
         <Ellipse Width="8" Height="8" Margin="0,0,10,0" Fill="{DynamicResource Ferry.Offline}" IsVisible="{Binding !IsStreaming}" />
         <TextBlock Grid.Column="1" Text="{Binding Title}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
                    Foreground="{DynamicResource Ferry.Ink}" />
-        <StackPanel Grid.Column="2" Orientation="Horizontal" IsVisible="{Binding HasSound}">
+        <ComboBox x:Name="MonitorPicker" Grid.Column="2" MaxWidth="180" Margin="6,0" IsVisible="{Binding HasMonitorPicker}"
+                  ItemsSource="{Binding MonitorNames}" SelectedIndex="{Binding SelectedMonitorChoice}" />
+        <StackPanel Grid.Column="3" Orientation="Horizontal" IsVisible="{Binding HasSound}">
           <Button Content="Mute" Command="{Binding ToggleMuteCommand}" IsVisible="{Binding !IsMuted}" Background="Transparent" />
           <Button Content="Unmute" Command="{Binding ToggleMuteCommand}" IsVisible="{Binding IsMuted}" Background="Transparent" />
         </StackPanel>
-        <Button Grid.Column="3" Content="Close" Command="{Binding DisconnectCommand}" Background="Transparent" />
+        <Button Grid.Column="4" Content="Close" Command="{Binding DisconnectCommand}" Background="Transparent" />
       </Grid>
     </Border>
     <views:ZoomPanImage x:Name="Picture" Grid.Row="1" />

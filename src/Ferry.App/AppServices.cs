@@ -38,7 +38,9 @@ public sealed class AppServices
         Func<Ferry.Screen.Host.IAudioSource>? audioSource = null, Func<Ferry.Screen.Viewer.IAudioOutput>? audioOutput = null,
         Func<string, int, CancellationToken, Task<Ferry.Core.Push.PreflightResult>>? pushPreflight = null,
         Func<Func<Stream, int, CancellationToken, Task>, IAsyncDisposable>? createMcpPipe = null,
-        Ferry.Core.Ai.IProcessInfo? processes = null, TimeProvider? time = null, string? mcpShimPath = null)
+        Ferry.Core.Ai.IProcessInfo? processes = null, TimeProvider? time = null, string? mcpShimPath = null,
+        Func<IReadOnlyList<Ferry.Screen.Protocol.MonitorEntry>>? monitorEntries = null,
+        Func<Ferry.Screen.Host.IInputInjector>? inputInjector = null, Ferry.Screen.Host.IHostInputGuard? inputGuard = null)
     {
         time ??= TimeProvider.System;
         log ??= new FileLog(paths.Logs);
@@ -75,12 +77,12 @@ public sealed class AppServices
                 var trust = new DialogCertificateTrust(dialogs);
                 showViewer(new ScreenViewerViewModel(target,
                     pin => new Ferry.Screen.Viewer.ScreenClient(target.Host, target.Port, pin, trust, identity.Value, Environment.MachineName,
-                        wantAudio: audioOutput != null),
+                        wantAudio: audioOutput != null, wantMonitors: true, wantControl: true),
                     decoder, dialogs, ui, savePin, saveMuted: saveMuted, createAudio: audioOutput, log: log));
             }, ai.Connections.DropSiteAsync),
             new SettingsViewModel(() => settings, Save, applyTheme, ai.IsAvailable ? ai : null, dialogs, path => OpenLog(launcher, path)),
             new RemoteScreenViewModel(paths, () => settings, Save, users, ui, dialogs, log, screenSource, monitors, trust, ticker,
-                audioSource: audioSource),
+                audioSource: audioSource, monitorEntries: monitorEntries, inputInjector: inputInjector, inputGuard: inputGuard),
             m => new OverviewViewModel(m, launcher ?? NoAppLauncher.Instance, machine ?? MachineInfo.Detect(), ui),
             push, ai.IsAvailable ? ai : null);
         self = new AppServices(paths, settings, store, main, log) { _startup = startup };

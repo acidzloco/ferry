@@ -30,6 +30,10 @@ public sealed partial class RemoteScreenViewModel : ObservableObject, IAsyncDisp
     private readonly ILog _log;
     private readonly Func<IScreenSource>? _sourceFactory;
     private readonly Func<IAudioSource>? _audioSource;
+    private readonly Func<IReadOnlyList<Ferry.Screen.Protocol.MonitorEntry>>? _monitorEntries;
+    private readonly Func<IInputInjector>? _inputInjector;
+    private readonly IHostInputGuard? _inputGuard;
+    private bool _syncingControl;
     private readonly NetworkTrust? _trust;
     private readonly TimeProvider _time;
     private readonly ITicker? _ticker;
@@ -44,8 +48,12 @@ public sealed partial class RemoteScreenViewModel : ObservableObject, IAsyncDisp
     public RemoteScreenViewModel(AppPaths paths, Func<AppSettings> settings, Action<AppSettings> save, UserStore users,
         IUiDispatcher ui, IDialogService dialogs, ILog log, Func<IScreenSource>? sourceFactory,
         Func<IReadOnlyList<string>>? monitors = null, NetworkTrust? trust = null, ITicker? ticker = null, TimeProvider? time = null,
-        Func<IAudioSource>? audioSource = null)
+        Func<IAudioSource>? audioSource = null, Func<IReadOnlyList<Ferry.Screen.Protocol.MonitorEntry>>? monitorEntries = null,
+        Func<IInputInjector>? inputInjector = null, IHostInputGuard? inputGuard = null)
     {
+        _monitorEntries = monitorEntries;
+        _inputInjector = inputInjector;
+        _inputGuard = inputGuard;
         _paths = paths;
         _settings = settings;
         _save = save;
@@ -72,6 +80,7 @@ public sealed partial class RemoteScreenViewModel : ObservableObject, IAsyncDisp
         Port = s.Port;
         SelectedMonitor = s.MonitorIndex is { } i && i >= 0 && i + 1 < MonitorChoices.Count ? i + 1 : 0;
         ShareSound = s.ShareSound;
+        ViewerMayChooseMonitor = s.ViewerMayChooseMonitor;
         _loading = false;
         ReloadDevices();
         RefreshStatus();
@@ -97,7 +106,26 @@ public sealed partial class RemoteScreenViewModel : ObservableObject, IAsyncDisp
 
     [ObservableProperty] public partial ScreenMode Mode { get; set; }
     [ObservableProperty] public partial int Port { get; set; }
-    [ObservableProperty] public partial int SelectedMonitor { get; set; }
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanViewerChooseMonitor))]
+    public partial int SelectedMonitor { get; set; }
+
+    /// <summary>"Viewer may choose monitor": saved. Only counts while this PC shares all monitors.</summary>
+    [ObservableProperty] public partial bool ViewerMayChooseMonitor { get; set; }
+
+    /// <summary>The setting can be used: the host shares all monitors (its own choice is the upper bound).</summary>
+    public bool CanViewerChooseMonitor => SelectedMonitor == 0;
+
+    /// <summary>The viewing device can be given control (it asked for it and this PC can inject input).</summary>
+    [ObservableProperty] public partial bool CanAllowControl { get; private set; }
+
+    /// <summary>"Allow control for this session": never saved, off again at the start of every session.</summary>
+    [ObservableProperty] public partial bool AllowControl { get; set; }
+
+    /// <summary>The viewing device controls the mouse and keyboard right now.</summary>
+    [ObservableProperty] public partial bool IsControlled { get; private set; }
+
+    public const string ControlHint = "Mouse and keyboard, for this session only. Ctrl+Alt+F12 on this PC stops it at once.";
 
     /// <summary>"Share sound (what this PC plays)": saved; a running session starts or stops its sound right away.</summary>
     [ObservableProperty] public partial bool ShareSound { get; set; }
@@ -175,6 +203,31 @@ public sealed partial class RemoteScreenViewModel : ObservableObject, IAsyncDisp
         if (_options != null) _options.ShareSound = value; // the session checks it with every frame
     }
 
+    partial void OnViewerMayChooseMonitorChanged(bool value)
+    {
+        if (_loading) return;
+        Save(s => s.ViewerMayChooseMonitor = value);
+        if (_options != null) _server?.SetViewerMayChooseMonitor(value);
+    }
+
+    partial void OnAllowControlChanged(bool value)
+    {
+        if (_syncingControl) return;
+        var done = _server?.SetControl(value) ?? false;
+        if (value && !done) SyncAllowControl(false); // nobody who can take control: the switch goes back off
+        RefreshSession();
+    }
+
+    private void SyncAllowControl(bool value)
+    {
+        _syncingControl = true;
+        try { AllowControl = value; }
+        finally { _syncingControl = false; }
+    }
+
+    [RelayCommand]
+    private void StopControl() => _server?.SetControl(false);
+
     private ScreenScope Scope() => SelectedMonitor <= 0 ? ScreenScope.AllMonitors : new ScreenScope(SelectedMonitor - 1);
 
     private void Save(Action<ScreenSettings> change)
@@ -240,11 +293,14 @@ public sealed partial class RemoteScreenViewModel : ObservableObject, IAsyncDisp
             return null;
         }
         var s = _settings().Screen;
-        _options = new ScreenServerOptions { Port = Port, Mode = Mode, Scope = Scope(), ShareSound = ShareSound };
+        _options = new ScreenServerOptions
+        {
+            Port = Port, Mode = Mode, Scope = Scope(), ShareSound = ShareSound, ViewerMayChooseMonitor = ViewerMayChooseMonitor,
+        };
         if (_trust != null) _options.Trust = _trust;
         ConfigureOptions?.Invoke(_options);
         var server = new ScreenServer(_options, _users, _certificate, _allowed, _codes, _sourceFactory!, new DialogApprover(_ui, _dialogs),
-            audioFactory: _audioSource);
+            audioFactory: _audioSource, monitors: _monitorEntries, inputFactory: _inputInjector, guard: _inputGuard);
         server.ActiveChanged += () => _ui.Post(RefreshSession);
         server.Activity += message =>
         {
@@ -270,7 +326,12 @@ public sealed partial class RemoteScreenViewModel : ObservableObject, IAsyncDisp
         var active = _server?.Active;
         IsSharing = active != null;
         SessionDevice = active?.Device ?? "";
-        SessionText = active == null ? "" : $"{active.Device} is viewing your screen" + (_server?.ActiveHasSound == true ? " · with sound" : "");
+        CanAllowControl = active != null && _server?.ActiveCanControl == true;
+        IsControlled = active != null && _server?.ControlActive == true;
+        if (AllowControl != IsControlled) SyncAllowControl(IsControlled);
+        SessionText = active == null ? ""
+            : IsControlled ? $"{active.Device} is controlling your mouse and keyboard — Ctrl+Alt+F12 stops"
+            : $"{active.Device} is viewing your screen" + (_server?.ActiveHasSound == true ? " · with sound" : "");
         SessionAddress = active?.Ip.ToString() ?? "";
         SessionSince = active?.SinceUtc.ToLocalTime().ToString("HH:mm:ss") ?? "";
         SessionStats = _server?.Stats is { } st ? $"{st.Bitrate / 1e6:F1} Mbit/s · {st.Sent} frames · {st.Dropped} skipped" : "";

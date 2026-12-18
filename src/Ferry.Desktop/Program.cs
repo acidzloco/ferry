@@ -32,6 +32,9 @@ internal static class Program
         Ferry.App.App.CreateAudioOutput = () => new Ferry.Screen.Windows.Sound.WasapiAudioOutput();
         Ferry.App.App.ListMonitors = () => Ferry.Screen.Windows.Capture.DxgiDuplicationSet.ListMonitors()
             .Select(m => $"Monitor {m.Index + 1} — {m.Rect.Width}×{m.Rect.Height}").ToList();
+        Ferry.App.App.ListMonitorEntries = Ferry.Screen.Windows.Input.WindowsMonitors.Entries;
+        Ferry.App.App.CreateInputInjector = () => new Ferry.Screen.Windows.Input.SendInputInjector();
+        Ferry.App.App.CreateInputGuard = () => new Ferry.Screen.Windows.Input.HostInputGuard();
         Ferry.App.App.GpuName = () => Ferry.Screen.Windows.Capture.DxgiDuplicationSet.ListMonitors().FirstOrDefault()?.Adapter;
         Ferry.App.App.CreateLauncher = () => new Ferry.App.Services.AppLauncher();
         Ferry.App.App.CreateProcessInfo = () => new WindowsProcessInfo();

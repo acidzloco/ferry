@@ -135,4 +135,10 @@ public sealed class FakeConnection : IScreenConnection
     }
     public Task RequestKeyframeAsync(CancellationToken ct) => Task.CompletedTask;
     public ValueTask DisposeAsync() { Disposed = true; Frames.Writer.TryComplete(); return ValueTask.CompletedTask; }
+
+    public event Action<MonitorList>? MonitorsChanged;
+    public MonitorList? Monitors { get; private set; }
+    public List<int> Selected { get; } = [];
+    public void RaiseMonitors(MonitorList list) { Monitors = list; MonitorsChanged?.Invoke(list); }
+    public Task SelectMonitorAsync(int index, CancellationToken ct) { lock (Selected) Selected.Add(index); return Task.CompletedTask; }
 }

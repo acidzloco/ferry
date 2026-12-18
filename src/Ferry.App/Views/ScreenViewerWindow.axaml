@@ -10,14 +10,23 @@
     <!-- Header bar: status on the left (never clipped at its start), actions on the right. -->
     <Border x:Name="HeaderBar" DockPanel.Dock="Top" Background="{DynamicResource Ferry.Sidebar}" Padding="14,8,10,8"
             BorderBrush="{DynamicResource Ferry.Line}" BorderThickness="0,0,0,1">
-      <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="10">
+      <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="10">
         <Panel VerticalAlignment="Center">
           <Ellipse Width="8" Height="8" Fill="{DynamicResource Ferry.Mint}" IsVisible="{Binding IsStreaming}" />
           <Ellipse Width="8" Height="8" Fill="{DynamicResource Ferry.Offline}" IsVisible="{Binding !IsStreaming}" />
         </Panel>
         <TextBlock x:Name="StatusLine" Grid.Column="1" Classes="mono" Text="{Binding StatusText}" VerticalAlignment="Center"
                    FontSize="12.5" Foreground="{DynamicResource Ferry.Ink2}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding StatusText}" />
-        <Button x:Name="MuteButton" Grid.Column="2" Classes="ghost small" IsVisible="{Binding HasSound}"
+        <!-- Remote screen v2: shown only when the host offers them. -->
+        <Border x:Name="ControlChip" Grid.Column="2" IsVisible="{Binding HasControlText}" CornerRadius="10" Padding="10,3"
+                VerticalAlignment="Center" BorderThickness="1" BorderBrush="{DynamicResource Ferry.Amber}" MaxWidth="360"
+                ToolTip.Tip="{Binding ControlText}">
+          <TextBlock Text="{Binding ControlText}" FontSize="12" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Ferry.Ink}" />
+        </Border>
+        <ComboBox x:Name="MonitorPicker" Grid.Column="3" MinWidth="200" IsVisible="{Binding HasMonitorPicker}"
+                  ItemsSource="{Binding MonitorNames}" SelectedIndex="{Binding SelectedMonitorChoice}"
+                  ToolTip.Tip="Which of the host's monitors to show (the host allows you to choose)" />
+        <Button x:Name="MuteButton" Grid.Column="4" Classes="ghost small" IsVisible="{Binding HasSound}"
                 Command="{Binding ToggleMuteCommand}" ToolTip.Tip="{Binding MuteTip}">
           <StackPanel Orientation="Horizontal" Spacing="6">
             <ui:FASymbolIcon Symbol="Speaker2" FontSize="14" IsVisible="{Binding !IsMuted}" />
@@ -26,13 +35,14 @@
             <TextBlock Text="Unmute" IsVisible="{Binding IsMuted}" />
           </StackPanel>
         </Button>
-        <Button x:Name="RefreshButton" Grid.Column="3" Classes="ghost small" Content="Refresh" IsEnabled="{Binding IsStreaming}"
+        <Button x:Name="RefreshButton" Grid.Column="5" Classes="ghost small" Content="Refresh" IsEnabled="{Binding IsStreaming}"
                 Command="{Binding RefreshCommand}" ToolTip.Tip="Ask the host for a fresh full picture" />
-        <Button x:Name="DisconnectButton" Grid.Column="4" Classes="danger small" Content="Disconnect" Command="{Binding DisconnectCommand}" />
+        <Button x:Name="DisconnectButton" Grid.Column="6" Classes="danger small" Content="Disconnect" Command="{Binding DisconnectCommand}" />
       </Grid>
     </Border>
-    <Grid>
-      <!-- Uniform = aspect fit (letterboxed); the picture is never stretched. -->
+    <Grid x:Name="PictureHost" Background="Transparent" Focusable="True">
+      <!-- Uniform = aspect fit (letterboxed); the picture is never stretched. Pointer positions are mapped onto it
+           (black bars send nothing) only while the host allows control. -->
       <Image x:Name="Picture" Stretch="Uniform" RenderOptions.BitmapInterpolationMode="HighQuality" />
       <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8" MaxWidth="560"
                   IsVisible="{Binding !IsStreaming}">

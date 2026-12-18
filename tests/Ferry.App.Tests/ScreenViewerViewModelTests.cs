@@ -59,6 +59,18 @@ public sealed class FakeConnection : IScreenConnection
     }
 
     public Task RequestKeyframeAsync(CancellationToken ct) { Interlocked.Increment(ref KeyRequests); return Task.CompletedTask; }
+
+    // remote screen v2
+    public event Action<MonitorList>? MonitorsChanged;
+    public event Action<ControlState>? ControlChanged;
+    public MonitorList? Monitors { get; private set; }
+    public bool ControlAllowed { get; private set; }
+    public System.Collections.Concurrent.ConcurrentQueue<int> Selected { get; } = new();
+    public System.Collections.Concurrent.ConcurrentQueue<ScreenMessage> Inputs { get; } = new();
+    public void RaiseMonitors(MonitorList list) { Monitors = list; MonitorsChanged?.Invoke(list); }
+    public void RaiseControl(ControlState state) { ControlAllowed = state.Allowed; ControlChanged?.Invoke(state); }
+    public Task SelectMonitorAsync(int index, CancellationToken ct) { Selected.Enqueue(index); return Task.CompletedTask; }
+    public Task SendInputAsync(ScreenMessage input, CancellationToken ct) { Inputs.Enqueue(input); return Task.CompletedTask; }
     public ValueTask DisposeAsync() { Disposed = true; Frames.Writer.TryComplete(); return ValueTask.CompletedTask; }
 }
 

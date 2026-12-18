@@ -11,6 +11,7 @@ using Ferry.Core.Server;
 using Ferry.Core.Sites;
 using Ferry.Screen.Auth;
 using Ferry.Screen.Host;
+using Ferry.Screen.Protocol;
 using Ferry.Screen.Viewer;
 using FluentAvalonia.UI.Controls;
 using Microsoft.Extensions.Time.Testing;
@@ -32,6 +33,8 @@ public sealed class ScreenWorld : IAsyncDisposable
     public ManualTicker Ticker { get; } = new();
     public AppPaths Paths { get; }
     public RemoteScreenViewModel Vm { get; }
+    public AppRecordingInjector Input { get; } = new();
+    public AppFakeGuard Guard { get; } = new();
     private readonly List<ScreenClient> _clients = [];
 
     public ScreenWorld(TimeProvider? time = null, bool supported = true, AppSettings? settings = null, bool soundDevice = true)
@@ -43,16 +46,19 @@ public sealed class ScreenWorld : IAsyncDisposable
         Vm = new RemoteScreenViewModel(Paths, () => Settings, s => { lock (SavedJson) SavedJson.Add(JsonSerializer.Serialize(s)); }, users,
             new ImmediateDispatcher(), Dialogs, Log, supported ? () => new FakeScreenSource() : null,
             monitors: () => ["Monitor 1 — 1920×1080", "Monitor 2 — 2560×1440"], ticker: Ticker, time: time,
-            audioSource: soundDevice ? () => new FakeAppAudioSource() : null)
+            audioSource: soundDevice ? () => new FakeAppAudioSource() : null,
+            monitorEntries: () => [new MonitorEntry(0, "Monitor 1 — 1920×1080 (main)", 1920, 1080, true), new MonitorEntry(1, "Monitor 2 — 2560×1440", 2560, 1440, false)],
+            inputInjector: () => Input, inputGuard: Guard)
         {
             ConfigureOptions = o => { o.Port = 0; o.BindAddress = IPAddress.Loopback; },
         };
     }
 
-    public async Task<ScreenClient> ConnectAsync(ScreenCredentials credentials, string name = "Test phone", bool wantAudio = false)
+    public async Task<ScreenClient> ConnectAsync(ScreenCredentials credentials, string name = "Test phone", bool wantAudio = false,
+        bool wantMonitors = false, bool wantControl = false)
     {
         var client = new ScreenClient("127.0.0.1", Vm.ActualPort, null, new TrustAll(),
-            DeviceIdentity.LoadOrCreate(new InMemorySecretStore()), name, wantAudio);
+            DeviceIdentity.LoadOrCreate(new InMemorySecretStore()), name, wantAudio, wantMonitors, wantControl);
         _clients.Add(client);
         await client.ConnectAsync(credentials, null, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
         return client;

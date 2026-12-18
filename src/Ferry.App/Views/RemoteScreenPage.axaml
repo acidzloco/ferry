@@ -42,9 +42,17 @@
               <Run Text="{Binding SessionAddress}" FontFamily="Consolas,monospace" /><Run Text="  ·  since " /><Run Text="{Binding SessionSince}" />
             </TextBlock>
             <TextBlock Classes="meta" Text="{Binding SessionStats}" FontSize="12" />
+            <StackPanel Margin="0,8,0,0" Spacing="2" IsVisible="{Binding CanAllowControl}">
+              <CheckBox x:Name="AllowControlBox" Content="Allow control for this session" IsChecked="{Binding AllowControl}" />
+              <TextBlock Classes="meta" Text="{x:Static vm:RemoteScreenViewModel.ControlHint}" TextWrapping="Wrap" />
+            </StackPanel>
           </StackPanel>
-          <Button x:Name="StopSharingButton" Grid.Column="1" Classes="primary" Content="Stop sharing"
-                  VerticalAlignment="Center" Command="{Binding StopSharingCommand}" />
+          <StackPanel Grid.Column="1" Spacing="8" VerticalAlignment="Center">
+            <Button x:Name="StopSharingButton" Classes="primary" Content="Stop sharing" HorizontalAlignment="Stretch"
+                    Command="{Binding StopSharingCommand}" />
+            <Button x:Name="StopControlButton" Classes="danger" Content="Stop control" HorizontalAlignment="Stretch"
+                    IsVisible="{Binding IsControlled}" Command="{Binding StopControlCommand}" />
+          </StackPanel>
         </Grid>
       </Border>
 
@@ -70,19 +78,24 @@
 
       <!-- What and where -->
       <Border Classes="card">
-        <Grid ColumnDefinitions="200,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="8">
+        <Grid ColumnDefinitions="200,*" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="8">
           <TextBlock Text="Share" VerticalAlignment="Center" />
           <ComboBox x:Name="ScreenMonitorBox" Grid.Column="1" MinWidth="260" ItemsSource="{Binding MonitorChoices}"
                     SelectedIndex="{Binding SelectedMonitor}" />
-          <TextBlock Grid.Row="1" Text="Port" VerticalAlignment="Center" />
-          <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Spacing="10">
+          <StackPanel Grid.Row="1" Grid.Column="1" Spacing="2">
+            <CheckBox x:Name="ViewerChooseBox" Content="Viewer may choose monitor" IsChecked="{Binding ViewerMayChooseMonitor}"
+                      IsEnabled="{Binding CanViewerChooseMonitor}" />
+            <TextBlock Classes="meta" Text="Only while sharing All monitors: the viewer can switch between them (or back to all)." TextWrapping="Wrap" />
+          </StackPanel>
+          <TextBlock Grid.Row="2" Text="Port" VerticalAlignment="Center" />
+          <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Spacing="10">
             <TextBox x:Name="ScreenPortBox" Text="{Binding Port}" Width="120" />
             <TextBlock Classes="meta" VerticalAlignment="Center">
               <Run Text="(the FTP server uses port " /><Run Text="{Binding FtpPort}" /><Run Text=")" />
             </TextBlock>
           </StackPanel>
-          <TextBlock Grid.Row="2" Text="Sound" VerticalAlignment="Top" Margin="0,6,0,0" />
-          <StackPanel Grid.Row="2" Grid.Column="1" Spacing="2">
+          <TextBlock Grid.Row="3" Text="Sound" VerticalAlignment="Top" Margin="0,6,0,0" />
+          <StackPanel Grid.Row="3" Grid.Column="1" Spacing="2">
             <CheckBox x:Name="ShareSoundBox" Content="Share sound (what this PC plays)" IsChecked="{Binding ShareSound}" />
             <TextBlock Classes="meta" Text="Viewers hear this PC's speakers/headphones output. Never the microphone." TextWrapping="Wrap" />
           </StackPanel>

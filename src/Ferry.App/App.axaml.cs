@@ -47,6 +47,15 @@ public partial class App : Application
     /// <summary>Set by the platform head: the monitors a user can pick to share ("Monitor 1 — 1920×1080", …).</summary>
     public static Func<IReadOnlyList<string>>? ListMonitors { get; set; }
 
+    /// <summary>The monitors for the viewer-side picker (Windows); null where screen sharing isn't available.</summary>
+    public static Func<IReadOnlyList<Ferry.Screen.Protocol.MonitorEntry>>? ListMonitorEntries { get; set; }
+
+    /// <summary>Input injection for "Allow control for this session" (Windows SendInput); null = no control offered.</summary>
+    public static Func<Ferry.Screen.Host.IInputInjector>? CreateInputInjector { get; set; }
+
+    /// <summary>The stop hotkey + host-mouse watch while a viewer has control (Windows).</summary>
+    public static Func<Ferry.Screen.Host.IHostInputGuard>? CreateInputGuard { get; set; }
+
     /// <summary>The graphics card's name for the Overview (set by the platform head).</summary>
     public static Func<string?>? GpuName { get; set; }
 
@@ -121,6 +130,7 @@ public partial class App : Application
             dialogs, ApplyTheme, startup: CreateStartup?.Invoke(), trust: CreateNetworkTrust?.Invoke(),
             screenSource: CreateScreenSource, monitors: ListMonitors, decoder: CreateDecoder,
             audioSource: CreateAudioSource, audioOutput: CreateAudioOutput,
+            monitorEntries: ListMonitorEntries, inputInjector: CreateInputInjector, inputGuard: CreateInputGuard?.Invoke(),
             createMcpPipe: CreateMcpPipe, processes: CreateProcessInfo?.Invoke(),
             launcher: CreateLauncher?.Invoke(), machine: Services.MachineInfo.Detect(GpuName), showViewer: vm =>
             {

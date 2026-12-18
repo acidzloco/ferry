@@ -13,6 +13,8 @@
         <TextBlock Text="{Binding SessionText}" FontWeight="SemiBold" Foreground="{DynamicResource Ferry.Ink}" />
         <TextBlock Classes="meta mono" Text="{Binding SessionAddress}" />
       </StackPanel>
+      <Button x:Name="BannerStopControlButton" Classes="danger" Content="Stop control" VerticalAlignment="Center"
+              IsVisible="{Binding IsControlled}" Command="{Binding StopControlCommand}" />
       <Button x:Name="BannerStopButton" Classes="danger" Content="Stop sharing" VerticalAlignment="Center"
               Command="{Binding StopSharingCommand}" />
     </StackPanel>

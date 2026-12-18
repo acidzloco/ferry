@@ -64,6 +64,15 @@ public sealed class ScreenClient(string host, int port, string? pinnedFingerprin
     public event Action<MonitorList>? MonitorsChanged;
     public event Action<ControlState>? ControlChanged;
 
+    /// <summary>What this viewer announces in its Hello.</summary>
+    public IReadOnlyList<string> Features { get; } =
+    [
+        ScreenProtocol.FeaturePaused,
+        .. wantAudio ? [ScreenProtocol.FeatureAudio] : Array.Empty<string>(),
+        .. wantMonitors ? [ScreenProtocol.FeatureMonitors] : Array.Empty<string>(),
+        .. wantControl ? [ScreenProtocol.FeatureControl] : Array.Empty<string>(),
+    ];
+
     /// <summary>The last monitor list the host sent (null: no picker offered).</summary>
     public MonitorList? Monitors { get; private set; }
 
@@ -103,14 +112,7 @@ public sealed class ScreenClient(string host, int port, string? pinnedFingerprin
             AcceptedFingerprint = seen;
         }
 
-        string[] features =
-        [
-            ScreenProtocol.FeaturePaused,
-            .. wantAudio ? [ScreenProtocol.FeatureAudio] : Array.Empty<string>(),
-            .. wantMonitors ? [ScreenProtocol.FeatureMonitors] : Array.Empty<string>(),
-            .. wantControl ? [ScreenProtocol.FeatureControl] : Array.Empty<string>(),
-        ];
-        await SendAsync(new Hello(ScreenProtocol.Version, deviceName, identity.PublicKey) { Features = features }, ct);
+        await SendAsync(new Hello(ScreenProtocol.Version, deviceName, identity.PublicKey) { Features = [.. Features] }, ct);
         var first = await ScreenCodec.ReadAsync(_ssl, ct);
         var challenge = first switch
         {

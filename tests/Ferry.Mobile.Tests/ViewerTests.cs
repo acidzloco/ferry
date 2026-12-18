@@ -120,4 +120,44 @@ public class ViewerTests
         Assert.Contains(viewer.StatusText, Ui.Texts(w));
         Assert.DoesNotContain(ScreenViewerViewModel.PausedText, Ui.Texts(w));
     }
+
+    [Fact]
+    public void The_phone_asks_for_the_monitor_picker_but_never_for_control()
+    {
+        using var platform = new FakePlatform();
+        var client = Services.MobileComposition.CreateScreenClient(platform, new Services.MobileDialogService(new ImmediateUi()), "Phone", "192.168.1.20", 2122, null);
+        Assert.Contains(ScreenProtocol.FeatureMonitors, client.Features);
+        Assert.Contains(ScreenProtocol.FeatureAudio, client.Features);
+        Assert.DoesNotContain(ScreenProtocol.FeatureControl, client.Features);
+    }
+
+    [AvaloniaFact]
+    public async Task The_phone_viewer_shows_the_monitor_picker_and_no_control()
+    {
+        using var platform = new FakePlatform();
+        var connection = new FakeConnection();
+        var app = Ui.Compose(platform, (_, _, _) => connection, new FakeTimeProvider());
+        var site = app.Sites.Save("Trading PC", new ConnectionProfile("192.168.1.20", 21, Protocol.Ftp, "ali"), kind: SiteKind.PC);
+        app.Sites.UpdateScreen(site.Id, fingerprint: "AB:CD");
+        app.SitesPage.Reload();
+        var w = Ui.Phone(app);
+        app.SitesPage.ViewScreenCommand.Execute(app.SitesPage.Sites.Single());
+        var viewer = Assert.IsType<ScreenViewerViewModel>(app.Shell.Overlay);
+        await Until(() => viewer.State == ViewerState.Streaming);
+        connection.RaiseMonitors(new MonitorList(
+            [new MonitorEntry(0, "Monitor 1 — 1920×1080 (main)", 1920, 1080, true), new MonitorEntry(1, "Monitor 2 — 2560×1440", 2560, 1440, false)], -1, true));
+        Dispatcher.UIThread.RunJobs();
+        w.UpdateLayout();
+        var picker = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(w).OfType<Avalonia.Controls.ComboBox>().Single(c => c.Name == "MonitorPicker");
+        Assert.True(picker.IsVisible);
+        Assert.DoesNotContain(Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(w).OfType<Avalonia.Controls.Control>(), c => c.Name == "ControlChip");
+        viewer.SelectedMonitorChoice = 2;
+        Assert.Equal([1], connection.Selected);
+        viewer.DisconnectCommand.Execute(null);
+    }
+
+    private sealed class ImmediateUi : Ferry.App.Services.IUiDispatcher
+    {
+        public void Post(Action action) => action();
+    }
 }

@@ -247,7 +247,8 @@ public class ScreenServerV2Tests
         await WaitUntil(() => h.Input.Calls.Count >= 4);
         Assert.Equal(["area all", "Move Left 100,200 0", "key 41 down", "key 41 up"], h.Input.Calls);
         Assert.Contains(h.Activity, a => a.Contains("control started by Laptop"));
-        Assert.DoesNotContain(h.Activity, a => a.Contains("41") || a.Contains("100,200"));
+        // Whole numbers only: the random listening port and the session id may contain the digits "41".
+        Assert.DoesNotContain(h.Activity, a => System.Text.RegularExpressions.Regex.IsMatch(a, @"\b(0x)?41\b|\b65\b|100,200|\bkey\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase));
     }
 
     [Fact]

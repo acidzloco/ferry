@@ -60,3 +60,25 @@ public sealed class FakeAppAudioSource : IAudioSource
 
     public void Stop() { }
 }
+
+/// <summary>Records injected input instead of moving the real mouse (thread-safe).</summary>
+public sealed class AppRecordingInjector : IInputInjector
+{
+    private readonly List<string> _calls = [];
+    public IReadOnlyList<string> Calls { get { lock (_calls) return [.. _calls]; } }
+    private void Add(string c) { lock (_calls) _calls.Add(c); }
+    public void SetArea(ScreenScope scope) => Add($"area {scope.MonitorIndex?.ToString() ?? "all"}");
+    public void Pointer(PointerAction action, int x, int y, MouseButton button, int delta) => Add($"{action} {button} {x},{y}");
+    public void Key(int vk, int scan, bool down, bool extended) => Add($"key {vk:X2} {(down ? "down" : "up")}");
+}
+
+/// <summary>No hotkey, no hook: only counts.</summary>
+public sealed class AppFakeGuard : IHostInputGuard
+{
+    public int Starts, Stops;
+    public event Action? StopRequested;
+    public event Action? LocalMouse { add { } remove { } }
+    public bool Start() { Interlocked.Increment(ref Starts); return true; }
+    public void Stop() => Interlocked.Increment(ref Stops);
+    public void PressHotkey() => StopRequested?.Invoke();
+}

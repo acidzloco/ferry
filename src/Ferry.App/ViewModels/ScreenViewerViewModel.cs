@@ -46,6 +46,18 @@ public sealed partial class ScreenViewerViewModel : ObservableObject, IAsyncDisp
     private DecodedFrame? _pending;
     private int _disposed;
 
+    // Remote screen v2: monitor picker and input control (desktop; the phone announces no control).
+    private int[] _choiceIndexes = [-1];
+    private bool _syncingChoice;
+    private long? _lastSelectTicks;
+    private int? _pendingSelect;
+    private bool _selectScheduled;
+    private ViewerInput? _input;
+    private readonly HashSet<int> _keysDown = [];
+    private readonly HashSet<MouseButton> _buttonsDown = [];
+    private bool _pointerInside;
+    public const int SelectDebounceMs = 500;
+
     public ScreenViewerViewModel(ScreenViewerTarget target, Func<string?, IScreenConnection> connect, Func<IScreenDecoder> createDecoder,
         IDialogService dialogs, IUiDispatcher ui, Action<string> savePin, TimeProvider? time = null,
         Action<bool>? saveMuted = null, Func<IAudioOutput>? createAudio = null, ILog? log = null)
@@ -110,6 +122,31 @@ public sealed partial class ScreenViewerViewModel : ObservableObject, IAsyncDisp
 
     public bool IsStreaming => State == ViewerState.Streaming;
 
+    /// <summary>"All monitors" then the host's monitors, while the host lets this viewer choose.</summary>
+    [ObservableProperty] public partial IReadOnlyList<string> MonitorNames { get; private set; } = ["All monitors"];
+
+    /// <summary>Index in <see cref="MonitorNames"/> (0 = all monitors). Changing it asks the host.</summary>
+    [ObservableProperty] public partial int SelectedMonitorChoice { get; set; }
+
+    /// <summary>The host lets this viewer pick a monitor.</summary>
+    [ObservableProperty] public partial bool HasMonitorPicker { get; private set; }
+
+    /// <summary>The host allows control for this session.</summary>
+    [ObservableProperty] public partial bool IsControlAllowed { get; private set; }
+
+    /// <summary>"Control on — …" while allowed; why it stopped afterwards; empty when control never came up.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasControlText))]
+    public partial string ControlText { get; private set; } = "";
+
+    public bool HasControlText => ControlText.Length > 0;
+
+    public const string ControlOnText = "Control on — point into the picture to use the host's mouse and keyboard";
+
+    /// <summary>Size of the last picture shown (pointer positions are mapped onto it).</summary>
+    public int PictureWidth { get; private set; }
+    public int PictureHeight { get; private set; }
+
     partial void OnStateChanged(ViewerState value) => OnPropertyChanged(nameof(IsStreaming));
 
     /// <summary>Connects and starts streaming; returns once streaming (frames continue in the background) or failed.</summary>
@@ -157,6 +194,10 @@ public sealed partial class ScreenViewerViewModel : ObservableObject, IAsyncDisp
         }
 
         if ((connection.AcceptedFingerprint ?? accepted) is { } pinNow) _savePin(pinNow);
+        connection.MonitorsChanged += list => _ui.Post(() => ShowMonitors(list));
+        connection.ControlChanged += state => _ui.Post(() => ShowControl(state));
+        if (connection.Monitors is { } first) ShowMonitors(first); // arrived before the events were hooked up
+        if (connection.ControlAllowed) ShowControl(new ControlState(true, null));
         connection.PausedChanged += on =>
         {
             if (!on) _audio?.Reset(); // the picture is back: measure the lag again, drop sound queued before
@@ -365,6 +406,7 @@ public sealed partial class ScreenViewerViewModel : ObservableObject, IAsyncDisp
     private void Deliver()
     {
         if (Interlocked.Exchange(ref _pending, null) is not { } frame) return;
+        (PictureWidth, PictureHeight) = (frame.Width, frame.Height);
         _audio?.OnVideoShown(frame.PtsMs, _audio.Now);
         FrameReady?.Invoke(frame);
     }
@@ -386,10 +428,162 @@ public sealed partial class ScreenViewerViewModel : ObservableObject, IAsyncDisp
         CloseRequested?.Invoke();
     }
 
+    // ---- monitor picker ----
+
+    private void ShowMonitors(MonitorList list)
+    {
+        if (Volatile.Read(ref _disposed) != 0) return;
+        var choose = list.CanChoose && list.Monitors.Length > 0;
+        _choiceIndexes = [-1, .. list.Monitors.Select(m => m.Index)];
+        _syncingChoice = true;
+        try
+        {
+            MonitorNames = ["All monitors", .. list.Monitors.Select(m => m.Name)];
+            SelectedMonitorChoice = Math.Max(0, Array.IndexOf(_choiceIndexes, list.Selected));
+        }
+        finally { _syncingChoice = false; }
+        HasMonitorPicker = choose;
+    }
+
+    partial void OnSelectedMonitorChoiceChanged(int value)
+    {
+        if (_syncingChoice || value < 0 || value >= _choiceIndexes.Length || _connection is null) return;
+        _pendingSelect = _choiceIndexes[value];
+        if (_selectScheduled) return; // the scheduled send picks up the latest choice
+        var wait = _lastSelectTicks is { } last ? SelectDebounceMs - (long)_time.GetElapsedTime(last).TotalMilliseconds : 0;
+        if (wait <= 0) SendSelect();
+        else
+        {
+            _selectScheduled = true;
+            _ = Task.Delay(TimeSpan.FromMilliseconds(wait), _time, _life.Token).ContinueWith(_ => _ui.Post(() =>
+            {
+                _selectScheduled = false;
+                SendSelect();
+            }), TaskContinuationOptions.OnlyOnRanToCompletion);
+        }
+    }
+
+    private void SendSelect()
+    {
+        if (_pendingSelect is not { } index || _connection is not { } c) return;
+        _pendingSelect = null;
+        _lastSelectTicks = _time.GetTimestamp();
+        _ = c.SelectMonitorAsync(index, _life.Token).ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+    }
+
+    // ---- input control ----
+
+    private void ShowControl(ControlState state)
+    {
+        if (Volatile.Read(ref _disposed) != 0) return;
+        _keysDown.Clear();
+        _buttonsDown.Clear();
+        if (state.Allowed && _connection is { } c)
+        {
+            _input ??= new ViewerInput((m, ct) => c.SendInputAsync(m, ct));
+            IsControlAllowed = true;
+            ControlText = ControlOnText;
+            return;
+        }
+        IsControlAllowed = false;
+        var input = _input;
+        _input = null;
+        input?.Clear();
+        if (input != null) _ = input.DisposeAsync().AsTask();
+        ControlText = ExplainControlStop(state.Reason);
+    }
+
+    private static string ExplainControlStop(string? reason) => reason switch
+    {
+        null or "" => "Control stopped.",
+        "stopped by host" => "The host stopped control.",
+        "stop hotkey" => "The host pressed Ctrl+Alt+F12: control stopped.",
+        "host screen locked" => "The host's screen locked: control stopped (the host must allow it again).",
+        "too much input" => "Control stopped: too much input at once.",
+        _ => $"Control stopped: {reason}.",
+    };
+
+    /// <summary>A pointer event over the picture box (<paramref name="x"/>, <paramref name="y"/> inside a box of
+    /// <paramref name="boxW"/>×<paramref name="boxH"/> where the picture is shown aspect-fit). True when it was sent.</summary>
+    public bool PointerInput(PointerAction action, double x, double y, double boxW, double boxH,
+        MouseButton button = MouseButton.Left, int delta = 0)
+    {
+        if (!IsControlAllowed || _input is not { } input) return false;
+        var inside = ViewportMap.ToPicture(x, y, boxW, boxH, PictureWidth, PictureHeight);
+        switch (action)
+        {
+            case PointerAction.Move:
+                if (_buttonsDown.Count > 0)
+                {
+                    var (cx, cy) = ViewportMap.ToPictureClamped(x, y, boxW, boxH, PictureWidth, PictureHeight);
+                    input.Move(cx, cy);
+                    return true;
+                }
+                if (inside is not { } p)
+                {
+                    PointerLeft();
+                    return false;
+                }
+                _pointerInside = true;
+                input.Move(p.X, p.Y);
+                return true;
+            case PointerAction.Down:
+                if (inside is not { } d) return false;
+                _pointerInside = true;
+                _buttonsDown.Add(button);
+                input.Post(new Pointer(PointerAction.Down, d.X, d.Y, button, 0));
+                return true;
+            case PointerAction.Up:
+                if (!_buttonsDown.Remove(button)) return false;
+                var (ux, uy) = ViewportMap.ToPictureClamped(x, y, boxW, boxH, PictureWidth, PictureHeight);
+                input.Post(new Pointer(PointerAction.Up, ux, uy, button, 0));
+                return true;
+            default: // wheels
+                if (inside is not { } wpt || delta == 0) return false;
+                input.Post(new Pointer(action, wpt.X, wpt.Y, button, delta));
+                return true;
+        }
+    }
+
+    /// <summary>A key while the window is active. Sent (true) only while control is on and the pointer is over the
+    /// picture (or a button is held); otherwise the key stays with this PC.</summary>
+    public bool KeyInput(int vk, bool extended, bool down)
+    {
+        if (!IsControlAllowed || _input is not { } input) return false;
+        if (!_pointerInside && _buttonsDown.Count == 0) return false;
+        if (down) _keysDown.Add(vk);
+        else _keysDown.Remove(vk);
+        input.Post(new Ferry.Screen.Protocol.Key(vk, 0, down, extended));
+        return true;
+    }
+
+    /// <summary>The pointer left the picture: keys held on the host are lifted (no stuck Ctrl).</summary>
+    public void PointerLeft()
+    {
+        _pointerInside = false;
+        if (_buttonsDown.Count > 0 || _keysDown.Count == 0) return;
+        _keysDown.Clear();
+        _input?.ReleaseAll();
+    }
+
+    /// <summary>The window lost focus: lift everything held on the host. Control stays on.</summary>
+    public void FocusLost()
+    {
+        _pointerInside = false;
+        _keysDown.Clear();
+        _buttonsDown.Clear();
+        if (IsControlAllowed) _input?.ReleaseAll();
+    }
+
     /// <summary>Says goodbye to the host (Bye) and releases the decoder. Safe to call more than once.</summary>
     public async ValueTask DisposeAsync()
     {
         if (Interlocked.Exchange(ref _disposed, 1) == 1) return;
+        if (_input is { } input)
+        {
+            _input = null;
+            await input.DisposeAsync();
+        }
         _life.Cancel();
         if (_loop != null)
         {

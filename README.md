@@ -247,6 +247,10 @@ Without `FERRY_SFTP_TEST` the SFTP tests return early and print "SFTP tests skip
 
 ## PS5
 
+Remote Play on the console (offline activation with Elf Arsenal, chiaki-ng pairing, the save-data trap and the
+PIN `curl` commands): **[docs/PS5-REMOTE-PLAY.md](docs/PS5-REMOTE-PLAY.md)**. Ferry's **Play** button only starts
+chiaki-ng if you have it installed (no code or binaries bundled — see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
+
 A PS5 site is an FTP site with the **PS5** preset: host = PS5 IP, port **2121**, protocol FTP, max connections **1**.
 The console's FTP server (ftpsrv) serves one client at a time, so for a PS5 site Ferry uses **one connection in all**:
 Browse, its transfers and Push take turns. While someone else has it, Browse shows *PS5 busy: pushing x.pkg (34%)*

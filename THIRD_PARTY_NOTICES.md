@@ -29,6 +29,20 @@ any other AGPL/GPL project; it uses Windows APIs (DXGI Desktop Duplication, Medi
 MIT-licensed Vortice bindings above. The H.264 encoders/decoders are the ones Windows ships (Media Foundation);
 Ferry bundles no codec.
 
+**Apps Ferry can start (not bundled, not shipped, no code included):** the **Play** button on a card only launches a
+program you already installed on the same PC (or, later, on the phone) and passes nothing to it. If the app is not
+installed the button stays off. These are other people's projects under their own licences:
+
+| App | Project | Licence | What Ferry does |
+|---|---|---|---|
+| Moonlight | https://github.com/moonlight-stream/moonlight-qt | GPL-3.0 | starts the installed `Moonlight.exe` |
+| **chiaki-ng** | https://github.com/chiaki-ng/chiaki-ng | AGPL-3.0 | starts the installed `chiaki.exe` for a PS5 site's **Play** |
+| PS Remote Play | Sony Interactive Entertainment | Sony's terms | starts the installed `RemotePlay.exe` |
+
+Ferry never downloads, bundles, modifies or redistributes any of them, and shows no official logos. For the console-side
+setup of chiaki-ng (offline account activation, account id, Remote Play PIN) see
+[`docs/PS5-REMOTE-PLAY.md`](docs/PS5-REMOTE-PLAY.md).
+
 Remote screen sound captures only what the PC plays (WASAPI loopback of the default output device); Ferry never opens
 a microphone.
 

@@ -77,6 +77,7 @@ Not designed yet: each gets a design doc and the owner's approval before code.
      releases page), on Windows when it is found; PC cards → **Moonlight**, **RustDesk**, **PS Remote Play** the same way.
    - Launch only: Ferry starts the other app (intent / process) and passes nothing secret; no AGPL/GPL code, binaries or
      official logos in Ferry. Button shown only when the app is detected, otherwise a quiet "Get …" link.
+   - Console-side setup for PS5 Remote Play (offline activation, chiaki account id, PIN): `docs/PS5-REMOTE-PLAY.md`.
    - Android 11+ package visibility: detecting another app needs a `<queries>` entry per package in the manifest (not a
      permission; the manifest test's allowed list stays the same). Package names to confirm when designing.
 2. **Remote screen v2.**

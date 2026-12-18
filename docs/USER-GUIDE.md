@@ -130,6 +130,12 @@ PC, set a staging folder, then turn Push on — Ferry won't turn Push on without
 The PS5 serves one connection at a time: while Push is sending, Browse shows *PS5 busy: pushing x.pkg (34%)* and waits
 its turn.
 
+### Remote Play (chiaki-ng)
+
+*Play* on a PS5 card opens chiaki-ng when it is installed. Getting the console ready the first time —
+offline account activation with Elf Arsenal, the account id to paste into chiaki, the save-data trap and
+the PIN `curl` commands — is in [PS5 Remote Play with chiaki-ng](PS5-REMOTE-PLAY.md).
+
 ---
 
 ## 5. AI helpers (MCP)

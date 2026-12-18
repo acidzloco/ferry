@@ -1,6 +1,7 @@
 using Ferry.App.Services;
 using Ferry.App.ViewModels;
 using Ferry.Core.Sites;
+using Ferry.Core.Storage;
 using Ferry.Mobile.ViewModels;
 using Ferry.Mobile.Views;
 using Ferry.Screen.Viewer;
@@ -15,7 +16,7 @@ public sealed class MobileComposition
     /// <param name="connect">Opens a remote-screen connection (host, port, pin); tests pass a fake. Default: a real
     /// <see cref="ScreenClient"/> signed with the phone's Keystore key, asking for sound.</param>
     public MobileComposition(IPlatform platform, IUiDispatcher? ui = null, TimeProvider? time = null,
-        Func<string, int, string?, IScreenConnection>? connect = null)
+        Func<string, int, string?, IScreenConnection>? connect = null, ITicker? ticker = null)
     {
         Platform = platform;
         Directory.CreateDirectory(platform.Paths.Root);
@@ -28,8 +29,28 @@ public sealed class MobileComposition
         _connect = connect ?? ((host, port, pin) =>
             new ScreenClient(host, port, pin, new DialogCertificateTrust(Dialogs), platform.DeviceKey, DeviceName, wantAudio: true));
         SitesPage = new SitesViewModel(Sites, Dialogs, ViewScreen, pushAvailable: false);
+        Ticker = ticker ?? new AvaloniaTicker();
+        FilesPage = new FilesViewModel(Sites, Dialogs, Ticker, () => new AppSettings(), PhoneFiles, platform.Storage, () => null, Ui);
+        KeepAlive = new TransferKeepAlive(platform.KeepAlive, Time);
+        Ticker.Tick += () =>
+        {
+            var (running, done, total) = FilesPage.Activity();
+            KeepAlive.Update(running, done, total);
+        };
+        SitesPage.ConnectRequested += site =>
+        {
+            Shell.Tab = MobileTab.Files;
+            _ = FilesPage.OpenSiteAsync(site);
+        };
         Shell.SitesPage = SitesPage;
+        Shell.FilesPage = FilesPage;
+        Shell.FilesBack = FilesPage;
+        Shell.QueuePage = FilesPage.Queue;
     }
+
+    /// <summary>Phone storage now: the granted folders (Task 11 adds All-files roots and caching).</summary>
+    public CompositeFileSystem PhoneFiles() => new([.. Platform.Storage.PersistedTrees().Select(t =>
+        new FsRoot(PhonePaths.SafScheme + t.Key, t.Name, new SafFileSystem(PhonePaths.SafScheme + t.Key, t.Uri, Platform.Storage.Documents, t.Name)))]);
 
     public IPlatform Platform { get; }
     public ILog Log { get; }
@@ -39,6 +60,9 @@ public sealed class MobileComposition
     public MobileDialogService Dialogs { get; }
     public ShellViewModel Shell { get; }
     public SitesViewModel SitesPage { get; }
+    public FilesViewModel FilesPage { get; }
+    public ITicker Ticker { get; }
+    public TransferKeepAlive KeepAlive { get; }
 
     /// <summary>The name hosts see when this phone asks to view their screen.</summary>
     public string DeviceName => Platform.DefaultDeviceName;

@@ -36,5 +36,5 @@ public static class Ui
 
     public static MobileComposition Compose(FakePlatform platform, Func<string, int, string?, Ferry.Screen.Viewer.IScreenConnection>? connect = null,
         TimeProvider? time = null) =>
-        new(platform, new ImmediateDispatcher(), time, connect);
+        new(platform, new ImmediateDispatcher(), time, connect, new ManualTicker());
 }

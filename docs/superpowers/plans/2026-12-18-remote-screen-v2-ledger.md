@@ -55,6 +55,17 @@ still 1; P/Invoke layouts correct). Findings fixed:
 | 11b | Input right after a switch mapped to the old picture's shape | Picture shape taken from the new VideoConfig at once | `After_a_monitor_switch_input_maps_to_the_new_picture_shape_at_once` |
 | 7 | A key-up lost to the secure desktop (Win+L) could leave Win stuck | Not reproducible without hardware: owner checklist row 16 | — |
 
+## External audit (DeepSeek + Gemini, docs/audit/ — untracked, owner decides) — 0 critical, 0 important, 3 minor, fixed
+
+| # | Finding | Fix | Test |
+|---|---|---|---|
+| M1 | Viewer tracked held keys by VK only: Enter + numpad Enter, release one → leaving the picture sent no ReleaseAll | Tracked by (VK, extended) | `Enter_and_numpad_Enter_are_tracked_apart_so_leaving_still_lifts_the_one_held` (failed on the old code) |
+| M2 | Pointer capture released while a side button (X1/X2) was still held | `AnyButtonHeld` covers all five buttons | `The_pointer_stays_captured_while_any_button_is_held` |
+| M3 | `HostInputGuard.Start` ignored its 5 s wait; worse than reported: the start event was disposed, so a late thread's `Set()` threw on that thread and could take the app down | A slow start is abandoned: the late thread removes hook + hotkey itself and exits; event not disposed; thread id volatile | `A_watcher_thread_that_starts_too_slowly_is_abandoned_cleanly` |
+
+After: Release 0 warnings; Screen 358, App 405 (twice — the SharingBannerWindowTests cleanup flake seen once by the
+auditor did not recur), Mobile 58.
+
 ## Deviations from the spec
 
 - Listed in the spec §9 (items 1-10): no Cursor message, ControlRevoked merged into ControlState, pause revokes,

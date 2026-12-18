@@ -53,7 +53,7 @@ public sealed partial class ScreenViewerViewModel : ObservableObject, IAsyncDisp
     private int? _pendingSelect;
     private bool _selectScheduled;
     private ViewerInput? _input;
-    private readonly HashSet<int> _keysDown = [];
+    private readonly HashSet<(int Vk, bool Extended)> _keysDown = []; // Enter and numpad Enter are different keys
     private readonly HashSet<MouseButton> _buttonsDown = [];
     private bool _pointerInside;
     public const int SelectDebounceMs = 500;
@@ -556,8 +556,8 @@ public sealed partial class ScreenViewerViewModel : ObservableObject, IAsyncDisp
     {
         if (!IsControlAllowed || _input is not { } input) return false;
         if (!_pointerInside && _buttonsDown.Count == 0) return false;
-        if (down) _keysDown.Add(vk);
-        else _keysDown.Remove(vk);
+        if (down) _keysDown.Add((vk, extended));
+        else _keysDown.Remove((vk, extended));
         input.Post(new Ferry.Screen.Protocol.Key(vk, 0, down, extended));
         return true;
     }

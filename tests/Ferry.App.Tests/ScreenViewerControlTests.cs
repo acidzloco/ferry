@@ -199,6 +199,30 @@ public class ScreenViewerControlTests
     }
 
     [Fact]
+    public async Task Enter_and_numpad_Enter_are_tracked_apart_so_leaving_still_lifts_the_one_held()
+    {
+        var w = new World();
+        await w.StreamingAsync();
+        w.Connection.RaiseControl(new ControlState(true, null));
+        w.Vm.PointerInput(PointerAction.Move, 200, 50, 400, 100);
+        w.Vm.KeyInput(0x0D, false, true);  // Enter down
+        w.Vm.KeyInput(0x0D, true, true);   // numpad Enter down
+        w.Vm.KeyInput(0x0D, false, false); // Enter up: numpad Enter still held on the host
+        w.Vm.PointerLeft();
+        await UntilAsync(() => w.Connection.Inputs.Any(m => m is ReleaseAll));
+    }
+
+    [Theory]
+    [InlineData(RawInputModifiers.None, false)]
+    [InlineData(RawInputModifiers.LeftMouseButton, true)]
+    [InlineData(RawInputModifiers.RightMouseButton, true)]
+    [InlineData(RawInputModifiers.MiddleMouseButton, true)]
+    [InlineData(RawInputModifiers.XButton1MouseButton, true)]
+    [InlineData(RawInputModifiers.XButton2MouseButton, true)]
+    public void The_pointer_stays_captured_while_any_button_is_held(RawInputModifiers held, bool expected) =>
+        Assert.Equal(expected, ScreenViewerWindow.AnyButtonHeld(new PointerPointProperties(held, PointerUpdateKind.Other)));
+
+    [Fact]
     public async Task When_the_host_stops_control_the_viewer_says_why_and_sends_nothing_more()
     {
         var w = new World();

@@ -83,9 +83,13 @@ public partial class ScreenViewerWindow : Window
         if (_vm is not { } vm || ButtonOf(e.GetCurrentPoint(PictureHost).Properties.PointerUpdateKind) is not { } button) return;
         var (x, y, w, h) = Where(e);
         if (vm.PointerInput(PointerAction.Up, x, y, w, h, button)) e.Handled = true;
-        if (e.Pointer.Captured == PictureHost && e.GetCurrentPoint(PictureHost).Properties is { IsLeftButtonPressed: false, IsRightButtonPressed: false, IsMiddleButtonPressed: false })
+        if (e.Pointer.Captured == PictureHost && !AnyButtonHeld(e.GetCurrentPoint(PictureHost).Properties))
             e.Pointer.Capture(null);
     }
+
+    /// <summary>Any mouse button still down (the side buttons too): the pointer stays captured until the last is released.</summary>
+    internal static bool AnyButtonHeld(PointerPointProperties p) =>
+        p.IsLeftButtonPressed || p.IsRightButtonPressed || p.IsMiddleButtonPressed || p.IsXButton1Pressed || p.IsXButton2Pressed;
 
     private void OnWheel(object? sender, PointerWheelEventArgs e)
     {

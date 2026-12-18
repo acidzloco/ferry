@@ -110,4 +110,22 @@ public class HostInputGuardTests
         guard.Stop();
         guard.Stop(); // twice is harmless
     }
+
+    [Fact]
+    public async Task A_watcher_thread_that_starts_too_slowly_is_abandoned_cleanly()
+    {
+        // Start gives up after its timeout; the late thread must neither crash the process (it used to Set a disposed
+        // event) nor stay behind holding the mouse hook and the hotkey with nobody able to stop it.
+        using var guard = new HostInputGuard { StartTimeout = TimeSpan.FromMilliseconds(50), BeforeReady = () => Thread.Sleep(300) };
+        Assert.False(guard.Start());
+        await Task.Delay(800);
+        Assert.False(guard.WatcherRunning);
+
+        guard.BeforeReady = null;
+        guard.StartTimeout = TimeSpan.FromSeconds(5);
+        guard.Start(); // a normal start afterwards still works
+        Assert.True(guard.WatcherRunning);
+        guard.Stop();
+        Assert.False(guard.WatcherRunning);
+    }
 }

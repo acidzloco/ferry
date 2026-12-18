@@ -17,7 +17,15 @@ public sealed class HostInputGuard : IHostInputGuard, IDisposable
     private readonly Lock _gate = new();
     private readonly Native.HookProc _proc; // kept alive while the hook is installed
     private Thread? _thread;
-    private uint _threadId;
+    private volatile uint _threadId;
+    private int _watchers; // live watcher threads (an abandoned slow one included)
+
+    /// <summary>How long <see cref="Start"/> waits for the watcher thread (tests shorten it).</summary>
+    internal TimeSpan StartTimeout { get; set; } = TimeSpan.FromSeconds(5);
+    /// <summary>Test hook: runs on the watcher thread just before it reports ready.</summary>
+    internal Action? BeforeReady { get; set; }
+    /// <summary>The watcher thread is alive (hook + hotkey installed or being installed).</summary>
+    internal bool WatcherRunning => Volatile.Read(ref _watchers) > 0;
     private long _lastLocalMouse;
 
     public HostInputGuard() => _proc = OnMouse;
@@ -30,10 +38,21 @@ public sealed class HostInputGuard : IHostInputGuard, IDisposable
         lock (_gate)
         {
             if (_thread != null) return _hotkey;
-            using var ready = new ManualResetEventSlim();
-            var thread = new Thread(() => Run(ready)) { IsBackground = true, Name = "Ferry control guard" };
+            // Not disposed here: after a timeout the late thread still sets it (setting a disposed event would throw on
+            // that thread and take the whole app down).
+            var start = new StartState();
+            var thread = new Thread(() => Run(start)) { IsBackground = true, Name = "Ferry control guard" };
+            Interlocked.Increment(ref _watchers);
             thread.Start();
-            ready.Wait(TimeSpan.FromSeconds(5));
+            if (!start.Ready.Wait(StartTimeout))
+            {
+                // Too slow: treat as not started. The thread sees Abandoned once it is ready and removes the hook and
+                // hotkey itself; if it got ready just now, tell it to quit.
+                start.Abandoned = true;
+                if (start.Ready.IsSet) Native.PostThreadMessage(start.ThreadId, Native.WM_QUIT, 0, 0);
+                _hotkey = false;
+                return false;
+            }
             _thread = thread;
             return _hotkey;
         }
@@ -54,16 +73,31 @@ public sealed class HostInputGuard : IHostInputGuard, IDisposable
         thread.Join(TimeSpan.FromSeconds(2));
     }
 
-    private void Run(ManualResetEventSlim ready)
+    private sealed class StartState
+    {
+        public readonly ManualResetEventSlim Ready = new();
+        public volatile uint ThreadId;
+        public volatile bool Abandoned;
+    }
+
+    private void Run(StartState start)
     {
         // Make sure this thread has a message queue before anyone posts to it.
         Native.PeekMessage(out _, 0, 0, 0, 0);
-        _threadId = Native.GetCurrentThreadId();
+        var threadId = Native.GetCurrentThreadId();
         var hook = Native.SetWindowsHookEx(Native.WH_MOUSE_LL, _proc, Native.GetModuleHandle(null), 0);
-        _hotkey = Native.RegisterHotKey(0, HotkeyId, Native.MOD_CONTROL | Native.MOD_ALT | Native.MOD_NOREPEAT, Native.VK_F12);
-        ready.Set();
+        var hotkey = Native.RegisterHotKey(0, HotkeyId, Native.MOD_CONTROL | Native.MOD_ALT | Native.MOD_NOREPEAT, Native.VK_F12);
         try
         {
+            BeforeReady?.Invoke();
+            start.ThreadId = threadId;
+            if (!start.Abandoned)
+            {
+                _threadId = threadId;
+                _hotkey = hotkey;
+            }
+            start.Ready.Set();
+            if (start.Abandoned) return; // Start gave up waiting: nobody would ever stop this loop
             while (Native.GetMessage(out var msg, 0, 0, 0) > 0)
             {
                 if (msg.message == Native.WM_HOTKEY && (int)msg.wParam == HotkeyId)
@@ -72,8 +106,9 @@ public sealed class HostInputGuard : IHostInputGuard, IDisposable
         }
         finally
         {
-            if (_hotkey) Native.UnregisterHotKey(0, HotkeyId);
+            if (hotkey) Native.UnregisterHotKey(0, HotkeyId);
             if (hook != 0) Native.UnhookWindowsHookEx(hook);
+            Interlocked.Decrement(ref _watchers);
         }
     }
 

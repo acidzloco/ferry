@@ -21,7 +21,7 @@ Contents: [1. PC setup](#1-pc-setup) · [2. Phone setup](#2-phone-setup) · [3. 
    user may use. Use a folder made for sharing (for example `C:\FerryShare`), not your Desktop or user profile —
    Ferry refuses whole drives, system folders and its own folder.
 3. **Turn the server on** (the switch at the top). The page shows:
-   - the **addresses** to connect to: your LAN address (for example `192.168.1.31`) and, with Tailscale, a `100.x.y.z`
+   - the **addresses** to connect to: your LAN address (for example `192.168.1.20`) and, with Tailscale, a `100.x.y.z`
      address; the port is **2121**;
    - the **certificate fingerprint** — the phone shows the same one the first time it connects with FTPS. Check they
      match.
@@ -60,7 +60,7 @@ never asks for the microphone, camera or screen capture. Android 11 or later.
    | Name | anything, e.g. `Gaming PC` |
    | Kind | PC |
    | Protocol | **FTPS** (FTP also works at home) |
-   | Host | the PC's address from its Server page, e.g. `192.168.1.31` (or its `100.x.y.z` Tailscale address) |
+   | Host | the PC's address from its Server page, e.g. `192.168.1.20` (or its `100.x.y.z` Tailscale address) |
    | Port | 2121 |
    | User / Password | the **server user** you made on the PC (step 1.2) — not your Windows password |
 

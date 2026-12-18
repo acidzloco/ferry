@@ -34,7 +34,7 @@ public class SitesTests
     {
         using var platform = new FakePlatform();
         var app = Ui.Compose(platform);
-        app.Sites.Save("Trading PC", new ConnectionProfile("192.168.1.31", 2121, Protocol.Ftp, "ferry"), kind: SiteKind.PC);
+        app.Sites.Save("Trading PC", new ConnectionProfile("192.168.1.20", 2121, Protocol.Ftp, "ferry"), kind: SiteKind.PC);
         app.SitesPage.Reload();
         var w = Ui.Phone(app);
         var more = Ui.Buttons(Card(w, "Trading PC")).Single(b => b.Content as string == "⋮");
@@ -42,7 +42,7 @@ public class SitesTests
         Ui.Tap(Ui.Item(Ui.OpenMenu(more), "Edit"));
         var editor = Assert.IsType<SiteEditorSheet>(app.Dialogs.Top);
         Assert.Equal("Edit site", editor.Title);
-        Assert.Equal("192.168.1.31", editor.Editor.Host);
+        Assert.Equal("192.168.1.20", editor.Editor.Host);
         app.Dialogs.CancelTop();
 
         Ui.Tap(Ui.Item(Ui.OpenMenu(more), "Delete"));

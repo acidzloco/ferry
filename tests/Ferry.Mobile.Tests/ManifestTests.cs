@@ -1,0 +1,58 @@
+using System.Xml.Linq;
+
+namespace Ferry.Mobile.Tests;
+
+/// <summary>The Android manifest (checked as source here; the built APK is checked with aapt2 in Task 12/15).</summary>
+public class ManifestTests
+{
+    private static readonly XNamespace AndroidNs = "http://schemas.android.com/apk/res/android";
+
+    private static readonly string[] Allowed =
+    [
+        "android.permission.INTERNET", "android.permission.ACCESS_NETWORK_STATE", "android.permission.MANAGE_EXTERNAL_STORAGE",
+        "android.permission.FOREGROUND_SERVICE", "android.permission.FOREGROUND_SERVICE_DATA_SYNC",
+        "android.permission.POST_NOTIFICATIONS", "android.permission.WAKE_LOCK",
+    ];
+
+    private static string RepoFile(string relative)
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
+            if (File.Exists(Path.Combine(dir.FullName, "Ferry.sln"))) return Path.Combine(dir.FullName, relative);
+        throw new FileNotFoundException("Repo root not found from " + AppContext.BaseDirectory);
+    }
+
+    private static XDocument Manifest() => XDocument.Load(RepoFile("src/Ferry.Android/AndroidManifest.xml"));
+
+    [Fact]
+    public void The_manifest_never_asks_for_the_microphone_camera_or_screen_capture()
+    {
+        var perms = Manifest().Descendants("uses-permission").Select(e => (string)e.Attribute(AndroidNs + "name")!).ToList();
+        Assert.NotEmpty(perms);
+        Assert.DoesNotContain(perms, p => p is "android.permission.RECORD_AUDIO" or "android.permission.CAMERA"
+            or "android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" or "android.permission.FOREGROUND_SERVICE_MICROPHONE");
+        Assert.All(perms, p => Assert.Contains(p, Allowed));
+    }
+
+    [Fact]
+    public void Backup_is_off()
+    {
+        var app = Manifest().Descendants("application").Single();
+        Assert.Equal("false", (string?)app.Attribute(AndroidNs + "allowBackup"));
+        Assert.Equal("@xml/data_extraction_rules", (string?)app.Attribute(AndroidNs + "dataExtractionRules"));
+        var rules = XDocument.Load(RepoFile("src/Ferry.Android/Resources/xml/data_extraction_rules.xml"));
+        foreach (var section in new[] { "cloud-backup", "device-transfer" })
+        {
+            var s = rules.Descendants(section).Single();
+            Assert.Contains(s.Elements("exclude"), e => (string?)e.Attribute("domain") == "root");
+            Assert.Empty(s.Elements("include"));
+        }
+    }
+
+    [Fact]
+    public void The_transfer_service_is_data_sync_only()
+    {
+        var service = Manifest().Descendants("service").Single();
+        Assert.Equal("dataSync", (string?)service.Attribute(AndroidNs + "foregroundServiceType"));
+        Assert.Equal("false", (string?)service.Attribute(AndroidNs + "exported"));
+    }
+}

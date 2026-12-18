@@ -96,7 +96,75 @@ public class TransferQueuePhoneStorageTests
         var item = q.EnqueueDownload("/f.bin", $"{Root}/f.bin");
         await DriveAsync(q, time);
         Assert.Equal(TransferState.Completed, item.State);
-        Assert.Equal(2, item.Attempts);
+        Assert.Equal(1, item.Attempts); // restarting from 0 is not a failed attempt
         Assert.Equal([0L], server.ReadOffsets.ToArray());
+    }
+
+    [Fact]
+    public async Task A_folder_without_rw_or_wt_still_restarts_from_zero_and_completes()
+    {
+        var data = RandomNumberGenerator.GetBytes(1000);
+        var server = new MemoryServer();
+        server.Files["/f.bin"] = data;
+        PutPart("f.bin.ferrypart", data[..400]);
+        _docs.NoReadWrite = true;
+        _docs.NoTruncate = true; // a cloud folder: only "w" on a new document
+        var time = new FakeTimeProvider();
+        await using var q = new TransferQueue(server.Connect, 1, time: time, local: Phone());
+        var item = q.EnqueueDownload("/f.bin", $"{Root}/f.bin");
+        await DriveAsync(q, time);
+        Assert.Equal(TransferState.Completed, item.State);
+        Assert.Equal(data, _docs.Bytes("f.bin"));
+        Assert.Equal(["f.bin"], _docs.Names());
+        Assert.Equal(1, item.Attempts);
+    }
+
+    [Fact]
+    public async Task A_folder_download_skips_names_the_phone_refuses_and_queues_the_rest()
+    {
+        var server = new MemoryServer();
+        server.Dirs["/d"] = true;
+        server.Files["/d/a.txt"] = [1];
+        server.Files["/d/log 10:30.txt"] = [2];
+        server.Files["/d/z.txt"] = [3];
+        var time = new FakeTimeProvider();
+        await using var q = new TransferQueue(server.Connect, 1, time: time, local: Phone());
+        var skipped = new List<string>();
+        await using (var remote = server.Connect())
+        {
+            await remote.ConnectAsync(CancellationToken.None);
+            await q.EnqueueFolderDownloadAsync("/d", $"{Root}/d", remote, CancellationToken.None, skipped);
+        }
+        await DriveAsync(q, time);
+        Assert.Equal(["a.txt", "z.txt"], _docs.Names("d"));
+        Assert.Equal(["log 10:30.txt"], skipped);
+    }
+
+    [Fact]
+    public void Closing_a_phone_stream_runs_the_providers_close_check_after_the_data_is_flushed()
+    {
+        var order = new List<string>();
+        var inner = new NotifyStream(() => order.Add("inner"));
+        var s = new CloseAfterStream(inner, () => order.Add("check"));
+        Assert.True(s.CanSeek);
+        s.Write([1, 2, 3]);
+        s.Position = 1;
+        Assert.Equal(3, s.Length);
+        s.Dispose();
+        Assert.Equal(["inner", "check"], order);
+        s.Dispose(); // twice is harmless
+        Assert.Equal(["inner", "check"], order);
+    }
+
+    [Fact]
+    public void A_provider_that_reports_an_error_on_close_fails_the_write()
+    {
+        var s = new CloseAfterStream(new MemoryStream(), () => throw new IOException("The folder's app reported an error."));
+        Assert.Throws<IOException>(s.Dispose);
+    }
+
+    private sealed class NotifyStream(Action onDispose) : MemoryStream
+    {
+        protected override void Dispose(bool disposing) { if (disposing) onDispose(); base.Dispose(disposing); }
     }
 }

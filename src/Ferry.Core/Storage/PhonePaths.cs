@@ -6,12 +6,12 @@ public static class PhonePaths
 {
     public const string SafScheme = "saf:";
 
-    /// <summary>One path segment: not empty, not "." or "..", no '/', '\', ':', NUL/control characters or DEL.</summary>
+    /// <summary>One path segment: not empty, not "." or "..", no '/', '\', ':', NUL/control characters (C0, DEL, C1).</summary>
     public static bool IsValidName(string name)
     {
         if (string.IsNullOrEmpty(name) || name is "." or "..") return false;
         foreach (var c in name)
-            if (c < 0x20 || c == 0x7F || c is '/' or '\\' or ':') return false;
+            if (char.IsControl(c) || c is '/' or '\\' or ':') return false;
         return true;
     }
 

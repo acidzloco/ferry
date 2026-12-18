@@ -79,9 +79,20 @@ public sealed class FakeAudio : IAudioOutput
 public sealed class FakePlatform : IPlatform, IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "ferry-mobile-" + Guid.NewGuid().ToString("N"));
-    public FakePlatform() { Directory.CreateDirectory(_root); Paths = new AppPaths(_root); }
-    public ISecretStore Secrets { get; } = new InMemorySecretStore();
-    public IDeviceSigner DeviceKey { get; } = new FakeSigner();
+    public FakePlatform()
+    {
+        Directory.CreateDirectory(_root);
+        Paths = new AppPaths(_root);
+        var secrets = new InMemorySecretStore();
+        var signer = new FakeSigner();
+        SecretsFactory = () => secrets;
+        DeviceKeyFactory = () => signer;
+    }
+    /// <summary>What the head's lazy Keystore objects give (a broken key store throws here).</summary>
+    public Func<ISecretStore> SecretsFactory { get; set; }
+    public Func<IDeviceSigner> DeviceKeyFactory { get; set; }
+    public ISecretStore Secrets => SecretsFactory();
+    public IDeviceSigner DeviceKey => DeviceKeyFactory();
     public FakeStorage FakeStorage { get; } = new();
     public IStorageAccess Storage => FakeStorage;
     public Func<IScreenDecoder> Decoder { get; set; } = () => new FakeDecoder();

@@ -197,7 +197,7 @@ public sealed partial class FilesViewModel : ObservableObject, IBackTarget
                 string target;
                 try { target = fs.Combine(localDir, e.Name); }
                 catch (UnauthorizedAccessException) { skipped.Add(e.Name); continue; } // a name that can't be a phone file name
-                if (e.IsDirectory) await Connection.WalkAsync(r => q.EnqueueFolderDownloadAsync(e.FullPath, target, r, CancellationToken.None));
+                if (e.IsDirectory) await Connection.WalkAsync(r => q.EnqueueFolderDownloadAsync(e.FullPath, target, r, CancellationToken.None, skipped));
                 else q.EnqueueDownload(e.FullPath, target);
             }
         }

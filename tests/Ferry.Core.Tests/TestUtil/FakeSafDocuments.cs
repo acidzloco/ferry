@@ -14,6 +14,7 @@ public sealed class FakeSafDocuments : ISafDocuments
         public required string Name;
         public required string? Parent;
         public bool Folder;
+        public bool Hidden;
         public byte[] Data = [];
         public DateTime Modified = DateTime.UtcNow;
     }
@@ -30,6 +31,12 @@ public sealed class FakeSafDocuments : ISafDocuments
     public bool NoSeek { get; set; }
     /// <summary>The user took the folder's permission away (or the SD card went).</summary>
     public bool Revoked { get; set; }
+    /// <summary>Names match ignoring case (shared storage on FUSE, FAT SD cards).</summary>
+    public bool CaseInsensitive { get; set; }
+    /// <summary>"wt" is refused (some cloud providers).</summary>
+    public bool NoTruncate { get; set; }
+    /// <summary>The SD card was taken out: every query fails as "not found".</summary>
+    public bool Unmounted { get; set; }
     public int ChildrenCalls;
 
     public FakeSafDocuments() => _nodes["root"] = new Node { Id = "root", Name = "Download", Parent = null, Folder = true };
@@ -37,6 +44,7 @@ public sealed class FakeSafDocuments : ISafDocuments
     private void Check(string treeUri)
     {
         if (Revoked) throw new SecurityException("Permission Denial: no grant for " + treeUri);
+        if (Unmounted) throw new FileNotFoundException("No such file.");
         if (treeUri != Tree) throw new FileNotFoundException(treeUri);
     }
 
@@ -53,7 +61,7 @@ public sealed class FakeSafDocuments : ISafDocuments
             Check(treeUri);
             ChildrenCalls++;
             if (!Get(folderId).Folder) throw new FileNotFoundException(folderId);
-            return _nodes.Values.Where(n => n.Parent == folderId).Select(Doc).ToList();
+            return _nodes.Values.Where(n => n.Parent == folderId && !n.Hidden).Select(Doc).ToList();
         }
     }
 
@@ -64,11 +72,10 @@ public sealed class FakeSafDocuments : ISafDocuments
             Check(treeUri);
             Get(parentId);
             var final = name;
-            if (_nodes.Values.Any(n => n.Parent == parentId && n.Name == name))
+            if (_nodes.Values.Any(n => n.Parent == parentId && Same(n.Name, name)))
             {
                 if (!Dedupe) throw new IOException($"{name} exists");
-                var ext = Path.GetExtension(name);
-                final = $"{Path.GetFileNameWithoutExtension(name)} (1){ext}";
+                final = Deduped(name);
             }
             var node = new Node { Id = "d" + ++_next, Name = final, Parent = parentId, Folder = folder };
             _nodes[node.Id] = node;
@@ -90,6 +97,8 @@ public sealed class FakeSafDocuments : ISafDocuments
                     return NoSeek ? new ForwardOnly(copy) : copy;
                 case SafOpen.ReadWrite when NoReadWrite:
                     throw new NotSupportedException("rw");
+                case SafOpen.Truncate when NoTruncate:
+                    throw new NotSupportedException("wt");
                 case SafOpen.Truncate: n.Data = []; break;
             }
             var s = new NodeStream(this, n);
@@ -98,15 +107,22 @@ public sealed class FakeSafDocuments : ISafDocuments
         }
     }
 
-    public string Rename(string treeUri, string docId, string newName)
+    private bool Same(string a, string b) => string.Equals(a, b, CaseInsensitive ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+    private static string Deduped(string name) => $"{Path.GetFileNameWithoutExtension(name)} (1){Path.GetExtension(name)}";
+
+    public SafDoc Rename(string treeUri, string docId, string newName)
     {
         lock (_gate)
         {
             Check(treeUri);
             var n = Get(docId);
-            if (_nodes.Values.Any(o => o.Parent == n.Parent && o.Name == newName)) throw new IOException($"{newName} exists");
+            if (_nodes.Values.Any(o => o != n && o.Parent == n.Parent && Same(o.Name, newName)))
+            {
+                if (!Dedupe) throw new IOException($"{newName} exists");
+                newName = Deduped(newName);
+            }
             n.Name = newName;
-            return n.Id;
+            return Doc(n);
         }
     }
 
@@ -157,9 +173,14 @@ public sealed class FakeSafDocuments : ISafDocuments
     public byte[] Bytes(string relative) { lock (_gate) return Get(Find(relative)!).Data.ToArray(); }
     public IReadOnlyList<string> Names(string relativeFolder = "")
     {
-        lock (_gate) { var id = Find(relativeFolder)!; return _nodes.Values.Where(n => n.Parent == id).Select(n => n.Name).Order().ToList(); }
+        lock (_gate) { var id = Find(relativeFolder)!; return _nodes.Values.Where(n => n.Parent == id && !n.Hidden).Select(n => n.Name).Order().ToList(); }
     }
     public void RemoveBehindOurBack(string relative) => Delete(Tree, Find(relative)!);
+    /// <summary>A file the provider doesn't list but still counts for name clashes (pending/trashed media items).</summary>
+    public void AddHidden(string name)
+    {
+        lock (_gate) { var n = new Node { Id = "d" + ++_next, Name = name, Parent = "root", Hidden = true }; _nodes[n.Id] = n; }
+    }
 
     private sealed class NodeStream : MemoryStream
     {

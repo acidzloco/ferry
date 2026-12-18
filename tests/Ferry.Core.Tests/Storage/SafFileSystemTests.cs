@@ -25,6 +25,47 @@ public class SafFileSystemTests
     }
 
     [Fact]
+    public void A_case_only_clash_on_a_case_insensitive_folder_counts_as_existing()
+    {
+        _docs.CaseInsensitive = true;
+        var fs = Fs();
+        Put(fs, "saf:k1/img_0001.jpg", [1]);
+        Assert.NotNull(fs.Stat("saf:k1/IMG_0001.JPG")); // the queue asks Overwrite/Skip/Rename instead of the provider renaming
+    }
+
+    [Fact]
+    public void A_rename_the_provider_deduplicates_is_a_clash_and_keeps_the_source_name()
+    {
+        _docs.Dedupe = true;
+        var fs = Fs();
+        Put(fs, "saf:k1/f.bin.ferrypart", [1, 2]);
+        _docs.AddHidden("f.bin");
+        Assert.Throws<IOException>(() => fs.Move("saf:k1/f.bin.ferrypart", "saf:k1/f.bin", overwrite: true));
+        Assert.Equal(["f.bin.ferrypart"], _docs.Names());
+    }
+
+    [Fact]
+    public void Without_wt_truncating_an_existing_file_replaces_it_with_a_fresh_one()
+    {
+        _docs.NoTruncate = true;
+        var fs = Fs();
+        Put(fs, "saf:k1/a.bin", [1, 2, 3]);
+        Put(fs, "saf:k1/a.bin", [9]);
+        Assert.Equal(new byte[] { 9 }, _docs.Bytes("a.bin"));
+        Assert.Equal(["a.bin"], _docs.Names());
+    }
+
+    [Fact]
+    public void An_unmounted_folder_fails_with_the_access_message()
+    {
+        var fs = Fs();
+        Put(fs, "saf:k1/a.bin", [1]);
+        _docs.Unmounted = true; // SD card out
+        var e = Assert.Throws<UnauthorizedAccessException>(() => fs.Stat("saf:k1/a.bin"));
+        Assert.Equal("Ferry no longer has access to Download.", e.Message);
+    }
+
+    [Fact]
     public void Write_list_read_rename_delete_round_trip()
     {
         var fs = Fs();
@@ -70,7 +111,7 @@ public class SafFileSystemTests
             return inner.Create(t, p, n, folder);
         }
         public Stream Open(string t, string d, SafOpen m) => inner.Open(t, d, m);
-        public string Rename(string t, string d, string n) => inner.Rename(t, d, n);
+        public SafDoc Rename(string t, string d, string n) => inner.Rename(t, d, n);
         public void Delete(string t, string d) => inner.Delete(t, d);
         public string? Move(string t, string d, string f, string to) => inner.Move(t, d, f, to);
     }

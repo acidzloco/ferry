@@ -18,15 +18,15 @@ public class DeviceCheckTests
     [Fact]
     public void Signer_check_passes_with_a_good_signer_and_fails_with_a_wrong_key()
     {
-        Assert.True(DeviceChecks.Signer(new FakeSigner()).Passed);
-        Assert.False(DeviceChecks.Signer(new FakeSigner(wrongKey: true)).Passed);
+        Assert.True(DeviceChecks.Signer(() => new FakeSigner()).Passed);
+        Assert.False(DeviceChecks.Signer(() => new FakeSigner(wrongKey: true)).Passed);
     }
 
     [Fact]
     public void Sealer_check_round_trips_and_leaves_nothing_behind()
     {
         var store = new InMemorySecretStore();
-        Assert.True(DeviceChecks.Sealer(store).Passed);
+        Assert.True(DeviceChecks.Sealer(() => store).Passed);
         Assert.Null(store.Get("device-check"));
     }
 
@@ -128,8 +128,8 @@ public class DeviceCheckTests
         var signer = new FakeSigner();
         var details = new[]
         {
-            DeviceChecks.Signer(signer).Detail,
-            DeviceChecks.Sealer(store).Detail,
+            DeviceChecks.Signer(() => signer).Detail,
+            DeviceChecks.Sealer(() => store).Detail,
             DeviceChecks.Storage(Saf(new FakeSafDocuments()), "saf:k1").Detail,
         };
         var key = Convert.ToBase64String(signer.PublicKey);
@@ -140,6 +140,26 @@ public class DeviceCheckTests
             Assert.DoesNotMatch("[A-Za-z0-9+/]{40,}", d); // no base64 blobs
             Assert.DoesNotMatch("([0-9A-Fa-f]{2}[ :-]?){24,}", d); // no hex dumps
         }
+    }
+
+    [AvaloniaFact]
+    public async Task A_key_store_that_fails_to_open_is_a_failed_check_not_a_crash()
+    {
+        using var platform = new FakePlatform { DeviceKeyFactory = () => throw new InvalidOperationException("Keystore unavailable") };
+        var app = Ui.Compose(platform);
+        platform.SecretsFactory = () => throw new InvalidOperationException("Keystore unavailable"); // broke after start
+        var check = new DeviceCheckViewModel(app, new FakeTimeProvider(), Clip());
+        var run = check.RunCommand.ExecuteAsync(null);
+        var until = DateTime.UtcNow.AddSeconds(5);
+        while (!run.IsCompleted && DateTime.UtcNow < until)
+        {
+            await Task.Delay(20, TestContext.Current.CancellationToken);
+            ((FakeTimeProvider)check.Time).Advance(TimeSpan.FromSeconds(1));
+        }
+        await run;
+        Assert.Equal(6, check.Results.Count);
+        Assert.False(check.Results[0].Passed);
+        Assert.False(check.Results[1].Passed);
     }
 
     [AvaloniaFact]

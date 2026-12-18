@@ -25,8 +25,8 @@ public interface ISafDocuments
 
     Stream Open(string treeUri, string docId, SafOpen mode);
 
-    /// <summary>Returns the document's new id.</summary>
-    string Rename(string treeUri, string docId, string newName);
+    /// <summary>Returns the document as the provider renamed it (new id; a provider may change the name to avoid a clash).</summary>
+    SafDoc Rename(string treeUri, string docId, string newName);
 
     void Delete(string treeUri, string docId);
 

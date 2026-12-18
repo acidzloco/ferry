@@ -8,7 +8,9 @@ namespace Ferry.Android.Platform;
 
 /// <summary>
 /// ISafDocuments over ContentResolver + DocumentsContract. Streams are FileStreams over the provider's file descriptor, so a
-/// real file seeks (resume works) and a pipe from a cloud provider doesn't (Ferry restarts from 0).
+/// real file seeks (resume works) and a pipe from a cloud provider doesn't (Ferry restarts from 0). The ParcelFileDescriptor
+/// stays open until the stream is closed: the provider sees the real close (cloud folders commit, the media scanner runs)
+/// and an error it reports on its side fails the transfer (CheckError) instead of passing as a clean end.
 /// </summary>
 public sealed class AndroidSafDocuments(ContentResolver resolver) : ISafDocuments
 {
@@ -53,20 +55,37 @@ public sealed class AndroidSafDocuments(ContentResolver resolver) : ISafDocument
         {
             pfd = resolver.OpenFileDescriptor(Doc(treeUri, docId), m);
         }
-        catch (Exception e) when (mode == SafOpen.ReadWrite
+        catch (Exception e) when (mode is SafOpen.ReadWrite or SafOpen.Truncate
             && e is Java.IO.FileNotFoundException or Java.Lang.UnsupportedOperationException or Java.Lang.IllegalArgumentException)
         {
-            throw new NotSupportedException("This folder can't resume writes.");
+            // "rw" / "wt" not offered (cloud providers): resume restarts from 0, truncate becomes delete + create.
+            throw new NotSupportedException($"This folder doesn't offer \"{m}\".");
         }
         if (pfd == null) throw new FileNotFoundException("No such file.");
         var access = mode switch { SafOpen.Read => FileAccess.Read, SafOpen.ReadWrite => FileAccess.ReadWrite, _ => FileAccess.Write };
-        return new FileStream(new SafeFileHandle(pfd.DetachFd(), ownsHandle: true), access, 1);
+        var file = new FileStream(new SafeFileHandle(new IntPtr(pfd.Fd), ownsHandle: false), access, 1);
+        return new CloseAfterStream(file, () =>
+        {
+            try
+            {
+                pfd.CheckError();
+            }
+            catch (Java.IO.IOException e)
+            {
+                throw new IOException("The folder's app reported an error: " + e.Message);
+            }
+            finally
+            {
+                pfd.Close();
+                pfd.Dispose();
+            }
+        });
     });
 
-    public string Rename(string treeUri, string docId, string newName) => Call(() =>
+    public SafDoc Rename(string treeUri, string docId, string newName) => Call(() =>
     {
         var renamed = DocumentsContract.RenameDocument(resolver, Doc(treeUri, docId), newName);
-        return renamed == null ? docId : DocumentsContract.GetDocumentId(renamed) ?? docId;
+        return Single(renamed ?? Doc(treeUri, docId)); // the name as the provider made it (it may have changed it)
     });
 
     public void Delete(string treeUri, string docId) => Call(() =>

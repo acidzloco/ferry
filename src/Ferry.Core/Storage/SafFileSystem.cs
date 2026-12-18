@@ -16,6 +16,8 @@ public sealed class SafFileSystem(string rootPath, string treeUri, ISafDocuments
     private readonly Lock _gate = new();
     private string Name => displayName ?? rootPath;
 
+    public static string LostText(string folder) => $"Ferry no longer has access to {folder}.";
+
     // --- path handling -------------------------------------------------------------------------------------------
 
     private string Relative(string path) =>
@@ -48,20 +50,41 @@ public sealed class SafFileSystem(string rootPath, string treeUri, ISafDocuments
     // --- provider access -----------------------------------------------------------------------------------------
 
     /// <summary>Runs a provider call: lost access becomes a clear UnauthorizedAccessException; a not-found clears the id
-    /// cache and runs the call once more (the tree changed behind our back).</summary>
+    /// cache and runs the call once more (the tree changed behind our back); a second not-found while the granted folder
+    /// itself can't be found any more (SD card out) is lost access too.</summary>
     private T Call<T>(Func<T> op)
     {
         try
         {
             try { return op(); }
-            catch (FileNotFoundException) { ClearCache(); return op(); }
-            catch (DirectoryNotFoundException) { ClearCache(); return op(); }
+            catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+            {
+                ClearCache();
+                try { return op(); }
+                catch (Exception again) when (again is FileNotFoundException or DirectoryNotFoundException && !RootAlive())
+                {
+                    throw new UnauthorizedAccessException(LostText(Name), again);
+                }
+            }
         }
         catch (Exception e) when (e is SecurityException or UnauthorizedAccessException)
         {
-            throw new UnauthorizedAccessException($"Ferry no longer has access to {Name}.", e);
+            throw new UnauthorizedAccessException(LostText(Name), e);
         }
     }
+
+    private bool RootAlive()
+    {
+        try { docs.Root(treeUri); return true; }
+        catch (Exception) { return false; }
+    }
+
+    /// <summary>The child with this name: exact first, else one that differs only in case — on case-insensitive storage
+    /// (shared storage, FAT SD cards) that one is the same file, and treating it as existing keeps the provider from
+    /// quietly renaming ours to "name (1)".</summary>
+    private static SafDoc? Match(IReadOnlyList<SafDoc> children, string name) =>
+        children.FirstOrDefault(c => string.Equals(c.Name, name, StringComparison.Ordinal))
+        ?? children.FirstOrDefault(c => string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase));
 
     private void Call(Action op) => Call(() => { op(); return 0; });
 
@@ -82,7 +105,7 @@ public sealed class SafFileSystem(string rootPath, string treeUri, ISafDocuments
         var parentId = FolderId(ParentOf(rel)!);
         if (parentId == null) return null;
         var name = LastName(rel);
-        var child = docs.Children(treeUri, parentId).FirstOrDefault(c => string.Equals(c.Name, name, StringComparison.Ordinal));
+        var child = Match(docs.Children(treeUri, parentId), name);
         if (child == null) { Forget(rel); return null; }
         lock (_gate) _ids[rel] = child.Id;
         return child;
@@ -149,7 +172,7 @@ public sealed class SafFileSystem(string rootPath, string treeUri, ISafDocuments
             foreach (var seg in rel.Split('/'))
             {
                 walked = walked.Length == 0 ? seg : walked + "/" + seg;
-                var child = docs.Children(treeUri, doc.Id).FirstOrDefault(c => string.Equals(c.Name, seg, StringComparison.Ordinal));
+                var child = Match(docs.Children(treeUri, doc.Id), seg);
                 if (child is { IsFolder: false }) throw new IOException($"A file is in the way: {rootPath}/{walked}");
                 doc = child ?? Create(doc.Id, seg, folder: true);
                 lock (_gate) _ids[walked] = doc.Id;
@@ -179,19 +202,37 @@ public sealed class SafFileSystem(string rootPath, string treeUri, ISafDocuments
         {
             var parent = Folder(ParentOf(rel)!, path);
             var name = LastName(rel);
-            var existing = docs.Children(treeUri, parent.Id).FirstOrDefault(c => string.Equals(c.Name, name, StringComparison.Ordinal));
+            var existing = Match(docs.Children(treeUri, parent.Id), name);
             if (existing is { IsFolder: true }) throw new IOException($"A folder is in the way: {path}");
             if (existing != null)
                 return mode switch
                 {
                     FsWriteMode.CreateNew => throw new IOException($"{name} already exists."),
                     FsWriteMode.Append => docs.Open(treeUri, existing.Id, SafOpen.Append),
-                    _ => docs.Open(treeUri, existing.Id, SafOpen.Truncate),
+                    _ => Truncate(existing, parent, name, rel),
                 };
-            var created = Create(parent.Id, name, folder: false);
-            lock (_gate) _ids[rel] = created.Id;
-            return docs.Open(treeUri, created.Id, SafOpen.Write);
+            return Fresh(parent, name, rel);
         });
+    }
+
+    /// <summary>A new, empty document opened with "w" (the one mode every provider that can create files offers).</summary>
+    private Stream Fresh(SafDoc parent, string name, string rel)
+    {
+        var created = Create(parent.Id, name, folder: false);
+        lock (_gate) _ids[rel] = created.Id;
+        return docs.Open(treeUri, created.Id, SafOpen.Write);
+    }
+
+    /// <summary>"wt"; a provider without it (some cloud folders) gets the old document deleted and a fresh one.</summary>
+    private Stream Truncate(SafDoc existing, SafDoc parent, string name, string rel)
+    {
+        try { return docs.Open(treeUri, existing.Id, SafOpen.Truncate); }
+        catch (NotSupportedException)
+        {
+            docs.Delete(treeUri, existing.Id);
+            Forget(rel);
+            return Fresh(parent, name, rel);
+        }
     }
 
     public Stream OpenWriteAt(string path, long offset)
@@ -256,7 +297,8 @@ public sealed class SafFileSystem(string rootPath, string treeUri, ISafDocuments
             var fromParent = Folder(ParentOf(a)!, from);
             var toParent = Folder(ParentOf(b)!, to);
             var newName = LastName(b);
-            var target = docs.Children(treeUri, toParent.Id).FirstOrDefault(c => string.Equals(c.Name, newName, StringComparison.Ordinal));
+            var target = Match(docs.Children(treeUri, toParent.Id), newName);
+            if (target != null && target.Id == src.Id) target = null; // a case-only rename of the file itself
             if (target != null)
             {
                 if (!overwrite || target.IsFolder) throw new IOException($"{newName} already exists.");
@@ -278,9 +320,18 @@ public sealed class SafFileSystem(string rootPath, string treeUri, ISafDocuments
                     return;
                 }
             }
-            if (!string.Equals(LastName(a), newName, StringComparison.Ordinal)) docs.Rename(treeUri, id, newName);
             Forget(a);
             Forget(b);
+            if (!string.Equals(LastName(a), newName, StringComparison.Ordinal))
+            {
+                var renamed = docs.Rename(treeUri, id, newName);
+                if (!string.Equals(renamed.Name, newName, StringComparison.Ordinal))
+                {
+                    // The provider dodged a clash we couldn't see ("name (1).ext"): put the name back and say so.
+                    try { docs.Rename(treeUri, renamed.Id, LastName(a)); } catch (Exception) { /* best effort; the clash is reported */ }
+                    throw new IOException($"{newName} already exists.");
+                }
+            }
         });
     }
 }

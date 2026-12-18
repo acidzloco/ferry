@@ -34,9 +34,20 @@ public class CompositeFileSystemTests
     }
 
     [Theory]
-    [InlineData("..")] [InlineData(".")] [InlineData("a/b")] [InlineData("a\\b")] [InlineData("")] [InlineData("C:")] [InlineData("x\u001f")]
+    [InlineData("..")] [InlineData(".")] [InlineData("a/b")] [InlineData("a\\b")] [InlineData("")] [InlineData("C:")] [InlineData("x\u001f")] [InlineData("x\u0085")] [InlineData("\u009b")]
     public void Combine_refuses_names_that_would_leave_the_folder(string name) =>
         Assert.Throws<UnauthorizedAccessException>(() => Composite().Combine("saf:k1/docs", name));
+
+    [Fact]
+    public void A_path_under_a_folder_that_was_taken_away_says_access_was_lost()
+    {
+        var fs = new CompositeFileSystem([new FsRoot("/storage/emulated/0", "Phone storage", _b)],
+            new Dictionary<string, string> { ["saf:k9"] = "Camera" });
+        var e = Assert.Throws<UnauthorizedAccessException>(() => fs.OpenWriteAt("saf:k9/clip.mkv.ferrypart", 0));
+        Assert.Equal("Ferry no longer has access to Camera.", e.Message);
+        Assert.Equal(CompositeFileSystem.OutsideText, Assert.Throws<UnauthorizedAccessException>(() => fs.Stat("saf:k99/x")).Message);
+        Assert.Equal(CompositeFileSystem.OutsideText, Assert.Throws<UnauthorizedAccessException>(() => fs.Stat("saf:k9/../x")).Message);
+    }
 
     [Fact]
     public void Calls_reach_the_backend_that_owns_the_root()

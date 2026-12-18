@@ -31,7 +31,7 @@ public sealed unsafe class MediaCodecDecoder : IScreenDecoder
         if (!_gate.Accept(frame)) return null;
         if (frame.Key && AnnexB.ParameterSets(frame.Data.Span) is { } ps && (_codec == null || !ps.Sps.AsSpan().SequenceEqual(_sps)))
         {
-            if (AnnexB.PictureSize(ps.Sps) is not { } size) { _gate.Reset(); return null; }
+            if (AnnexB.PictureSize(ps.Sps) is not { } size) return Fail(); // a stream we can't size never shows a picture
             try { Create(ps.Sps, ps.Pps, size); }
             catch (Exception e) when (e is MediaCodec.CodecException or Java.Lang.Exception) { return Fail(); }
         }
@@ -56,8 +56,9 @@ public sealed unsafe class MediaCodecDecoder : IScreenDecoder
             _failures = 0;
             return picture;
         }
-        catch (Exception e) when (e is MediaCodec.CodecException or Java.Lang.IllegalStateException)
+        catch (Exception e) when (e is Java.Lang.Exception or ArgumentException or InvalidOperationException)
         {
+            // Codec errors, any other Java runtime error, or an output picture that doesn't fit the SPS size.
             return Fail();
         }
     }
@@ -136,7 +137,7 @@ public sealed unsafe class MediaCodecDecoder : IScreenDecoder
     {
         Release();
         _gate.Reset();
-        if (++_failures >= 3) throw new IOException("This phone can't decode the host's video.");
+        if (++_failures >= 3) throw new DecoderFailedException("This phone can't decode the host's video.");
         return null;
     }
 

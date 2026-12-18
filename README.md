@@ -406,6 +406,13 @@ commands, see or control the screen, or reach anything you didn't add.
 10. Back: viewer → closes the session; Files in a folder → up one; Files at the top → Sites; Sites → Ferry exits, no hang.
 11. A PS5 site made on the phone opens on the PC with Push off and Browse working; the PC asks for a staging folder
     before Push can be turned on.
+12. Case-only clash: Download has `img_0001.jpg`, download `IMG_0001.JPG` → Ferry asks Overwrite/Skip/Rename (no
+    `IMG_0001 (1).JPG`).
+13. SD card: grant a folder on it, start a transfer, take the card out → item fails "Ferry no longer has access to …",
+    the folder leaves Files; card back in → it returns.
+14. Settings → Forget a folder while a transfer into it runs → item fails with the access message, no crash.
+15. A cloud folder (Drive / Nextcloud) as the download folder: download, kill Wi-Fi halfway → restarts from 0 and the
+    file in the cloud app is complete. Android 16 phone: Back on Sites (predictive Back) exits cleanly.
 
 ## License
 

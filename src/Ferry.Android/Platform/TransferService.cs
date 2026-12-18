@@ -30,8 +30,19 @@ public sealed class TransferService : Service
     public override StartCommandResult OnStartCommand(Intent? intent, StartCommandFlags flags, int startId)
     {
         var notification = Build(this, intent?.GetStringExtra(TextExtra) ?? "Ferry · transfers");
-        if (OperatingSystem.IsAndroidVersionAtLeast(29)) StartForeground(NotificationId, notification, ForegroundService.TypeDataSync);
-        else StartForeground(NotificationId, notification);
+        try
+        {
+            if (OperatingSystem.IsAndroidVersionAtLeast(29)) StartForeground(NotificationId, notification, ForegroundService.TypeDataSync);
+            else StartForeground(NotificationId, notification);
+        }
+        catch (Java.Lang.IllegalStateException)
+        {
+            // ForegroundServiceStartNotAllowedException (Android 15: the day's dataSync time is used up, or Ferry was in
+            // the background): same as a timeout — pause the transfers, don't crash.
+            StoppedBySystem?.Invoke();
+            StopSelf();
+            return StartCommandResult.NotSticky;
+        }
         if (_wifi == null && GetSystemService(WifiService) is WifiManager wifi)
         {
 #pragma warning disable CA1422 // FULL_HIGH_PERF: deprecated on 34+ but still honoured; LOW_LATENCY would need the screen on

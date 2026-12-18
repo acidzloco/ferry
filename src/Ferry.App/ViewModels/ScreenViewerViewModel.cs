@@ -335,9 +335,18 @@ public sealed partial class ScreenViewerViewModel : ObservableObject, IAsyncDisp
             ended = Explain(e.Reason);
         }
         catch (OperationCanceledException) { }
+        catch (DecoderFailedException e)
+        {
+            ended = e.Message;
+        }
         catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException)
         {
             ended = ct.IsCancellationRequested ? null : "Connection lost.";
+        }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            // Anything else from the decoder or a picture: end with a reason rather than a frozen picture.
+            ended = "The picture stopped: the video couldn't be shown. Open the screen again.";
         }
         finally
         {

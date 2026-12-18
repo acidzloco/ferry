@@ -12,8 +12,13 @@ public sealed class CompositeFileSystem : IFileSystem
 {
     public const string OutsideText = "Outside the granted folders.";
 
-    public CompositeFileSystem(IReadOnlyList<FsRoot> roots)
+    private readonly IReadOnlyDictionary<string, string> _gone;
+
+    /// <param name="gone">Folders that were granted earlier in this run and are gone now (revoked, forgotten, SD card out),
+    /// root path → name: their paths fail with "Ferry no longer has access to &lt;name&gt;." instead of "outside".</param>
+    public CompositeFileSystem(IReadOnlyList<FsRoot> roots, IReadOnlyDictionary<string, string>? gone = null)
     {
+        _gone = gone ?? new Dictionary<string, string>();
         foreach (var r in roots)
         {
             if (string.IsNullOrEmpty(r.Path) || r.Path.EndsWith('/')) throw new ArgumentException($"Bad root path '{r.Path}'.", nameof(roots));
@@ -29,6 +34,8 @@ public sealed class CompositeFileSystem : IFileSystem
     {
         foreach (var r in Roots)
             if (PhonePaths.TryRelative(r.Path, path, out _)) return r;
+        foreach (var (root, name) in _gone)
+            if (PhonePaths.TryRelative(root, path, out _)) throw new UnauthorizedAccessException(SafFileSystem.LostText(name));
         throw new UnauthorizedAccessException(OutsideText);
     }
 

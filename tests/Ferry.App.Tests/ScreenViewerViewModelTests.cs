@@ -65,7 +65,8 @@ public sealed class FakeConnection : IScreenConnection
 public sealed class FakeDecoder : IScreenDecoder
 {
     public bool Disposed;
-    public DecodedFrame? Decode(EncodedFrame frame) => new(frame.PtsMs, 4, 2, new byte[4 * 2 * 4]);
+    public Exception? Throw;
+    public DecodedFrame? Decode(EncodedFrame frame) => Throw is { } e ? throw e : new(frame.PtsMs, 4, 2, new byte[4 * 2 * 4]);
     public void Dispose() => Disposed = true;
 }
 
@@ -204,6 +205,29 @@ public class ScreenViewerViewModelTests
         await UntilAsync(() => world.Vm.State == ViewerState.Ended);
         Assert.Equal("Connection lost.", world.Vm.StatusText);
         Assert.False(world.Vm.IsHostPaused);
+    }
+
+    [Fact]
+    public async Task A_decoder_that_gives_up_says_why_instead_of_connection_lost()
+    {
+        var world = new World();
+        world.Decoder.Throw = new DecoderFailedException("This phone can't decode the host's video.");
+        await world.Vm.StartAsync();
+        await world.Connections[0].Frames.Writer.WriteAsync(new EncodedFrame(0, true, new byte[100]), TestContext.Current.CancellationToken);
+        await UntilAsync(() => world.Vm.State == ViewerState.Ended);
+        Assert.Equal("This phone can't decode the host's video.", world.Vm.StatusText);
+    }
+
+    [Fact]
+    public async Task An_unexpected_decoder_error_ends_the_session_instead_of_freezing()
+    {
+        var world = new World();
+        world.Decoder.Throw = new ArgumentException("Plane too small.");
+        await world.Vm.StartAsync();
+        await world.Connections[0].Frames.Writer.WriteAsync(new EncodedFrame(0, true, new byte[100]), TestContext.Current.CancellationToken);
+        await UntilAsync(() => world.Vm.State == ViewerState.Ended);
+        Assert.Equal("The picture stopped: the video couldn't be shown. Open the screen again.", world.Vm.StatusText);
+        Assert.True(world.Connections[0].Disposed);
     }
 
     [Theory]

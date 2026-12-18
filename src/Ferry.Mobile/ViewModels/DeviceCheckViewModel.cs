@@ -21,8 +21,8 @@ public sealed partial class DeviceCheckViewModel(MobileComposition app, TimeProv
         try
         {
             var p = app.Platform;
-            Results.Add(await Task.Run(() => DeviceChecks.Signer(p.DeviceKey)));
-            Results.Add(await Task.Run(() => DeviceChecks.Sealer(p.Secrets)));
+            Results.Add(await Task.Run(() => DeviceChecks.Signer(() => p.DeviceKey)));
+            Results.Add(await Task.Run(() => DeviceChecks.Sealer(() => p.Secrets)));
             var fs = app.PhoneFiles();
             var folder = app.Settings.DefaultDownloadRoot ?? fs.Roots.FirstOrDefault()?.Path;
             Results.Add(folder == null

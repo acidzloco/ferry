@@ -118,10 +118,14 @@ Every line has tests; the 0.8.0 audit added the ones marked ★.
 29. A server can't make the phone write outside a granted folder: `CompositeFileSystem` refuses `..`, NUL/control
     characters and absolute or drive-rooted segments inside `saf:` paths; `SafFileSystem` walks only document ids the
     provider listed under the granted tree.
-30. A provider that renames a new file to dodge a clash ("clip (1).mkv") is treated as "already exists": the stray
-    document is deleted, nothing is written or reported under the wrong name.
-31. A folder revoked in Android's settings (or an SD card removed) fails its items with "Ferry no longer has access to
-    <folder>" (no retries), disappears from Files and from the saved settings; nothing crashes.
+30. A provider that renames a new file, or a finished download's rename, to dodge a clash ("clip (1).mkv") is treated as
+    "already exists": a stray new document is deleted, a renamed one gets its old name back, nothing is written or
+    reported under the wrong name. Names that differ only in case count as the same file (shared storage and SD cards
+    are case-insensitive), so the user gets the Overwrite/Skip/Rename question instead.
+31. A folder revoked in Android's settings, forgotten in Ferry, or on an SD card that was taken out fails its items with
+    "Ferry no longer has access to <folder>" (no retries) and disappears from Files (an SD card folder comes back when the
+    card does; a revoked one also leaves the saved settings); nothing crashes. Folder downloads skip names the phone
+    can't store (':' etc.) and list them, instead of stopping half-way.
 32. Phone secrets: site passwords only in `secrets.dat`, sealed with a non-exportable Keystore AES-256-GCM key (12-byte
     IV + tag; tamper → unreadable → moved to `.bad`, store starts empty); the screen device key is a non-exportable
     Keystore P-256 key (StrongBox when present). Neither is in JSON, logs or Device check output.
@@ -129,10 +133,12 @@ Every line has tests; the 0.8.0 audit added the ones marked ★.
     FOREGROUND_SERVICE_DATA_SYNC, POST_NOTIFICATIONS and WAKE_LOCK (plus androidx's own signature permission) — never
     RECORD_AUDIO, CAMERA or the media-projection/microphone service types; `allowBackup="false"` and data-extraction
     rules exclude everything (manifest tests + `aapt2 dump permissions` on the built APK).
-34. An FTPS server that demands TLS session reuse on the data channel shows "This server needs TLS session reuse…"
+34. An FTPS server that demands TLS session reuse on the data channel shows "This server requires TLS session reuse…"
     instead of a raw 425/522.
 35. The phone viewer speaks the unchanged host protocol (device-key login as on the PC); the decoder is fed nothing
-    before an IDR after a start, a size change or a codec error, and a damaged SPS gives "no picture", never a crash.
+    before an IDR after a start, a size change or a codec error; a damaged SPS or repeated codec errors end the session
+    with "This phone can't decode the host's video.", and any other decoder error ends it with a reason — never a crash
+    or a frozen picture.
 
 ## Rules for later features (decided now)
 

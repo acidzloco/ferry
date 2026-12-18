@@ -1,5 +1,6 @@
 using Ferry.Mobile.Services;
 using Ferry.Mobile.Tests.TestUtil;
+using Ferry.Core.Tests.TestUtil;
 
 namespace Ferry.Mobile.Tests;
 
@@ -24,6 +25,37 @@ public class PhoneStorageTests
         access.AllFilesGranted = false;
         access.RaiseChanged();
         Assert.Equal(["Download"], storage.Current().Roots.Select(r => r.Name));
+    }
+
+    [Fact]
+    public void A_forgotten_folder_says_access_was_lost_not_outside()
+    {
+        var access = new FakeStorage();
+        var tree = new GrantedTree("k1", FakeSafDocuments.Tree, "Download");
+        access.Trees.Add(tree);
+        var storage = new PhoneStorage(access, () => new MobileSettings(null, null, [tree]));
+        Assert.Single(storage.Current().Roots);
+        access.Forget(tree); // or revoked in system settings: the grant is gone from the list
+        var e = Assert.Throws<UnauthorizedAccessException>(() => storage.Current().OpenWriteAt("saf:k1/clip.mkv.ferrypart", 0));
+        Assert.Equal("Ferry no longer has access to Download.", e.Message);
+    }
+
+    [Fact]
+    public void A_folder_on_a_removed_sd_card_leaves_the_roots_until_it_comes_back()
+    {
+        var access = new FakeStorage();
+        var tree = new GrantedTree("k1", FakeSafDocuments.Tree, "SD card");
+        access.Trees.Add(tree);
+        var storage = new PhoneStorage(access, () => new MobileSettings(null, null, [tree]));
+        Assert.Single(storage.Current().Roots);
+        access.Docs.Unmounted = true;
+        access.RaiseChanged(); // the storage-volume callback
+        Assert.Empty(storage.Current().Roots);
+        Assert.Equal("Ferry no longer has access to SD card.",
+            Assert.Throws<UnauthorizedAccessException>(() => storage.Current().Stat("saf:k1/a.bin")).Message);
+        access.Docs.Unmounted = false;
+        access.RaiseChanged();
+        Assert.Single(storage.Current().Roots);
     }
 
     [Fact]

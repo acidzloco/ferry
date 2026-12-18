@@ -26,6 +26,14 @@ public sealed class AndroidStorageAccess : IStorageAccess
         _resolver = context.ContentResolver!;
         Documents = new AndroidSafDocuments(_resolver);
         MainActivity.Resumed += () => Changed?.Invoke(); // back from the picker, system settings or the All-files page
+        // An SD card in or out: its folders leave or come back (PhoneStorage leaves out a folder whose top can't be found).
+        if (context.GetSystemService(Context.StorageService) is StorageManager sm && context.MainExecutor is { } main)
+            sm.RegisterStorageVolumeCallback(main, new VolumeCallback(() => Changed?.Invoke()));
+    }
+
+    private sealed class VolumeCallback(Action changed) : StorageManager.StorageVolumeCallback
+    {
+        public override void OnStateChanged(StorageVolume volume) => changed();
     }
 
     public ISafDocuments Documents { get; }

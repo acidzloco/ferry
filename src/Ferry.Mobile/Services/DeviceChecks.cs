@@ -18,11 +18,13 @@ public static class DeviceChecks
 {
     public const string SecretKey = "device-check";
 
-    public static CheckResult Signer(IDeviceSigner signer)
+    /// <summary>The factory runs inside the check: a key store that fails to open is a failed check, not a crash.</summary>
+    public static CheckResult Signer(Func<IDeviceSigner> open)
     {
         const string name = "Device key";
         try
         {
+            var signer = open();
             var nonce = RandomNumberGenerator.GetBytes(32);
             const string host = "SHA256:device-check";
             var ok = DeviceIdentity.Verify(signer.PublicKey, nonce, host, signer.Sign(nonce, host));
@@ -35,11 +37,12 @@ public static class DeviceChecks
         }
     }
 
-    public static CheckResult Sealer(ISecretStore store)
+    public static CheckResult Sealer(Func<ISecretStore> open)
     {
         const string name = "Secret store";
         try
         {
+            var store = open();
             var value = Guid.NewGuid().ToString("N");
             store.Set(SecretKey, value);
             var back = store.Get(SecretKey);

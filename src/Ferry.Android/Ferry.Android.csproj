@@ -13,6 +13,8 @@
     <!-- The owner's phone is arm64; one ABI keeps the test APK small. -->
     <RuntimeIdentifiers>android-arm64</RuntimeIdentifiers>
     <TrimMode>partial</TrimMode>
+    <!-- MediaCodecDecoder reads the codec's direct plane buffers without a copy. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
   </PropertyGroup>
   <ItemGroup>

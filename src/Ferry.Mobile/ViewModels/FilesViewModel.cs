@@ -228,6 +228,14 @@ public sealed partial class FilesViewModel : ObservableObject, IBackTarget
     }
 
     /// <summary>Running / queued work for the transfer notification: (count, bytes done, bytes total).</summary>
+    /// <summary>Pauses every running and waiting transfer (the system stopped the transfer service); Resume in Queue.</summary>
+    public void PauseActive()
+    {
+        if (Connection.Queue is not { } q) return;
+        foreach (var i in q.Snapshot())
+            if (i.State is Ferry.Core.Transfer.TransferState.Running or Ferry.Core.Transfer.TransferState.Queued) q.Pause(i.Id);
+    }
+
     public (int Running, long Done, long Total) Activity()
     {
         var active = (Connection.Queue?.Snapshot() ?? []).Where(i => i.State is Ferry.Core.Transfer.TransferState.Running

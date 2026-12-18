@@ -32,12 +32,16 @@ public sealed class PathMemoryFileSystem : IFileSystem
 
     public void CreateFolder(string path) { lock (_gate) _nodes.TryAdd(path, null); }
 
+    /// <summary>Optional: wraps every stream OpenRead returns (e.g. one that blocks, to hold a transfer running).</summary>
+    public Func<Stream, Stream>? WrapRead { get; set; }
+
     public Stream OpenRead(string path, long offset = 0)
     {
         lock (_gate)
         {
             if (!_nodes.TryGetValue(path, out var n) || n == null) throw new FileNotFoundException(path);
-            return new MemoryStream(n.ToArray()) { Position = offset };
+            var s = new MemoryStream(n.ToArray()) { Position = offset };
+            return WrapRead?.Invoke(s) ?? s;
         }
     }
 

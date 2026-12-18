@@ -12,7 +12,8 @@ using Orientation = Ferry.Mobile.Services.Orientation;
 
 namespace Ferry.Android;
 
-/// <summary>What the phone supplies to Ferry.Mobile. Keystore, storage, codec, sound and the service arrive in Tasks 13–14.</summary>
+/// <summary>What the phone supplies to Ferry.Mobile: Keystore, storage, codec, sound, the transfer service and the activity's
+/// orientation/full-screen/share.</summary>
 public sealed class AndroidPlatform(Context context) : IPlatform
 {
     public const string FileProviderAuthority = "io.github.acidzloco.ferry.files";
@@ -26,9 +27,11 @@ public sealed class AndroidPlatform(Context context) : IPlatform
     public ISecretStore Secrets => _secrets.Value;
     public IDeviceSigner DeviceKey => _deviceKey.Value;
     public IStorageAccess Storage => _storage.Value;
-    public Func<IScreenDecoder> Decoder => throw new NotImplementedException("Task 14");
-    public Func<IAudioOutput> Audio => throw new NotImplementedException("Task 14");
-    public ITransferKeepAlive KeepAlive => throw new NotImplementedException("Task 14");
+    private readonly Lazy<ITransferKeepAlive> _keepAlive = new(() => new AndroidKeepAlive(context));
+
+    public Func<IScreenDecoder> Decoder => () => new MediaCodecDecoder();
+    public Func<IAudioOutput> Audio => () => new AudioTrackOutput(context);
+    public ITransferKeepAlive KeepAlive => _keepAlive.Value;
 
     public AppPaths Paths { get; } = new(context.FilesDir!.AbsolutePath);
 

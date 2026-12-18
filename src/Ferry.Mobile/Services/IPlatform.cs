@@ -58,4 +58,6 @@ public interface ITransferKeepAlive
     void Start(string text);
     void Update(string text);
     void Stop();
+    /// <summary>The system stopped the service itself (Android 15 time limit); any thread. Running items get paused.</summary>
+    event Action? StoppedBySystem;
 }

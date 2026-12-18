@@ -23,6 +23,23 @@ public sealed class MainActivity : AvaloniaMainActivity
     {
         Current = this;
         base.OnCreate(savedInstanceState);
+        OpenTab(Intent);
+    }
+
+    protected override void OnNewIntent(Intent? intent)
+    {
+        base.OnNewIntent(intent);
+        OpenTab(intent);
+    }
+
+    /// <summary>The transfer notification's tap opens Queue.</summary>
+    private static void OpenTab(Intent? intent)
+    {
+        if (intent?.GetStringExtra(Platform.TransferService.TabExtra) != "queue") return;
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            if ((Avalonia.Application.Current as MobileApp)?.Services is { } app) app.Shell.Tab = Ferry.Mobile.ViewModels.MobileTab.Queue;
+        });
     }
 
     /// <summary>Ferry came back to the front (from the folder picker, system settings, another app).</summary>

@@ -39,6 +39,11 @@ public sealed class MobileComposition
         PhoneStorage.Changed += () => Ui.Post(FilesPage.OnStorageChanged);
         SettingsPage = new PhoneSettingsViewModel(this, LoadClip);
         KeepAlive = new TransferKeepAlive(platform.KeepAlive, Time);
+        platform.KeepAlive.StoppedBySystem += () => Ui.Post(() =>
+        {
+            KeepAlive.OnStoppedBySystem();
+            FilesPage.PauseActive();
+        });
         Ticker.Tick += () =>
         {
             var (running, done, total) = FilesPage.Activity();

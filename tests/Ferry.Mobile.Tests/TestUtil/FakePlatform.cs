@@ -33,6 +33,8 @@ public sealed class FakeKeepAlive : ITransferKeepAlive
     public void Start(string text) => Calls.Add("start:" + text);
     public void Update(string text) => Calls.Add("update:" + text);
     public void Stop() => Calls.Add("stop");
+    public event Action? StoppedBySystem;
+    public void RaiseStoppedBySystem() => StoppedBySystem?.Invoke();
 }
 
 public sealed class FakeStorage : IStorageAccess

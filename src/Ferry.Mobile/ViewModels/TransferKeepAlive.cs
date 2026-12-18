@@ -15,6 +15,13 @@ public sealed class TransferKeepAlive(ITransferKeepAlive platform, TimeProvider 
     private long _lastUpdate;
     private long? _idleSince;
 
+    /// <summary>The system stopped the service (Android 15's dataSync time limit): it's off; new work starts it again.</summary>
+    public void OnStoppedBySystem()
+    {
+        _on = false;
+        _idleSince = null;
+    }
+
     public void Update(int running, long done, long total)
     {
         var now = time.GetTimestamp();

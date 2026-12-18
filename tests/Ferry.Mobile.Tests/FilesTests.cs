@@ -171,6 +171,45 @@ public class FilesTests
         Assert.Equal(["a.bin", "c.bin"], phone.Docs.Names().Order());
     }
 
+    /// <summary>Reads nothing until the transfer is cancelled (paused).</summary>
+    private sealed class StuckStream(Stream inner) : Stream
+    {
+        public override bool CanRead => true;
+        public override bool CanSeek => inner.CanSeek;
+        public override bool CanWrite => false;
+        public override long Length => inner.Length;
+        public override long Position { get => inner.Position; set => inner.Position = value; }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) { Thread.Sleep(Timeout.Infinite); return 0; }
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default)
+        {
+            await Task.Delay(Timeout.Infinite, ct);
+            return 0;
+        }
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken ct) => ReadAsync(buffer.AsMemory(offset, count), ct).AsTask();
+        public override long Seek(long offset, SeekOrigin origin) => inner.Seek(offset, origin);
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    [AvaloniaFact]
+    public async Task Pause_active_pauses_running_and_queued_transfers()
+    {
+        await using var server = await LoopbackFtp.StartAsync();
+        var phone = new Phone();
+        foreach (var p in new[] { "saf:k2/clip.mkv", "saf:k2/clip2.mkv" })
+            using (var w = phone.Dcim.OpenWrite(p, FsWriteMode.Truncate)) w.Write(new byte[4096]);
+        phone.Dcim.WrapRead = s => new StuckStream(s);
+        var (files, sites, _, _) = Make(phone);
+        await Connect(files, sites, server);
+        var q = files.Connection.Queue!;
+        var a = q.EnqueueUpload("saf:k2/clip.mkv", "/clip.mkv");
+        var b = q.EnqueueUpload("saf:k2/clip2.mkv", "/clip2.mkv");
+        await Until(() => a.State == TransferState.Running);
+        files.PauseActive();
+        await Until(() => a.State == TransferState.Paused && b.State == TransferState.Paused);
+    }
+
     [AvaloniaFact]
     public async Task Back_in_select_mode_ends_it_before_going_up()
     {

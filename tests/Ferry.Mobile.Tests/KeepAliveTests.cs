@@ -49,4 +49,29 @@ public class KeepAliveTests
         Assert.Single(platform.Calls, c => c.StartsWith("start:"));
         Assert.Equal("update:Ferry · 1 transfer · 50 %", platform.Calls[^1]);
     }
+
+    [Fact]
+    public void After_the_system_stops_the_service_new_work_starts_it_again()
+    {
+        var platform = new FakeKeepAlive();
+        var time = new FakeTimeProvider();
+        var keep = new TransferKeepAlive(platform, time);
+        keep.Update(1, 10, 100);
+        keep.OnStoppedBySystem();
+        time.Advance(TimeSpan.FromSeconds(2));
+        keep.Update(1, 20, 100);
+        Assert.Equal(["start:Ferry · 1 transfer · 10 %", "start:Ferry · 1 transfer · 20 %"], platform.Calls);
+    }
+
+    [Avalonia.Headless.XUnit.AvaloniaFact]
+    public void A_system_stop_reaches_the_keep_alive_through_the_composition()
+    {
+        using var platform = new FakePlatform();
+        var app = Ui.Compose(platform);
+        app.KeepAlive.Update(1, 10, 100);
+        platform.FakeKeepAlive.RaiseStoppedBySystem();
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        app.KeepAlive.Update(1, 10, 100);
+        Assert.Equal(2, platform.FakeKeepAlive.Calls.Count(c => c.StartsWith("start:", StringComparison.Ordinal)));
+    }
 }

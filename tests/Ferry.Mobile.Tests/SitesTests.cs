@@ -15,6 +15,21 @@ public class SitesTests
         w.GetVisualDescendants().OfType<Border>().First(b => b.Classes.Contains("card") && Ui.Texts(b).Contains(name));
 
     [AvaloniaFact]
+    public void A_new_site_sheet_says_add_and_an_existing_one_says_edit()
+    {
+        using var platform = new FakePlatform();
+        var app = Ui.Compose(platform);
+        app.SitesPage.AddPs5Command.Execute(null); // the PS5 template comes with a name
+        Assert.Equal("Add site", Assert.IsType<SiteEditorSheet>(app.Dialogs.Top).Title);
+        app.Dialogs.CancelTop();
+        app.Sites.Save("Gaming PC", new ConnectionProfile("192.168.1.20", 21, Protocol.Ftp, "ali"), kind: SiteKind.PC);
+        app.SitesPage.Reload();
+        app.SitesPage.EditCommand.Execute(app.SitesPage.Sites.Single());
+        Assert.Equal("Edit site", Assert.IsType<SiteEditorSheet>(app.Dialogs.Top).Title);
+        app.Dialogs.CancelTop();
+    }
+
+    [AvaloniaFact]
     public void A_ps5_card_has_browse_but_no_screen_button()
     {
         using var platform = new FakePlatform();

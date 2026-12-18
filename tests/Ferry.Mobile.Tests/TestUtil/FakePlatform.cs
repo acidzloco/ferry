@@ -84,8 +84,8 @@ public sealed class FakePlatform : IPlatform, IDisposable
     public IDeviceSigner DeviceKey { get; } = new FakeSigner();
     public FakeStorage FakeStorage { get; } = new();
     public IStorageAccess Storage => FakeStorage;
-    public Func<IScreenDecoder> Decoder { get; } = () => new FakeDecoder();
-    public Func<IAudioOutput> Audio { get; } = () => new FakeAudio();
+    public Func<IScreenDecoder> Decoder { get; set; } = () => new FakeDecoder();
+    public Func<IAudioOutput> Audio { get; set; } = () => new FakeAudio();
     public FakeKeepAlive FakeKeepAlive { get; } = new();
     public ITransferKeepAlive KeepAlive => FakeKeepAlive;
     public AppPaths Paths { get; }

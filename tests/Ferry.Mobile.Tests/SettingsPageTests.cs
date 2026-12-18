@@ -42,4 +42,22 @@ public class SettingsPageTests
         Assert.Equal(("Ali's Pixel", "saf:k1"), (saved.DeviceName, saved.DefaultDownloadRoot));
         Assert.Equal("Ali's Pixel", app.DeviceName);
     }
+
+    [AvaloniaFact]
+    public void The_notices_ship_in_the_app_and_open_from_settings()
+    {
+        using var platform = new FakePlatform();
+        var app = Ui.Compose(platform);
+        var w = Ui.Phone(app);
+        app.Shell.Tab = MobileTab.Settings;
+        w.UpdateLayout();
+        Assert.Contains("Notices", Ui.ButtonTexts(w));
+        app.SettingsPage.ShowNoticesCommand.Execute(null);
+        var sheet = Assert.IsType<NoticesSheet>(app.Dialogs.Top);
+        foreach (var must in new[] { "Avalonia.Android", "Xamarin.AndroidX", "Concentus", "TERMS AND CONDITIONS FOR USE",
+                     "Redistributions in binary form must reproduce", "# skia", "# freetype" })
+            Assert.Contains(must, sheet.Text);
+        sheet.CloseCommand.Execute(null);
+        Assert.Null(app.Dialogs.Top);
+    }
 }

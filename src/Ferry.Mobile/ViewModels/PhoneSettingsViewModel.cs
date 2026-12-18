@@ -41,7 +41,21 @@ public sealed partial class PhoneSettingsViewModel : ObservableObject
     public string Version { get; } = "Ferry " + (typeof(PhoneSettingsViewModel).Assembly
         .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "?");
 
-    public string Licences => "Ferry is MIT licensed. It uses Avalonia, FluentFTP, SSH.NET, Concentus and other open-source libraries; their notices ship with the app (NOTICES).";
+    public string Licences => "Ferry is MIT licensed. It uses Avalonia, FluentFTP, SSH.NET, Concentus, AndroidX, Skia and other open-source libraries; their licences are under Notices.";
+
+    [RelayCommand]
+    private void ShowNotices()
+    {
+        var text = Asset("THIRD_PARTY_NOTICES.md") + "\n\n" + Asset("SkiaSharp-HarfBuzzSharp-THIRD-PARTY-NOTICES.txt");
+        _ = _app.Dialogs.ShowSheetAsync(new NoticesSheet(text));
+    }
+
+    private static string Asset(string name)
+    {
+        using var s = Avalonia.Platform.AssetLoader.Open(new Uri("avares://Ferry.Mobile/Assets/Notices/" + name));
+        using var r = new StreamReader(s);
+        return r.ReadToEnd();
+    }
 
     private void Refresh()
     {

@@ -39,6 +39,14 @@ public sealed partial class ConfirmSheet(string title, string message) : SheetVi
     [RelayCommand] private void Yes() => Complete(true);
 }
 
+/// <summary>Settings → Notices: the third-party licences shipped in the app, one line per row (the list virtualises).</summary>
+public sealed partial class NoticesSheet(string text) : SheetViewModel<bool>("Notices", false)
+{
+    public string Text { get; } = text;
+    public IReadOnlyList<string> Lines { get; } = text.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
+    [RelayCommand] private void Close() => Complete(true);
+}
+
 public sealed partial class ErrorSheet(string title, string message) : SheetViewModel<bool>(title, false)
 {
     public string Message { get; } = message;
@@ -92,7 +100,7 @@ public sealed partial class ScreenCredentialsSheet : SheetViewModel<ScreenCreden
 }
 
 /// <summary>The site editor as a full-screen sheet. Save only when the editor's values are valid.</summary>
-public sealed partial class SiteEditorSheet(SiteEditorViewModel editor) : SheetViewModel<bool>(string.IsNullOrEmpty(editor.Name) ? "Add site" : "Edit site", false)
+public sealed partial class SiteEditorSheet(SiteEditorViewModel editor) : SheetViewModel<bool>(string.IsNullOrEmpty(editor.Host) ? "Add site" : "Edit site", false) // templates (PS5) carry a name, never a host
 {
     public SiteEditorViewModel Editor { get; } = editor;
     [RelayCommand] private void Save() { if (Editor.IsValid) Complete(true); }

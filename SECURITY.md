@@ -11,7 +11,7 @@ you talk about the problem in public.
 
 **Never put secrets in a report or an issue**: no passwords, one-time screen codes, private
 keys, `secrets.dat`, `users.json` or `server.pfx` contents, real host names or public IP
-addresses. Logs from `%AppData%\Ferry\logs` never contain passwords or codes, but they do contain
+addresses. Logs from `%AppData%\Ferry\logs` (and the phone's Settings → Share log) never contain passwords or codes, but they do contain
 user names, folder paths and client IP addresses: don't post them in public — attach them to the
 private report, after looking them over.
 
@@ -26,13 +26,17 @@ private report, after looking them over.
   sound shared when switched off, a malicious host or viewer crashing or exhausting the
   other side.
 - Stored secrets: site passwords, device keys (DPAPI `secrets.dat`).
+- Ferry for Android (0.11.0 test APK, sideload only): a server making the phone write outside a granted folder, site
+  passwords or the device key leaving the Android Keystore or showing up in files/logs, the app asking for or using the
+  microphone, camera or screen capture, transfers continuing in a folder whose access was revoked, a malicious host
+  crashing the phone viewer.
 - AI helpers (MCP): an AI program reaching a folder or site the owner didn't add, writing without the owner's Allow
   (or after "changed since approval"), reading file contents, the pipe existing while AI helpers are off, an Allow
   covering more than its one request, a session outliving *Stop AI helpers*.
 
 ## Out of scope
 
-- Someone who already has your Windows account or admin rights on the PC.
+- Someone who already has your Windows account or admin rights on the PC, or your unlocked or rooted phone.
 - Remote screen or plain FTP used on an untrusted network: both are meant for your own
   network (FTPS is required from outside it). See [AUDIT.md](AUDIT.md) for accepted risks.
 - Problems in third-party apps Ferry can start (Moonlight, chiaki-ng, PS Remote Play).
@@ -42,8 +46,9 @@ private report, after looking them over.
 
 ## Licences
 
-Ferry is MIT-licensed; it includes one Apache-2.0 component (the MCP C# SDK, `ModelContextProtocol.Core`) — see
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Ferry is MIT-licensed; the Windows app includes one Apache-2.0 component (the MCP C# SDK, `ModelContextProtocol.Core`),
+and the Android APK also includes Apache-2.0 AndroidX/Kotlin libraries (through Microsoft's MIT bindings) and Skia's
+native notices — see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Supported versions
 

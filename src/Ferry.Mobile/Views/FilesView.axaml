@@ -57,7 +57,12 @@
         </ItemsControl.ItemsPanel>
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="app:Breadcrumb">
-            <TextBlock Text="{Binding Label, StringFormat='{}{0} /'}" Foreground="{DynamicResource Ferry.Muted}" Margin="0,0,6,0" />
+            <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,6,0">
+              <TextBlock Text="{Binding Label}" Foreground="{DynamicResource Ferry.Muted}" />
+              <!-- The remote root's label is itself "/": no separator after it. -->
+              <TextBlock Text="/" Foreground="{DynamicResource Ferry.Muted}"
+                         IsVisible="{Binding Label, Converter={x:Static ObjectConverters.NotEqual}, ConverterParameter=/}" />
+            </StackPanel>
           </DataTemplate>
         </ItemsControl.ItemTemplate>
       </ItemsControl>

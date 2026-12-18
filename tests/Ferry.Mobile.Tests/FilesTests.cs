@@ -211,6 +211,27 @@ public class FilesTests
     }
 
     [AvaloniaFact]
+    public async Task The_remote_root_breadcrumb_reads_a_single_slash()
+    {
+        await using var server = await LoopbackFtp.StartAsync();
+        Directory.CreateDirectory(Path.Combine(server.Root, "Games"));
+        using var platform = new FakePlatform();
+        var app = Ui.Compose(platform);
+        var site = app.Sites.Save("Gaming PC", server.Profile(), kind: SiteKind.PC);
+        var w = Ui.Phone(app);
+        app.Shell.Tab = MobileTab.Files;
+        await app.FilesPage.OpenSiteAsync(site);
+        await app.FilesPage.Remote.NavigateAsync("/");
+        w.UpdateLayout();
+        Assert.DoesNotContain("/ /", Ui.Texts(w));
+        Assert.Contains("/", Ui.Texts(w));
+        await app.FilesPage.Remote.NavigateAsync("/Games");
+        w.UpdateLayout();
+        Assert.Contains("Games", Ui.Texts(w));
+        Assert.DoesNotContain("/ /", Ui.Texts(w));
+    }
+
+    [AvaloniaFact]
     public async Task Back_in_select_mode_ends_it_before_going_up()
     {
         var phone = new Phone();

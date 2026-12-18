@@ -1,0 +1,24 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Ferry.Mobile.ViewModels"
+             x:Class="Ferry.Mobile.Views.Sheets.NoticesSheetView"
+             x:DataType="vm:NoticesSheet">
+  <Grid RowDefinitions="Auto,*,Auto" RowSpacing="10">
+    <TextBlock Classes="sheetTitle" Text="{Binding Title}" />
+    <ListBox Grid.Row="1" ItemsSource="{Binding Lines}" Height="520" Background="Transparent">
+      <ListBox.ItemTemplate>
+        <DataTemplate x:DataType="x:String">
+          <TextBlock Text="{Binding}" FontFamily="Consolas,Menlo,monospace" FontSize="11" TextWrapping="Wrap"
+                     Foreground="{DynamicResource Ferry.Ink2}" />
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+      <ListBox.Styles>
+        <Style Selector="ListBoxItem">
+          <Setter Property="Padding" Value="2,0" />
+          <Setter Property="MinHeight" Value="0" />
+        </Style>
+      </ListBox.Styles>
+    </ListBox>
+    <Button Grid.Row="2" Content="Close" Classes="accent" HorizontalAlignment="Stretch" Command="{Binding CloseCommand}" />
+  </Grid>
+</UserControl>

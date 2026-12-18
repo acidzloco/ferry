@@ -10,6 +10,14 @@ for Windows and Android (macOS later). Move files between your PCs, phone and a 
 |---|---|---|
 | ![Browse](docs/screenshots/browse.png) | ![Remote screen](docs/screenshots/screen.png) | ![Overview, light](docs/screenshots/overview-light.png) |
 
+| Android: Sites | Files | Remote screen (landscape) |
+|---|---|---|
+| ![Android sites](docs/screenshots/android-sites.png) | ![Android files](docs/screenshots/android-files-remote.png) | ![Android viewer](docs/screenshots/android-viewer.png) |
+
+Android, more: [phone storage](docs/screenshots/android-files-phone.png) · [queue](docs/screenshots/android-queue.png) ·
+[settings](docs/screenshots/android-settings.png) · [Device check](docs/screenshots/android-device-check.png) ·
+[add PS5](docs/screenshots/android-site-editor-ps5.png)
+
 More: [Server](docs/screenshots/server.png) · [Sites](docs/screenshots/sites.png) · [Settings](docs/screenshots/settings.png) ·
 AI helpers: [Settings](docs/screenshots/settings-ai.png) · [approval](docs/screenshots/ai-approval.png) · [Overview](docs/screenshots/overview-ai-on.png)
 
@@ -30,6 +38,48 @@ C++") and `vswhere.exe` on PATH. Or run from source:
 `dotnet run --project src/Ferry.Desktop`. Settings, sites, server users and the server certificate live in
 `%AppData%\Ferry\`; saved passwords are encrypted with Windows DPAPI (`secrets.dat`, readable only by your
 Windows account).
+
+## Ferry for Android (0.11.0, test build)
+
+The phone app is a **client**: Sites, Files (Phone | Remote), Queue and Settings, the PS5 browse preset and the remote
+screen viewer with sound (view only). It connects to Ferry on the PC (FTPS, key login for the screen), any FTP/FTPS/SFTP
+server and the PS5's ftpsrv. It has **no server, no Push and no AI helpers**, and it never asks for the microphone,
+camera or screen capture. Android 11 (API 30) or later, arm64.
+
+**Build** (the one command; Android SDK and the `android` workload needed, see Prerequisites):
+
+```
+dotnet build src/Ferry.Android -c Release
+```
+
+→ `publish\android-0.11.0\Ferry-0.11.0.apk` and `Ferry-0.11.0.apk.sha256` (`<hex> *Ferry-0.11.0.apk`). Check it with
+`certutil -hashfile publish\android-0.11.0\Ferry-0.11.0.apk SHA256` (or `sha256sum`). The test APK is signed with the
+Android **debug key**; a later release key is yours and comes from environment variables, never from the repo.
+`Ferry.Android` is not in `Ferry.sln`: `dotnet build/test Ferry.sln` keeps working without the Android workload.
+
+**Install:** `adb install -r publish\android-0.11.0\Ferry-0.11.0.apk`, or copy the APK to the phone and open it
+(allow "install unknown apps" for your file manager once). Sideload only; there is no store listing.
+
+**Phone storage:** Files → ⋮ → *Add folder…* grants a folder through Android's picker (Download, DCIM, an SD card
+folder; the grant survives restarts and can be removed in Settings). Settings → *All files access* → *Allow* adds
+"Phone storage" (and SD cards) as whole disks while it is on. Downloads go to the folder chosen in Settings, else the
+folder open in Files. A folder that can't resume a write (some cloud providers) restarts the file from 0 instead of
+failing. A folder you revoke in Android's settings disappears from Files; its transfers fail with "Ferry no longer has
+access to <folder>".
+
+**Secrets on the phone:** site passwords live in `secrets.dat` sealed with an AES-256-GCM key in the Android Keystore
+(never exportable); the remote-screen device key is a Keystore P-256 key (StrongBox when the phone has it). Backup and
+device transfer exclude everything of Ferry's.
+
+**Device check** (Settings → Device check) tests the parts the Windows tests can't reach, on your phone: the device key
+(sign + verify), the secret store (seal + read back), storage (1 MiB write/read, resume or restart, rename, delete in a
+granted folder), the video decoder (a bundled 320×240 clip in Ferry mint), sound (a 1 s 440 Hz tone at 20 %) and the
+declared permissions. The [screenshot](docs/screenshots/android-device-check.png) is rendered on the PC with test fakes;
+only your phone's run counts.
+
+**Prerequisites (owner's machine):** .NET SDK 10.0.405+, `dotnet workload install android`, Android SDK at
+`C:\Android\sdk` with `platforms;android-36` and `build-tools;36.0.0`, user env `ANDROID_HOME=C:\Android\sdk`, JDK 21
+(`JAVA_HOME`, e.g. Temurin 21). No emulator needed.
 
 ## Using it
 
@@ -130,6 +180,8 @@ shows fps, Mbit/s and lag; *Refresh* asks for a fresh full picture; closing it e
 | `src/Ferry.Screen.Windows` | Windows capture and codecs (Vortice, MIT): DXGI Desktop Duplication per adapter/output, cursor, scaling, NV12, Media Foundation H.264 encode (GPU first, software fallback) and decode. |
 | `src/Ferry.Desktop` | Windows head: `Program.cs`, DPAPI secret store, plugs the Windows screen capture/decoder into the app; the AI helpers pipe (`McpPipeHost`, current user only) and process lookup. |
 | `src/Ferry.McpShim` | `ferry-mcp.exe`: what an AI program starts; pumps its stdin/stdout to Ferry's pipe. No other code. |
+| `src/Ferry.Mobile` | The phone UI (Avalonia, `net10.0`, no Android types): shell with Back handling, sheets instead of dialogs, Sites/Files/Queue/Settings/Device check pages, the viewer with pinch-zoom; `IPlatform` is what the head supplies. Tested headless on Windows. |
+| `src/Ferry.Android` | Android head (`net10.0-android`, not in `Ferry.sln`): activity, manifest, Keystore sealer and device key, Storage Access Framework documents, MediaCodec decoder, AudioTrack output, the dataSync transfer service. Thin glue behind `Ferry.Mobile`'s interfaces. |
 | `tools/ScreenHarness` | Manual tool: `--monitors`, `--pattern` (encoder benchmark on a synthetic picture), `--capture` (real screen, owner only, prints a warning). Never run by tests. |
 
 Ferry.Core:
@@ -138,15 +190,17 @@ Ferry.Core:
 |---|---|
 | `Remote/` | `IRemoteFileSystem` + `FtpRemote` (FluentFTP, FTP/FTPS) + `SftpRemote` (SSH.NET). TLS certs / SSH host keys are pinned on first use; a changed key throws `FingerprintMismatchException`. |
 | `Server/` | Ferry's own FTP/FTPS server: per-user root folder (path jail), PBKDF2 passwords, only trusted networks by default (`NetworkTrust`: arrival adapter + Windows network profile), TLS required for the rest, login throttling, resume (REST/APPE), kick. |
-| `Storage/` | `IFileSystem`: the one way the server and the transfer queue touch local files (`LocalDiskFileSystem` on Windows; tests run the whole server on an in-memory one). Android storage plugs in here later. |
+| `Storage/` | `IFileSystem`: the one way the server and the transfer queue touch local files (`LocalDiskFileSystem` on Windows; tests run the whole server on an in-memory one). On the phone: `SafFileSystem` (a granted folder through `ISafDocuments`) and `CompositeFileSystem` (granted folders + disks under one tree; rejects `..`, control characters and absolute paths inside `saf:` paths). |
 | `Transfer/` | Queue with N parallel connections, resume, auto-retry (5 attempts), pause/cancel, folder up/download. Downloads land as `*.ferrypart` until complete. Ferry only resumes data it wrote itself; an existing target waits in `NeedsDecision` until the user picks Overwrite / Skip / Rename. |
 | `Sites/` | Saved sites; passwords go to an `ISecretStore` (DPAPI / Android Keystore in the app heads), never to JSON. |
 | `Ai/` | AI helpers: reach (`AiReach`, `JailedFileSystem`), the nine MCP tools (`AiHelpers`, `McpBinding`), approvals, idempotency, destination locks, who is calling (`AiClientResolver`), sessions and the kill switch (`AiHelpersHost`), audit. |
 
 ## Run the tests
 
-`dotnet test Ferry.sln` runs Ferry.Core.Tests, Ferry.Screen.Tests and Ferry.App.Tests (view models against a real local
-server, plus headless UI tests). `FERRY_SCREENSHOTS=<folder>` also renders the pages into PNGs.
+`dotnet test Ferry.sln` runs Ferry.Core.Tests, Ferry.Screen.Tests, Ferry.App.Tests (view models against a real local
+server, plus headless UI tests) and Ferry.Mobile.Tests (the phone UI headless at 412×915, phone storage on fakes,
+transfers against a loopback server). `FERRY_SCREENSHOTS=<folder>` also renders the pages into PNGs (the phone pages as
+`android-*.png` at 2.625×), off-screen.
 Remote screen tests use synthetic pictures only; they never capture the desktop. The codec tests run on the GPU
 encoder when there is one, and always on the software one. `FERRY_SOAK=1` adds a 5-minute loopback soak
 (`FERRY_SOAK_MINUTES` to change it): viewers connect, stream and leave over and over; handles and memory must stay flat.
@@ -334,6 +388,24 @@ commands, see or control the screen, or reach anything you didn't add.
 - [ ] Viewer PC with its speakers disabled (no output device) → picture streams, status says "no sound device".
 - [ ] Unplug or plug headphones on the viewer mid-session → sound moves to the new default device, picture unaffected.
 - [ ] Watch with sound for 2 hours (clock drift between the PCs) → still audible and the status stays "… ms behind".
+
+### Android (on the phone)
+
+1. Install: `adb install -r Ferry-0.11.0.apk` (or copy and open the APK). First run, no crash, portrait.
+2. Settings → Device check: all six pass (restart once for item 2).
+3. Add the PC (FTPS) → trust prompt → browse → download a 1 GB file to a granted folder; kill Wi-Fi halfway →
+   resumes. Upload a folder back. Same with SFTP to a server you have.
+4. All files on → "Phone storage" appears → download there; All files off → it disappears.
+5. Add the PS5 (FTP 2121) → browse `/data`, download a small file, upload one, rename, delete.
+6. Screen: 4090 host → first time asks password/share code → host popup → Always allow → stream; close and reopen
+   → no prompt (key login). Rotate. Pinch-zoom. Lock the PC → "Host screen locked — waiting…".
+7. Sound: host sound on → hear it in step; mute → reopen → still muted; another app's sound takes focus → mutes.
+8. Background: start a 1 GB download, screen off → notification shows progress, completes. Viewer → home →
+   host shows the viewer left.
+9. `aapt2 dump permissions` on the APK → no RECORD_AUDIO / CAMERA / media-projection types.
+10. Back: viewer → closes the session; Files in a folder → up one; Files at the top → Sites; Sites → Ferry exits, no hang.
+11. A PS5 site made on the phone opens on the PC with Push off and Browse working; the PC asks for a staging folder
+    before Push can be turned on.
 
 ## License
 

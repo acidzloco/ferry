@@ -5,6 +5,9 @@
   </PropertyGroup>
   <ItemGroup>
     <AvaloniaResource Include="Assets\**" />
+    <!-- Settings → Notices: the licences ship inside the app. -->
+    <AvaloniaResource Include="..\..\THIRD_PARTY_NOTICES.md" Link="Assets\Notices\THIRD_PARTY_NOTICES.md" />
+    <AvaloniaResource Include="..\..\docs\notices\SkiaSharp-HarfBuzzSharp-THIRD-PARTY-NOTICES.txt" Link="Assets\Notices\SkiaSharp-HarfBuzzSharp-THIRD-PARTY-NOTICES.txt" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Ferry.App\Ferry.App.csproj" />

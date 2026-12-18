@@ -73,3 +73,19 @@ auditor did not recur), Mobile 58.
   keys only while the pointer is over the picture, viewer-side SelectMonitor pacing.
 
 ## Deferred minors
+
+## Owner verification — two-PC checklist (2026-12-18)
+
+Host = Trading PC (192.168.5.31, Ferry 0.12.0+f18c26d), viewer = laptop ACIDZ (192.168.5.122), LAN. Host settings
+set for the test: Share = All monitors, Viewer may choose monitor = ON, Mode Ask every time, Share sound ON.
+
+- Rows 1-3: the viewer showed the monitor picker; switches Monitor 1 -> Monitor 2 -> all monitors -> Monitor 3 ->
+  Monitor 4 logged on the host, picture followed.
+- Row 4: the host's cursor (with its shape) moves in the viewer's picture. The host blends the cursor into the
+  shared monitor's frame — the mouse must be on the monitor being viewed (not a defect).
+- Rows 6-7, 9: Allow control for this session -> typed from the laptop (keyboard working) and opened Firefox on the
+  host from the viewer. Control had to be allowed again after the host restarted (per-session, as designed).
+- Sound: heard on the viewer once the host's Windows volume was raised. The stream level follows the host's
+  Windows volume (WASAPI loopback captures at unity of what is rendered), so host volume low + an external amp
+  makes the viewer quiet. Not a defect; viewer has only Mute (no slider) — roadmap backlog item 3.
+- Rows 8, 10-18 were not reported individually by the owner.

@@ -80,7 +80,7 @@ Not designed yet: each gets a design doc and the owner's approval before code.
    - Console-side setup for PS5 Remote Play (offline activation, chiaki account id, PIN): `docs/PS5-REMOTE-PLAY.md`.
    - Android 11+ package visibility: detecting another app needs a `<queries>` entry per package in the manifest (not a
      permission; the manifest test's allowed list stays the same). Package names to confirm when designing.
-2. **Remote screen v2.** — *Built 2026-12-18 (local commits, owner's two-PC checklist pending):* design
+2. **Remote screen v2.** — *Built and owner-verified on two PCs 2026-12-18 (v0.12.0):* design
    `2026-12-18-remote-screen-v2-design.md`, plan + checklist `plans/2026-12-18-remote-screen-v2.md`.
    - **Viewer-side monitor picker**: new host policy "All monitors — viewer may choose"; the viewer sends a
      `SelectMonitor` message and the host switches capture (the existing monitor-switch path, which already resets
@@ -89,6 +89,9 @@ Not designed yet: each gets a design doc and the owner's approval before code.
    - **Input control** behind a **per-session Allow** only (AUDIT "Rules for later features": never "always allow",
      visible banner + hotkey on the host to stop at once, off unless the host turns it on for that session). AI
      helpers never get input control.
+3. **Viewer sound level.** The viewer has only Mute, and the stream is at the host's Windows volume (WASAPI
+   loopback): a quiet host, or a loud external amp on the host, makes the viewer quiet. Add a viewer volume slider
+   and/or a host capture gain. Found during the v0.12.0 two-PC test.
 
 ## Release (before GitHub)
 - Scrub personal details, MIT licence, SHA256SUMS for downloads; code signing later.

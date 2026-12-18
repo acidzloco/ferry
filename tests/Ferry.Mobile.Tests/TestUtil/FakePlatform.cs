@@ -1,0 +1,115 @@
+using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
+using System.Threading.Channels;
+using Ferry.App.Services;
+using Ferry.Core.Sites;
+using Ferry.Core.Storage;
+using Ferry.Mobile.Services;
+using Ferry.Core.Tests.TestUtil;
+using Ferry.Screen.Auth;
+using Ferry.Screen.Host;
+using Ferry.Screen.Protocol;
+using Ferry.Screen.Viewer;
+
+namespace Ferry.Mobile.Tests.TestUtil;
+
+public sealed class ImmediateDispatcher : IUiDispatcher
+{
+    public void Post(Action action) => action();
+}
+
+public sealed class FakeSigner : IDeviceSigner
+{
+    private readonly ECDsa _key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+    public byte[] PublicKey => _key.ExportSubjectPublicKeyInfo();
+    public byte[] Sign(ReadOnlySpan<byte> nonce, string hostFingerprint) => _key.SignData(nonce, HashAlgorithmName.SHA256);
+}
+
+public sealed class FakeKeepAlive : ITransferKeepAlive
+{
+    public readonly List<string> Calls = [];
+    public void Start(string text) => Calls.Add("start:" + text);
+    public void Update(string text) => Calls.Add("update:" + text);
+    public void Stop() => Calls.Add("stop");
+}
+
+public sealed class FakeStorage : IStorageAccess
+{
+    public FakeSafDocuments Docs { get; } = new();
+    public List<GrantedTree> Trees { get; } = [];
+    public GrantedTree? NextPick { get; set; }
+    public bool AllFilesGranted { get; set; }
+    public int AllFilesRequests;
+    public List<(string Path, string Name)> Disks { get; } = [];
+    public ISafDocuments Documents => Docs;
+    public event Action? Changed;
+    public Task<GrantedTree?> PickTreeAsync()
+    {
+        if (NextPick is { } t) { Trees.Add(t); Changed?.Invoke(); }
+        return Task.FromResult(NextPick);
+    }
+    public IReadOnlyList<GrantedTree> PersistedTrees() => [.. Trees];
+    public void Forget(GrantedTree tree) { Trees.Remove(tree); Changed?.Invoke(); }
+    public void RequestAllFiles() { AllFilesRequests++; }
+    public IReadOnlyList<(string Path, string Name)> DiskRoots() => AllFilesGranted ? [.. Disks] : [];
+    public void RaiseChanged() => Changed?.Invoke();
+}
+
+public sealed class FakeDecoder : IScreenDecoder
+{
+    public DecodedFrame? Decode(EncodedFrame frame) => new(frame.PtsMs, 2, 2, new byte[16]);
+    public void Dispose() { }
+}
+
+public sealed class FakeAudio : IAudioOutput
+{
+    public bool Muted { get; set; }
+    public int LatencyMs => 20;
+    public event Action<string>? Failed { add { } remove { } }
+    public void Start(Func<Memory<short>, int> read) { }
+    public void Dispose() { }
+}
+
+public sealed class FakePlatform : IPlatform, IDisposable
+{
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "ferry-mobile-" + Guid.NewGuid().ToString("N"));
+    public FakePlatform() { Directory.CreateDirectory(_root); Paths = new AppPaths(_root); }
+    public ISecretStore Secrets { get; } = new InMemorySecretStore();
+    public IDeviceSigner DeviceKey { get; } = new FakeSigner();
+    public FakeStorage FakeStorage { get; } = new();
+    public IStorageAccess Storage => FakeStorage;
+    public Func<IScreenDecoder> Decoder { get; } = () => new FakeDecoder();
+    public Func<IAudioOutput> Audio { get; } = () => new FakeAudio();
+    public FakeKeepAlive FakeKeepAlive { get; } = new();
+    public ITransferKeepAlive KeepAlive => FakeKeepAlive;
+    public AppPaths Paths { get; }
+    public string DefaultDeviceName => "Pixel test";
+    public IReadOnlyList<string> DeclaredPermissions { get; set; } = ["android.permission.INTERNET"];
+    public List<string> Calls { get; } = [];
+    public void SetOrientation(Orientation o) => Calls.Add("orientation:" + o);
+    public void SetFullScreen(bool on) => Calls.Add("fullscreen:" + on);
+    public void Dispose() { try { Directory.Delete(_root, true); } catch (IOException) { } }
+}
+
+/// <summary>A remote-screen connection that never touches the network.</summary>
+public sealed class FakeConnection : IScreenConnection
+{
+    public event Action<AudioState>? AudioStateChanged { add { } remove { } }
+    public event Action<Audio>? AudioReceived { add { } remove { } }
+    public event Action<VideoConfig>? ConfigChanged { add { } remove { } }
+    public event Action<bool>? PausedChanged;
+    public Func<ScreenCredentials, Task<VideoConfig>> OnConnect { get; set; } =
+        _ => Task.FromResult(new VideoConfig("h264", 1280, 720, 30, 4_000_000));
+    public Channel<EncodedFrame> Frames { get; } = Channel.CreateUnbounded<EncodedFrame>();
+    public string? AcceptedFingerprint { get; set; }
+    public bool Disposed;
+    public void Pause(bool on) => PausedChanged?.Invoke(on);
+    public Task<VideoConfig> ConnectAsync(ScreenCredentials credentials, IProgress<string>? status, CancellationToken ct) => OnConnect(credentials);
+    public async IAsyncEnumerable<EncodedFrame> FramesAsync([EnumeratorCancellation] CancellationToken ct)
+    {
+        while (await Frames.Reader.WaitToReadAsync(ct))
+            while (Frames.Reader.TryRead(out var f)) yield return f;
+    }
+    public Task RequestKeyframeAsync(CancellationToken ct) => Task.CompletedTask;
+    public ValueTask DisposeAsync() { Disposed = true; Frames.Writer.TryComplete(); return ValueTask.CompletedTask; }
+}

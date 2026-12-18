@@ -1,0 +1,59 @@
+using Ferry.App.Services;
+using Ferry.Core.Sites;
+using Ferry.Core.Storage;
+using Ferry.Screen.Auth;
+using Ferry.Screen.Viewer;
+
+namespace Ferry.Mobile.Services;
+
+/// <summary>Portrait everywhere; the screen viewer follows the sensor (a PC screen fits landscape).</summary>
+public enum Orientation { Portrait, Sensor }
+
+/// <summary>Everything Android-only, supplied by the head (fakes in tests).</summary>
+public interface IPlatform
+{
+    /// <summary>Site passwords and keys, sealed by an Android Keystore key.</summary>
+    ISecretStore Secrets { get; }
+    /// <summary>This phone's screen-viewer key (Keystore, never exported).</summary>
+    IDeviceSigner DeviceKey { get; }
+    IStorageAccess Storage { get; }
+    Func<IScreenDecoder> Decoder { get; }
+    Func<IAudioOutput> Audio { get; }
+    ITransferKeepAlive KeepAlive { get; }
+    /// <summary>The app's private files folder.</summary>
+    AppPaths Paths { get; }
+    /// <summary>The name hosts see when this phone asks to view a screen (the phone's model).</summary>
+    string DefaultDeviceName { get; }
+    /// <summary>The permissions in the installed manifest (Device check shows them; no microphone, ever).</summary>
+    IReadOnlyList<string> DeclaredPermissions { get; }
+    void SetOrientation(Orientation o);
+    void SetFullScreen(bool on);
+}
+
+/// <summary>A folder the user granted through the system picker. <see cref="Key"/> names it in paths ("saf:&lt;key&gt;/…").</summary>
+public sealed record GrantedTree(string Key, string Uri, string Name);
+
+/// <summary>Phone storage: granted folders (Storage Access Framework) and, when the user allows it, all files.</summary>
+public interface IStorageAccess
+{
+    /// <summary>Opens the system folder picker; null when the user backs out. The grant is kept across restarts.</summary>
+    Task<GrantedTree?> PickTreeAsync();
+    IReadOnlyList<GrantedTree> PersistedTrees();
+    void Forget(GrantedTree tree);
+    ISafDocuments Documents { get; }
+    bool AllFilesGranted { get; }
+    /// <summary>Opens the system "All files access" page for Ferry.</summary>
+    void RequestAllFiles();
+    /// <summary>Granted folders or All-files access changed (the user came back from a system page).</summary>
+    event Action? Changed;
+    /// <summary>Disk folders reachable with All-files access ("/storage/emulated/0" = "Phone storage", SD cards).</summary>
+    IReadOnlyList<(string Path, string Name)> DiskRoots();
+}
+
+/// <summary>Keeps transfers running while Ferry is in the background (a foreground service with a notification).</summary>
+public interface ITransferKeepAlive
+{
+    void Start(string text);
+    void Update(string text);
+    void Stop();
+}

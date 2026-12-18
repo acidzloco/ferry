@@ -1,0 +1,17 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Ferry.Mobile.ViewModels"
+             x:Class="Ferry.Mobile.Views.Sheets.TrustSheetView"
+             x:DataType="vm:TrustSheet">
+  <StackPanel Spacing="14">
+    <TextBlock Classes="sheetTitle" Text="{Binding Title}" />
+    <TextBlock Classes="body" Text="{Binding Message}" Foreground="{DynamicResource Ferry.Red}" IsVisible="{Binding Changed}" />
+    <TextBlock Classes="body" Text="{Binding Message}" IsVisible="{Binding !Changed}" />
+    <SelectableTextBlock Text="{Binding Fingerprint}" FontFamily="monospace" FontSize="13" TextWrapping="Wrap"
+                         Foreground="{DynamicResource Ferry.Ink}" />
+    <UniformGrid Columns="2" ColumnSpacing="8">
+      <Button Content="Cancel" HorizontalAlignment="Stretch" Command="{Binding DismissCommand}" />
+      <Button Content="Trust" Classes="accent" HorizontalAlignment="Stretch" Command="{Binding TrustCommand}" />
+    </UniformGrid>
+  </StackPanel>
+</UserControl>

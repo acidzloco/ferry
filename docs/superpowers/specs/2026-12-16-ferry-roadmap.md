@@ -92,6 +92,10 @@ Not designed yet: each gets a design doc and the owner's approval before code.
 3. **Viewer sound level.** The viewer has only Mute, and the stream is at the host's Windows volume (WASAPI
    loopback): a quiet host, or a loud external amp on the host, makes the viewer quiet. Add a viewer volume slider
    and/or a host capture gain. Found during the v0.12.0 two-PC test.
+4. **Phone touch control.** The phone viewer is view-only (`wantControl: false`, "a touch UI for control is not built"):
+   tapping the phone sends nothing. Add touch input for the Android viewer — tap = click, drag = move cursor (or a
+   trackpad mode) and a way to type; the phone announces `FeatureControl` only when the user turns control on, and the
+   host still allows control per session only (never saved, banner, Ctrl+Alt+F12), as on the PC. Not designed yet.
 
 ## Release (before GitHub)
 - Scrub personal details, MIT licence, SHA256SUMS for downloads; code signing later.

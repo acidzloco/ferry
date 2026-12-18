@@ -24,11 +24,11 @@ public sealed partial class RemotePaneViewModel(ConnectionViewModel connection, 
         if (Connection.IsConnected && !Connection.IsBrowserAlive)
         {
             IsDisconnected = true;
-            Error = "Disconnected — " + e.Message;
+            Error = "Disconnected — " + RemoteErrors.Describe(e);
         }
         else
         {
-            Error = e.Message;
+            Error = RemoteErrors.Describe(e);
         }
     }
 

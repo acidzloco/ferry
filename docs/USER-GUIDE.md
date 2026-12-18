@@ -182,6 +182,8 @@ be reached (timeout) or sees the connection come from the VPN's address and refu
 - Exclude Ferry from the VPN (most VPN apps have *split tunnelling* / *excluded apps*), or allow LAN access in the VPN
   app, or turn the VPN off while using Ferry at home.
 - A DNS-only ad blocker (Private DNS) doesn't affect Ferry when you connect by IP address.
+- Android runs **one VPN at a time**: with Tailscale on, a WireGuard ad-blocker VPN can't run too — put the ad-block
+  DNS server in Tailscale's DNS settings instead.
 - Away from home: use **Tailscale** on the PC and the phone (same account) and connect to the PC's `100.x.y.z`
   address. Tailscale connections are trusted like home ones and encrypted. To reach the PS5 from outside, run
   `tailscale up --advertise-routes=192.168.1.0/24` (your home range) on the home PC and approve the route in the

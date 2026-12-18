@@ -70,6 +70,24 @@ Notes for the design (Claude):
 - Docs: Tailscale and another VPN (e.g. WireGuard ad-blocker) can't both run on Android — put the ad-block DNS
   in Tailscale's DNS settings instead.
 
+## v0.12 backlog (docs only, agreed 2026-12-18 after the v0.11.0 phone verification)
+Not designed yet: each gets a design doc and the owner's approval before code.
+1. **Launch buttons on cards (launcher only).**
+   - PS5 card → **Stream PS5**: opens chiaki-ng — on Android by intent when it is installed (else a link to its GitHub
+     releases page), on Windows when it is found; PC cards → **Moonlight**, **RustDesk**, **PS Remote Play** the same way.
+   - Launch only: Ferry starts the other app (intent / process) and passes nothing secret; no AGPL/GPL code, binaries or
+     official logos in Ferry. Button shown only when the app is detected, otherwise a quiet "Get …" link.
+   - Android 11+ package visibility: detecting another app needs a `<queries>` entry per package in the manifest (not a
+     permission; the manifest test's allowed list stays the same). Package names to confirm when designing.
+2. **Remote screen v2.**
+   - **Viewer-side monitor picker**: new host policy "All monitors — viewer may choose"; the viewer sends a
+     `SelectMonitor` message and the host switches capture (the existing monitor-switch path, which already resets
+     timing). Feature-flagged in the handshake: a host or viewer that doesn't announce it gets today's behaviour, so
+     old hosts keep working and the protocol version doesn't break.
+   - **Input control** behind a **per-session Allow** only (AUDIT "Rules for later features": never "always allow",
+     visible banner + hotkey on the host to stop at once, off unless the host turns it on for that session). AI
+     helpers never get input control.
+
 ## Release (before GitHub)
 - Scrub personal details, MIT licence, SHA256SUMS for downloads; code signing later.
 

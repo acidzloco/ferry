@@ -414,7 +414,7 @@ Expected: build FAIL (project/types missing)
 
 - [ ] **Step 3: Implement** the project. `MobileApp` composes the services from `IPlatform`:
   `SiteStore(paths.Sites, platform.Secrets)`, `FileLog(paths.Logs)`, `AvaloniaUiDispatcher` (Ferry.App), and a new
-  `Services/AvaloniaTicker.cs : ITicker` (DispatcherTimer, 500 ms). It also loads the Fluent theme + `avares://Ferry.App/Themes/Tokens.axaml` + mobile styles: 48 dp touch targets, radius 16 cards), `MainView` (content + bottom nav + overlay layer), `ShellViewModel`, `MobileDialogService` and the sheets. The Files tab content is a placeholder until Task 10.
+  `Services/AvaloniaTicker.cs : ITicker` (DispatcherTimer, 500 ms). It also loads the Fluent theme + `avares://Ferry.App/Themes/Tokens.axaml` + mobile styles: 48 dp touch targets, radius 16 cards. Then `MainView` (content + bottom nav + overlay layer), `ShellViewModel`, `MobileDialogService` and the sheets. The Files tab content is a placeholder until Task 10.
 
 - [ ] **Step 4: Run** `dotnet test tests/Ferry.Mobile.Tests -c Release` then `dotnet build Ferry.sln -c Release`. Expected: PASS, 0 warnings
 

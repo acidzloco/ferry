@@ -1,0 +1,63 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Ferry.Mobile.ViewModels"
+             xmlns:svc="using:Ferry.Mobile.Services"
+             x:Class="Ferry.Mobile.Views.SettingsView"
+             x:DataType="vm:PhoneSettingsViewModel">
+  <ScrollViewer>
+    <StackPanel Margin="12" Spacing="10">
+      <TextBlock Classes="pageTitle" Text="Settings" Margin="4,4,4,4" />
+      <Border Classes="card">
+        <StackPanel Spacing="8">
+          <TextBlock Text="All files access" FontWeight="SemiBold" Foreground="{DynamicResource Ferry.Ink}" />
+          <TextBlock Classes="body" Text="{Binding AllFilesText}" />
+          <Button Content="Allow" Command="{Binding RequestAllFilesCommand}" IsVisible="{Binding !AllFilesGranted}" />
+          <Button Content="Turn off" Command="{Binding RequestAllFilesCommand}" IsVisible="{Binding AllFilesGranted}" />
+        </StackPanel>
+      </Border>
+      <Border Classes="card">
+        <StackPanel Spacing="8">
+          <TextBlock Text="Phone folders" FontWeight="SemiBold" Foreground="{DynamicResource Ferry.Ink}" />
+          <ItemsControl ItemsSource="{Binding Trees}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="svc:GrantedTree">
+                <Grid ColumnDefinitions="*,Auto" MinHeight="48">
+                  <TextBlock Text="{Binding Name}" VerticalAlignment="Center" Foreground="{DynamicResource Ferry.Ink2}" />
+                  <Button Grid.Column="1" Content="Forget"
+                          Command="{Binding $parent[ItemsControl].((vm:PhoneSettingsViewModel)DataContext).ForgetCommand}"
+                          CommandParameter="{Binding}" />
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <Button Content="Add folder…" Command="{Binding AddFolderCommand}" />
+          <TextBlock Text="Downloads go to" Margin="0,8,0,0" />
+          <ComboBox ItemsSource="{Binding DownloadRoots}" SelectedItem="{Binding DownloadRoot}" HorizontalAlignment="Stretch"
+                    MinHeight="48" PlaceholderText="The folder open in Files" />
+        </StackPanel>
+      </Border>
+      <Border Classes="card">
+        <StackPanel Spacing="8">
+          <TextBlock Text="Name hosts see" FontWeight="SemiBold" Foreground="{DynamicResource Ferry.Ink}" />
+          <TextBox Text="{Binding DeviceName}" />
+        </StackPanel>
+      </Border>
+      <Border Classes="card">
+        <StackPanel Spacing="8">
+          <TextBlock Text="This phone" FontWeight="SemiBold" Foreground="{DynamicResource Ferry.Ink}" />
+          <TextBlock Classes="body" Text="Checks the key store, storage, video decoder, sound and permissions on this phone." />
+          <UniformGrid Columns="2" ColumnSpacing="8">
+            <Button Content="Device check" HorizontalAlignment="Stretch" Command="{Binding DeviceCheckCommand}" />
+            <Button Content="Share log" HorizontalAlignment="Stretch" Command="{Binding ShareLogCommand}" />
+          </UniformGrid>
+        </StackPanel>
+      </Border>
+      <Border Classes="card">
+        <StackPanel Spacing="6">
+          <TextBlock Text="{Binding Version}" FontWeight="SemiBold" Foreground="{DynamicResource Ferry.Ink}" />
+          <TextBlock Classes="body" Text="{Binding Licences}" />
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

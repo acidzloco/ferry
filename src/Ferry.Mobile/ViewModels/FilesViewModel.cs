@@ -208,6 +208,16 @@ public sealed partial class FilesViewModel : ObservableObject, IBackTarget
         if (skipped.Count > 0) Error = "Skipped unsafe name(s) from the server: " + string.Join(", ", skipped);
     }
 
+    /// <summary>Phone storage changed (a folder added or revoked, All-files toggled): refresh the root list, and leave a folder
+    /// that no longer exists for the root list.</summary>
+    public void OnStorageChanged()
+    {
+        var roots = _phoneFiles().Roots;
+        var path = Phone.Path;
+        var inside = path.Length == 0 || roots.Any(r => path == r.Path || path.StartsWith(r.Path + "/", StringComparison.Ordinal));
+        _ = Phone.NavigateAsync(inside ? path : "");
+    }
+
     /// <summary>Grants another phone folder through the system picker and shows the root list.</summary>
     [RelayCommand]
     private async Task AddFolderAsync()

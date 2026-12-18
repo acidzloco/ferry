@@ -28,6 +28,8 @@ public interface IPlatform
     IReadOnlyList<string> DeclaredPermissions { get; }
     void SetOrientation(Orientation o);
     void SetFullScreen(bool on);
+    /// <summary>Hands a file of Ferry's (the log) to the system share sheet.</summary>
+    void ShareFile(string path);
 }
 
 /// <summary>A folder the user granted through the system picker. <see cref="Key"/> names it in paths ("saf:&lt;key&gt;/…").</summary>

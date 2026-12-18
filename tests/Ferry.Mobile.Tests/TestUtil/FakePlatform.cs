@@ -18,11 +18,13 @@ public sealed class ImmediateDispatcher : IUiDispatcher
     public void Post(Action action) => action();
 }
 
-public sealed class FakeSigner : IDeviceSigner
+public sealed class FakeSigner(bool wrongKey = false) : IDeviceSigner
 {
     private readonly ECDsa _key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-    public byte[] PublicKey => _key.ExportSubjectPublicKeyInfo();
-    public byte[] Sign(ReadOnlySpan<byte> nonce, string hostFingerprint) => _key.SignData(nonce, HashAlgorithmName.SHA256);
+    private readonly ECDsa _other = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+    public byte[] PublicKey => (wrongKey ? _other : _key).ExportSubjectPublicKeyInfo();
+    public byte[] Sign(ReadOnlySpan<byte> nonce, string hostFingerprint) =>
+        _key.SignData(ChannelBinding.SignedData(nonce, hostFingerprint), HashAlgorithmName.SHA256);
 }
 
 public sealed class FakeKeepAlive : ITransferKeepAlive
@@ -66,8 +68,10 @@ public sealed class FakeAudio : IAudioOutput
     public bool Muted { get; set; }
     public int LatencyMs => 20;
     public event Action<string>? Failed { add { } remove { } }
-    public void Start(Func<Memory<short>, int> read) { }
-    public void Dispose() { }
+    public Func<Memory<short>, int>? Read { get; private set; }
+    public bool Disposed { get; private set; }
+    public void Start(Func<Memory<short>, int> read) => Read = read;
+    public void Dispose() => Disposed = true;
 }
 
 public sealed class FakePlatform : IPlatform, IDisposable
@@ -88,6 +92,8 @@ public sealed class FakePlatform : IPlatform, IDisposable
     public List<string> Calls { get; } = [];
     public void SetOrientation(Orientation o) => Calls.Add("orientation:" + o);
     public void SetFullScreen(bool on) => Calls.Add("fullscreen:" + on);
+    public List<string> Shared { get; } = [];
+    public void ShareFile(string path) => Shared.Add(path);
     public void Dispose() { try { Directory.Delete(_root, true); } catch (IOException) { } }
 }
 

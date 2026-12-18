@@ -1,0 +1,32 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Ferry.Mobile.ViewModels"
+             xmlns:svc="using:Ferry.Mobile.Services"
+             x:Class="Ferry.Mobile.Views.DeviceCheckView"
+             x:DataType="vm:DeviceCheckViewModel">
+  <StackPanel Spacing="10">
+    <TextBlock Classes="sheetTitle" Text="{Binding Title}" />
+    <TextBlock Classes="body" Text="Running…" IsVisible="{Binding IsRunning}" />
+    <ItemsControl ItemsSource="{Binding Results}">
+      <ItemsControl.ItemsPanel>
+        <ItemsPanelTemplate><StackPanel Spacing="8" /></ItemsPanelTemplate>
+      </ItemsControl.ItemsPanel>
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="svc:CheckResult">
+          <Grid ColumnDefinitions="Auto,*">
+            <TextBlock Text="✓" Foreground="{DynamicResource Ferry.Mint}" FontSize="18" Margin="0,0,10,0" IsVisible="{Binding Passed}" />
+            <TextBlock Text="✗" Foreground="{DynamicResource Ferry.Red}" FontSize="18" Margin="0,0,10,0" IsVisible="{Binding !Passed}" />
+            <StackPanel Grid.Column="1" Spacing="2">
+              <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Foreground="{DynamicResource Ferry.Ink}" />
+              <TextBlock Classes="body" Text="{Binding Detail}" FontSize="13" />
+            </StackPanel>
+          </Grid>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+    <UniformGrid Columns="2" ColumnSpacing="8">
+      <Button Content="Run again" HorizontalAlignment="Stretch" Command="{Binding RunCommand}" IsEnabled="{Binding !IsRunning}" />
+      <Button Content="Close" Classes="accent" HorizontalAlignment="Stretch" Command="{Binding CloseCommand}" />
+    </UniformGrid>
+  </StackPanel>
+</UserControl>

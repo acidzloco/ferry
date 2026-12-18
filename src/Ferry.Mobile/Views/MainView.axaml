@@ -18,6 +18,8 @@
     <DataTemplate DataType="app:SitesViewModel"><views:SitesView /></DataTemplate>
     <DataTemplate DataType="vm:FilesViewModel"><views:FilesView /></DataTemplate>
     <DataTemplate DataType="app:QueueViewModel"><views:QueueView /></DataTemplate>
+    <DataTemplate DataType="vm:PhoneSettingsViewModel"><views:SettingsView /></DataTemplate>
+    <DataTemplate DataType="vm:DeviceCheckViewModel"><views:DeviceCheckView /></DataTemplate>
     <DataTemplate DataType="app:ScreenViewerViewModel"><views:ViewerView /></DataTemplate>
   </UserControl.DataTemplates>
   <Panel>

@@ -38,6 +38,9 @@ public sealed partial class MobileDialogService(IUiDispatcher ui) : ObservableOb
         while (CancelTop()) { }
     }
 
+    /// <summary>Shows a sheet of the phone's own (e.g. Device check); the task ends when it closes.</summary>
+    public Task<T> ShowSheetAsync<T>(SheetViewModel<T> sheet) => Show(sheet);
+
     private Task<T> Show<T>(SheetViewModel<T> sheet)
     {
         sheet.Closed += OnClosed;

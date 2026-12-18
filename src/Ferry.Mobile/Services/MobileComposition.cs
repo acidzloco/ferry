@@ -28,9 +28,16 @@ public sealed class MobileComposition
         Shell = new ShellViewModel(Dialogs, platform);
         _connect = connect ?? ((host, port, pin) =>
             new ScreenClient(host, port, pin, new DialogCertificateTrust(Dialogs), platform.DeviceKey, DeviceName, wantAudio: true));
+        _settingsPath = Path.Combine(platform.Paths.Root, MobileSettings.FileName);
+        Settings = MobileSettings.Load(_settingsPath);
+        PhoneStorage = new PhoneStorage(platform.Storage, () => Settings);
+        PhoneStorage.Changed += () => UpdateSettings(PhoneStorage.Pruned);
         SitesPage = new SitesViewModel(Sites, Dialogs, ViewScreen, pushAvailable: false);
         Ticker = ticker ?? new AvaloniaTicker();
-        FilesPage = new FilesViewModel(Sites, Dialogs, Ticker, () => new AppSettings(), PhoneFiles, platform.Storage, () => null, Ui);
+        FilesPage = new FilesViewModel(Sites, Dialogs, Ticker, () => new AppSettings(), PhoneFiles, platform.Storage,
+            () => Settings.DefaultDownloadRoot, Ui);
+        PhoneStorage.Changed += () => Ui.Post(FilesPage.OnStorageChanged);
+        SettingsPage = new PhoneSettingsViewModel(this, LoadClip);
         KeepAlive = new TransferKeepAlive(platform.KeepAlive, Time);
         Ticker.Tick += () =>
         {
@@ -46,11 +53,33 @@ public sealed class MobileComposition
         Shell.FilesPage = FilesPage;
         Shell.FilesBack = FilesPage;
         Shell.QueuePage = FilesPage.Queue;
+        Shell.SettingsPage = SettingsPage;
     }
 
-    /// <summary>Phone storage now: the granted folders (Task 11 adds All-files roots and caching).</summary>
-    public CompositeFileSystem PhoneFiles() => new([.. Platform.Storage.PersistedTrees().Select(t =>
-        new FsRoot(PhonePaths.SafScheme + t.Key, t.Name, new SafFileSystem(PhonePaths.SafScheme + t.Key, t.Uri, Platform.Storage.Documents, t.Name)))]);
+    /// <summary>Phone storage now: granted folders, plus disk roots while All-files access is on.</summary>
+    public CompositeFileSystem PhoneFiles() => PhoneStorage.Current();
+
+    public MobileSettings Settings { get; private set; }
+    private readonly string _settingsPath;
+    private readonly Lock _settingsGate = new();
+
+    public void UpdateSettings(Func<MobileSettings, MobileSettings> change)
+    {
+        lock (_settingsGate)
+        {
+            Settings = change(Settings);
+            try { Settings.Save(_settingsPath); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Error("Settings not saved", e); }
+        }
+    }
+
+    private static byte[] LoadClip()
+    {
+        using var s = Avalonia.Platform.AssetLoader.Open(new Uri("avares://Ferry.Mobile/Assets/check-clip.h264"));
+        using var m = new MemoryStream();
+        s.CopyTo(m);
+        return m.ToArray();
+    }
 
     public IPlatform Platform { get; }
     public ILog Log { get; }
@@ -61,11 +90,13 @@ public sealed class MobileComposition
     public ShellViewModel Shell { get; }
     public SitesViewModel SitesPage { get; }
     public FilesViewModel FilesPage { get; }
+    public PhoneStorage PhoneStorage { get; }
+    public PhoneSettingsViewModel SettingsPage { get; }
     public ITicker Ticker { get; }
     public TransferKeepAlive KeepAlive { get; }
 
     /// <summary>The name hosts see when this phone asks to view their screen.</summary>
-    public string DeviceName => Platform.DefaultDeviceName;
+    public string DeviceName => Settings.DeviceName ?? Platform.DefaultDeviceName;
 
     public MainView CreateMainView() => new() { DataContext = Shell };
 

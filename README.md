@@ -334,3 +334,8 @@ commands, see or control the screen, or reach anything you didn't add.
 - [ ] Viewer PC with its speakers disabled (no output device) → picture streams, status says "no sound device".
 - [ ] Unplug or plug headphones on the viewer mid-session → sound moves to the new default device, picture unaffected.
 - [ ] Watch with sound for 2 hours (clock drift between the PCs) → still audible and the status stays "… ms behind".
+
+## License
+
+MIT — see [LICENSE](LICENSE). Third-party components keep their own licences; see
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

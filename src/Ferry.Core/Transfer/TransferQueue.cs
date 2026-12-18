@@ -542,7 +542,8 @@ public sealed class TransferQueue : IAsyncDisposable
         }
 
         long offset = 0;
-        if (_local.Stat(part) is { } partial)
+        // ForceRestart: the local folder couldn't resume last time (a phone folder without "rw"): write the part from 0.
+        if (!item.ForceRestart && _local.Stat(part) is { } partial)
         {
             // A .ferrypart is always Ferry's own partial download, so it may be resumed.
             var d = ResumePlanner.Plan(src.Size, src.Modified, partial.Size, null, ConflictAction.Resume, _ => false, "");
@@ -554,6 +555,7 @@ public sealed class TransferQueue : IAsyncDisposable
         await using (var file = _local.OpenWriteAt(part, offset))
         {
             item.TargetStarted = true;
+            item.ForceRestart = false;
             await using var stream = await remote.OpenReadAsync(item.RemotePath, offset, ct);
             await CopyAsync(stream, file, item, offset, ct);
         }

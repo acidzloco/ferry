@@ -96,6 +96,15 @@ Not designed yet: each gets a design doc and the owner's approval before code.
    tapping the phone sends nothing. Add touch input for the Android viewer — tap = click, drag = move cursor (or a
    trackpad mode) and a way to type; the phone announces `FeatureControl` only when the user turns control on, and the
    host still allows control per session only (never saved, banner, Ctrl+Alt+F12), as on the PC. Not designed yet.
+5. **Android 10 support (test phone: Huawei Mate 20, LYA-AL00, Android 10 / SDK 29, arm64 — the owner's backup phone).**
+   The APK is minSdk 30 (Android 11): `INSTALL_FAILED_OLDER_SDK` on the Mate 20. A trial build at
+   `SupportedOSPlatformVersion=29.0` fails on API-30-only calls (CA1416): `Environment.IsExternalStorageManager` and
+   the two All-files-access settings intents (`src/Ferry.Android/Platform/AndroidStorageAccess.cs`),
+   `MediaFormat.KeyLowLatency` (`Platform/MediaCodecDecoder.cs`), and the window-insets APIs (`Window.InsetsController`,
+   `IWindowInsetsController.*`, `WindowInsetsControllerBehavior.ShowTransientBarsBySwipe` in `AndroidPlatform.cs` /
+   Avalonia). Port: guard each with `OperatingSystem.IsAndroidVersionAtLeast(30)` and give Android 10 its path (SAF
+   folders only — no All-files access; low-latency key optional; insets fallback), lower minSdk to 29, rerun the
+   Device check on the Mate 20. Not designed yet.
 
 ## Release (before GitHub)
 - Scrub personal details, MIT licence, SHA256SUMS for downloads; code signing later.

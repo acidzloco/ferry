@@ -24,6 +24,7 @@ flow.
 - [What you need](#what-you-need)
 - [How the pieces fit](#how-the-pieces-fit)
 - [Step by step](#step-by-step)
+- [Playing from outside your network](#playing-from-outside-your-network-not-tested-here)
 - [The 4 gotchas](#the-4-gotchas)
 - [Helpers: converting account ids](#helpers-converting-account-ids)
 - [Automating with curl](#automating-with-curl)
@@ -205,6 +206,25 @@ If you use OnionHEN's payload folder, upload over FTP:
 Otherwise, launch it from your payload manager after each boot (step 2).
 The marker only works while OnionHEN itself is loaded — without a HEN, `/data/OnionHEN/payloads/` is
 not read and Elf Arsenal stays down after a reboot until you launch it from pldmgr.
+
+---
+
+## Playing from outside your network (not tested here)
+
+Remote Play needs TCP 9295 plus UDP to the console. Three ways, in order of usefulness:
+
+1. **Tailscale subnet router — no port forwarding.** On the home PC run
+   `tailscale up --advertise-routes=192.168.1.0/24` (your console's LAN range), approve the route in
+   the Tailscale admin page, and keep the phone/laptop on the same tailnet with routes accepted. The
+   remote client then connects to the console's normal LAN IP. Latency depends on home upload speed
+   and NAT; wiring the PS5 to the router helps, and a Tailscale relayed connection (DERP) is slow.
+2. **Port forwarding + DDNS** — forward the Remote Play ports to the console (see your router docs /
+   portforward.com for the list), give the console a DHCP reservation, and use DDNS (router built-in,
+   DuckDNS, Cloudflare) if your public IP changes. If the router's WAN IP differs from whatismyip,
+   you're behind CGNAT and this will not work.
+3. **Through a PC** — run chiaki-ng on the home PC and view that PC's screen remotely (Ferry's remote
+   screen, or any remote-desktop tool). Works from anywhere but it is a double hop: fine for a quick
+   look, not for playing.
 
 ---
 
@@ -407,9 +427,8 @@ Everything below was verified live on one console (FW 13.60) on the same LAN.
 
 ## Open items
 
-- **Remote Play outside the LAN**: not tested. You'd need port forwarding to the console, a stable
-  address (DHCP reservation + DDNS), and no CGNAT (if your router's WAN IP differs from your public
-  IP, you're behind CGNAT).
+- **Remote Play outside the LAN**: not tested; see [Playing from outside your network](#playing-from-outside-your-network-not-tested-here)
+  for the three options (Tailscale subnet router, port forward + DDNS, through a PC).
 - **Panel's trailing `A`**: cosmetic bug in Elf Arsenal's Account-ID output (v1.6.23). Not yet
   reported upstream.
 - **Sony's official PS Remote Play app**: not tested with an offline-activated profile.

@@ -93,6 +93,12 @@ public static class ScreenCodec
         MessageType.Paused => typeof(Paused),
         MessageType.AudioState => typeof(AudioState),
         MessageType.Audio => typeof(Audio),
+        MessageType.MonitorList => typeof(MonitorList),
+        MessageType.SelectMonitor => typeof(SelectMonitor),
+        MessageType.ControlState => typeof(ControlState),
+        MessageType.Pointer => typeof(Pointer),
+        MessageType.Key => typeof(Key),
+        MessageType.ReleaseAll => typeof(ReleaseAll),
         _ => null,
     };
 }

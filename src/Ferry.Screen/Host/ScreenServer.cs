@@ -33,6 +33,9 @@ public sealed class ScreenServer
 
     private readonly TimeProvider _time;
     private readonly Func<IAudioSource>? _audioFactory;
+    private readonly Func<IReadOnlyList<MonitorEntry>>? _monitors;
+    private readonly Func<IInputInjector>? _inputFactory;
+    private readonly IHostInputGuard? _guard;
     private readonly Lock _gate = new();
     private TcpListener? _listener;
     private CancellationTokenSource? _listening;
@@ -43,9 +46,18 @@ public sealed class ScreenServer
 
     public ScreenServer(ScreenServerOptions options, UserStore users, X509Certificate2 certificate, AllowedDevices allowed,
         ShareCodes codes, Func<IScreenSource> sourceFactory, IScreenApprover approver, LoginThrottle? throttle = null,
-        TimeProvider? time = null, Func<IAudioSource>? audioFactory = null)
+        TimeProvider? time = null, Func<IAudioSource>? audioFactory = null,
+        Func<IReadOnlyList<MonitorEntry>>? monitors = null, Func<IInputInjector>? inputFactory = null, IHostInputGuard? guard = null)
     {
         _audioFactory = audioFactory;
+        _monitors = monitors;
+        _inputFactory = inputFactory;
+        _guard = guard;
+        if (guard != null)
+        {
+            guard.StopRequested += () => CurrentSession()?.StopControl("stop hotkey");
+            guard.LocalMouse += () => CurrentSession()?.HostMouseMoved();
+        }
         _time = time ?? TimeProvider.System;
         _options = options;
         _users = users;
@@ -119,12 +131,39 @@ public sealed class ScreenServer
     /// <summary>Ends the current session (also one waiting for approval).</summary>
     public void StopSharing() => EndSession("stopped by host");
 
-    /// <summary>Changes what is shared; a running session restarts its capture with the new scope.</summary>
+    /// <summary>Changes what is shared; a running session restarts its capture with the new scope (a viewer's own pick
+    /// only survives while the host shares all monitors and lets viewers choose).</summary>
     public void SetScope(ScreenScope scope)
     {
         _options.Scope = scope;
-        lock (_gate) if (_session != null) _session.PendingScope = scope;
+        CurrentSession()?.OnHostPolicyChanged(restart: true);
     }
+
+    /// <summary>"Viewer may choose monitor" on or off; a viewer's pick is dropped when it goes off.</summary>
+    public void SetViewerMayChooseMonitor(bool allowed)
+    {
+        _options.ViewerMayChooseMonitor = allowed;
+        CurrentSession()?.OnHostPolicyChanged(restart: false);
+    }
+
+    /// <summary>The streaming viewer can be given control (it asked for the feature and this PC can inject input).</summary>
+    public bool ActiveCanControl { get { lock (_gate) return _session is { Streamed: true, WantsControl: true }; } }
+
+    /// <summary>The streaming viewer controls this PC's mouse and keyboard right now.</summary>
+    public bool ControlActive { get { lock (_gate) return _session?.ControlOn == true; } }
+
+    /// <summary>"Allow control for this session" — for the current session only; it is off again for the next one.
+    /// Returns false when there is no session that can be given control (or its screen is paused).</summary>
+    public bool SetControl(bool allow)
+    {
+        var s = CurrentSession();
+        if (s == null) return false;
+        if (allow) return s.StartControl();
+        s.StopControl("stopped by host");
+        return true;
+    }
+
+    private Session? CurrentSession() { lock (_gate) return _session; }
 
     private void OnRevoked(AllowedDevice device)
     {
@@ -218,6 +257,8 @@ public sealed class ScreenServer
             {
                 WantsPaused = _options.SendPaused && hello.Features?.Contains(ScreenProtocol.FeaturePaused) == true,
                 WantsAudio = _options.SendAudio && hello.Features?.Contains(ScreenProtocol.FeatureAudio) == true,
+                WantsMonitors = _options.SendMonitors && _monitors != null && hello.Features?.Contains(ScreenProtocol.FeatureMonitors) == true,
+                WantsControl = _options.SendControl && _inputFactory != null && hello.Features?.Contains(ScreenProtocol.FeatureControl) == true,
             };
             await session.RunAsync();
         }
@@ -306,8 +347,15 @@ public sealed class ScreenServer
     private sealed class Session(ScreenServer server, SslStream ssl, string name, IPAddress ip, byte[] key,
         CancellationToken serverCt, Action abort, Action signedIn)
     {
-        private static readonly IReadOnlySet<MessageType> FromViewer =
-            ScreenCodec.Accept(MessageType.Ack, MessageType.RequestKeyframe, MessageType.Bye);
+        private IReadOnlySet<MessageType>? _fromViewer;
+
+        /// <summary>What this viewer may send while streaming: the v2 types only if it announced their feature.</summary>
+        private IReadOnlySet<MessageType> FromViewer => _fromViewer ??= ScreenCodec.Accept(
+        [
+            MessageType.Ack, MessageType.RequestKeyframe, MessageType.Bye,
+            .. WantsMonitors ? [MessageType.SelectMonitor] : Array.Empty<MessageType>(),
+            .. WantsControl ? [MessageType.Pointer, MessageType.Key, MessageType.ReleaseAll] : Array.Empty<MessageType>(),
+        ]);
         private readonly CancellationTokenSource _loop = CancellationTokenSource.CreateLinkedTokenSource(serverCt);
         private volatile string? _endReason;
         private volatile bool _aborted;
@@ -343,6 +391,38 @@ public sealed class ScreenServer
 
         /// <summary>The viewer said it plays sound (<see cref="ScreenProtocol.FeatureAudio"/>).</summary>
         public bool WantsAudio { get; init; }
+
+        /// <summary>The viewer understands the monitor picker (and this host can list its monitors).</summary>
+        public bool WantsMonitors { get; init; }
+
+        /// <summary>The viewer can control (and this host can inject input). Control itself stays off until allowed.</summary>
+        public bool WantsControl { get; init; }
+
+        // Monitor picker. The host's scope is the upper bound: a viewer's pick counts only while CanChoose.
+        private readonly Lock _choice = new();
+        private int? _viewerChoice; // -1 = all monitors
+        private ScreenScope _shownScope = ScreenScope.AllMonitors;
+        private long? _lastSelectMs;
+        private volatile bool _listDirty;
+        private string? _switchNote;
+        public const int SelectDebounceMs = 500;
+
+        // Input control: off until the host allows it for this session; never carried to another session.
+        private readonly Lock _control = new();
+        private InputRouter? _router;
+        private bool _closed;
+        private readonly SemaphoreSlim _inputSignal = new(0);
+        private volatile bool _pictureMissing;
+
+        public bool ControlOn { get { lock (_control) return _router?.Enabled == true; } }
+
+        private long NowMs => (long)(server._time.GetTimestamp() * 1000.0 / server._time.TimestampFrequency);
+
+        private bool CanChoose => server._options.ViewerMayChooseMonitor && server._options.Scope.MonitorIndex == null;
+
+        private ScreenScope Effective => CanChoose && _viewerChoice is { } c
+            ? (c < 0 ? ScreenScope.AllMonitors : new ScreenScope(c))
+            : server._options.Scope;
 
         // Sound: one capture at a time, started only while the picture flows and the desktop shows.
         private IAudioSource? _audio;
@@ -489,15 +569,22 @@ public sealed class ScreenServer
                 End("screen unavailable");
                 return;
             }
+            _shownScope = o.Scope;
             SetWindow(config);
             await Send(new AuthResult(true, null));
             await Send(config);
+            if (WantsMonitors)
+            {
+                _listDirty = false;
+                await Send(BuildList());
+            }
             Info = new ScreenSessionInfo(Guid.NewGuid(), name, ip, DateTime.UtcNow);
             server.Log($"Remote screen: {name} ({ip}) is viewing your screen (session {Info.Id:N})");
             server.ActiveChanged?.Invoke();
             Touch();
 
             var reader = Task.Run(() => ReadLoopAsync(ct), CancellationToken.None);
+            var inputPump = WantsControl ? Task.Run(() => InputPumpAsync(ct), CancellationToken.None) : Task.CompletedTask;
             long? unavailableSince = null;
             var sentAny = false; // a fresh capture has no picture for a moment: only a pause after a frame is a real one
             try
@@ -513,17 +600,47 @@ public sealed class ScreenServer
                         try { changed = _source.Start(next, _rate.Current); }
                         catch (Exception e) when (e is not OperationCanceledException)
                         {
-                            server.Log($"Remote screen: can't capture the chosen screen: {e.Message}");
-                            End("screen unavailable");
-                            break;
+                            var fallback = o.Scope;
+                            if (next == fallback)
+                            {
+                                server.Log($"Remote screen: can't capture the chosen screen: {e.Message}");
+                                End("screen unavailable");
+                                break;
+                            }
+                            // A viewer's pick that can't be captured (unplugged): back to what the host shares.
+                            server.Log($"Remote screen: {Label(next)} is not available ({e.Message}) — showing {Label(fallback)}");
+                            lock (_choice) { _viewerChoice = null; _switchNote = null; }
+                            try { _source.Stop(); } catch { /* it never started */ }
+                            _source = server._sourceFactory();
+                            try { changed = _source.Start(fallback, _rate.Current); }
+                            catch (Exception again) when (again is not OperationCanceledException)
+                            {
+                                server.Log($"Remote screen: can't capture the chosen screen: {again.Message}");
+                                End("screen unavailable");
+                                break;
+                            }
+                            next = fallback;
                         }
                         var startedAt = SessionMs;
+                        _shownScope = next;
+                        if (Interlocked.Exchange(ref _switchNote, null) is { } note) server.Log($"Remote screen: {name}: {note}");
+                        lock (_control) _router?.SetArea(next); // lifts held input, then maps to the new monitor
                         SetWindow(changed);
                         await Send(changed);
                         _source.RequestKeyframe();
                         // The new source counts from 0 again: map it to now on the session clock, so time spent
                         // restarting the capture shows on the timeline (and stays in step with sound).
                         lock (_flow) { _inFlight.Clear(); _ptsBase = startedAt; _needKey = true; }
+                        if (WantsMonitors)
+                        {
+                            _listDirty = false; // this list is the newest state
+                            await Send(BuildList());
+                        }
+                    }
+                    if (_listDirty && WantsMonitors)
+                    {
+                        _listDirty = false;
+                        await Send(BuildList());
                     }
                     if (WindowFull)
                     {
@@ -541,6 +658,9 @@ public sealed class ScreenServer
                         {
                             server.Log($"Remote screen: picture paused for {name} — the screen is locked or can't be shown");
                             if (WantsPaused) await Send(new Paused(true));
+                            // Input must never reach a lock / UAC / sign-in screen: control stops and must be allowed again.
+                            _pictureMissing = true;
+                            StopControl("host screen locked");
                         }
                         unavailableSince ??= now;
                         _missingSince ??= server._time.GetTimestamp();
@@ -561,6 +681,7 @@ public sealed class ScreenServer
                         if (WantsPaused) await Send(new Paused(false));
                     }
                     sentAny = true;
+                    _pictureMissing = false;
                     unavailableSince = null;
                     _missingSince = null;
                     _picturePaused = false;
@@ -573,7 +694,164 @@ public sealed class ScreenServer
             catch (Exception e) when (e is IOException or ObjectDisposedException or SocketException) { End("connection lost"); }
             _loop.Cancel();
             try { await reader; } catch { }
+            try { await inputPump; } catch { }
         }
+
+        private static string Label(ScreenScope scope, IReadOnlyList<MonitorEntry>? list = null)
+        {
+            if (scope.MonitorIndex is not { } i) return "all monitors";
+            return list?.FirstOrDefault(m => m.Index == i)?.Name ?? $"Monitor {i + 1}";
+        }
+
+        private string Label(ScreenScope scope) => Label(scope, SafeMonitors());
+
+        private IReadOnlyList<MonitorEntry> SafeMonitors()
+        {
+            try { return server._monitors?.Invoke() ?? []; }
+            catch (Exception) { return []; }
+        }
+
+        private MonitorList BuildList()
+        {
+            var can = CanChoose;
+            MonitorEntry[] entries = can
+                ? SafeMonitors().Take(ScreenProtocol.MaxMonitors)
+                    .Select(m => m with { Name = m.Name.Length > ScreenProtocol.MaxMonitorName ? m.Name[..ScreenProtocol.MaxMonitorName] : m.Name })
+                    .ToArray()
+                : [];
+            return new MonitorList(entries, _shownScope.MonitorIndex ?? -1, can);
+        }
+
+        /// <summary>The host changed its scope or the "viewer may choose" setting.</summary>
+        public void OnHostPolicyChanged(bool restart)
+        {
+            lock (_choice)
+            {
+                if (!CanChoose) _viewerChoice = null;
+                var effective = Effective;
+                if (restart || effective != _shownScope) PendingScope = effective;
+                _listDirty = true;
+            }
+        }
+
+        /// <summary>A viewer's pick: allowed, a monitor that exists, not too soon after the last — else the current list
+        /// goes back so the viewer's picker shows the truth.</summary>
+        private void OnSelect(int index)
+        {
+            var now = NowMs;
+            var monitors = SafeMonitors();
+            lock (_choice)
+            {
+                var ok = CanChoose
+                         && (_lastSelectMs is not { } last || now - last >= SelectDebounceMs)
+                         && (index == -1 || monitors.Any(m => m.Index == index));
+                if (!ok)
+                {
+                    _listDirty = true;
+                    return;
+                }
+                _lastSelectMs = now;
+                _viewerChoice = index;
+                var scope = index < 0 ? ScreenScope.AllMonitors : new ScreenScope(index);
+                if (scope == _shownScope && PendingScope == null)
+                {
+                    _listDirty = true;
+                    return;
+                }
+                _switchNote = $"monitor switch → {Label(scope, monitors)}";
+                PendingScope = scope;
+            }
+        }
+
+        /// <summary>The host allowed control for this session. False if this viewer can't be given control now.</summary>
+        public bool StartControl()
+        {
+            if (!Streamed || !WantsControl || _pictureMissing || _loop.IsCancellationRequested) return false;
+            lock (_control)
+            {
+                if (_closed) return false;
+                if (_router?.Enabled == true) return true;
+                try { _router ??= new InputRouter(server._inputFactory!()); }
+                catch (Exception e)
+                {
+                    server.Log($"Remote screen: control can't start: {e.Message}");
+                    return false;
+                }
+                _router.Enable(_shownScope);
+            }
+            bool hotkey;
+            try { hotkey = server._guard?.Start() ?? true; }
+            catch (Exception) { hotkey = false; }
+            if (!hotkey) server.Log("Remote screen: the stop hotkey Ctrl+Alt+F12 is not available (another program uses it) — use Stop control on the banner");
+            SendQuietly(new ControlState(true, null));
+            server.Log($"Remote screen: control started by {name} ({ip})");
+            server.ActiveChanged?.Invoke();
+            return true;
+        }
+
+        /// <summary>Ends control: held keys and buttons are lifted, the viewer is told (unless the session is ending).</summary>
+        public void StopControl(string reason) => StopControl(reason, notify: true);
+
+        private void StopControl(string reason, bool notify)
+        {
+            lock (_control)
+            {
+                if (_router is not { Enabled: true } router) return;
+                router.Disable();
+            }
+            try { server._guard?.Stop(); } catch { /* best effort */ }
+            if (notify) SendQuietly(new ControlState(false, reason));
+            server.Log($"Remote screen: control stopped ({reason})");
+            server.ActiveChanged?.Invoke();
+        }
+
+        public void HostMouseMoved()
+        {
+            InputRouter? r;
+            lock (_control) r = _router;
+            r?.HostMouseMoved(NowMs);
+        }
+
+        private void OnInput(ScreenMessage m)
+        {
+            InputRouter? r;
+            lock (_control) r = _router;
+            if (r == null) return; // never allowed in this session: dropped
+            switch (r.Offer(m, NowMs))
+            {
+                case InputOffer.Flood:
+                    StopControl("too much input");
+                    break;
+                case InputOffer.Queued:
+                    if (_inputSignal.CurrentCount == 0) _inputSignal.Release();
+                    break;
+            }
+        }
+
+        /// <summary>Applies queued input (moves paced by the router). Separate from the reader so a slow injection never
+        /// holds up acks.</summary>
+        private async Task InputPumpAsync(CancellationToken ct)
+        {
+            try
+            {
+                while (!ct.IsCancellationRequested)
+                {
+                    InputRouter? r;
+                    lock (_control) r = _router;
+                    if (r?.Pump(NowMs) is { } wait) await _inputSignal.WaitAsync(TimeSpan.FromMilliseconds(wait), ct);
+                    else await _inputSignal.WaitAsync(ct);
+                }
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception e)
+            {
+                server.Log($"Remote screen: input failed: {e.GetType().Name}");
+                StopControl("host error");
+            }
+        }
+
+        private void SendQuietly(ScreenMessage m) =>
+            _ = Send(m).ContinueWith(t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
 
         /// <summary>Decides whether a frame goes out; if so records it in flight and returns its (monotonic) wire pts.</summary>
         private long? Admit(EncodedFrame frame)
@@ -650,6 +928,8 @@ public sealed class ScreenServer
                         case Ack a: OnAck(a.PtsMs); break;
                         case RequestKeyframe: _source?.RequestKeyframe(); break;
                         case Bye: End("viewer disconnected"); return;
+                        case SelectMonitor select: OnSelect(select.Index); break;
+                        case Pointer or Key or Protocol.ReleaseAll: OnInput(m); break;
                     }
                 }
             }
@@ -759,6 +1039,8 @@ public sealed class ScreenServer
         public async Task CleanupAsync()
         {
             _loop.Cancel();
+            lock (_control) _closed = true;
+            StopControl("session ended", notify: false); // lifts anything still held (Ctrl, a mouse button)
             await StopSoundAsync(sendState: false);
             if (_source != null)
             {

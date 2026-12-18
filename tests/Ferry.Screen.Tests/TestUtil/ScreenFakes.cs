@@ -22,6 +22,7 @@ public sealed class FakeScreenSource(FakeSourceLog log) : IScreenSource
     public VideoConfig Start(ScreenScope scope, int maxBitrate)
     {
         if (log.FailStart) throw new InvalidOperationException("no such monitor");
+        if (scope.MonitorIndex is { } m && log.FailScopes.ContainsKey(m)) throw new InvalidOperationException($"Monitor {m + 1} is not connected");
         if (log.Clock is { } clock)
         {
             if (!log.Starts.IsEmpty) clock.Advance(log.RestartDelay); // restarting capture takes time
@@ -52,6 +53,8 @@ public sealed class FakeSourceLog
     public readonly ConcurrentQueue<ScreenScope> Starts = new();
     public readonly ConcurrentQueue<int> Bitrates = new();
     public int Stops;
+    /// <summary>Monitors that can't be captured (Start throws for them).</summary>
+    public readonly ConcurrentDictionary<int, bool> FailScopes = new();
     public volatile bool Unavailable;
     public volatile bool FailStart;
     /// <summary>The desktop isn't showing (lock/UAC). Set together with <see cref="Unavailable"/> for a real lock.</summary>
@@ -92,6 +95,12 @@ public sealed class ScreenHost : IAsyncDisposable
     public ConcurrentQueue<string> Activity { get; } = new();
     public string Fingerprint { get; }
 
+    public RecordingInjector Input { get; } = new();
+    public FakeGuard Guard { get; } = new();
+    /// <summary>What the host reports as its monitors (two by default).</summary>
+    public List<MonitorEntry> Monitors { get; } =
+        [new(0, "Monitor 1 — 1920×1080 (main)", 1920, 1080, true), new(1, "Monitor 2 — 2560×1440", 2560, 1440, false)];
+
     public ScreenHost(Action<ScreenServerOptions>? configure = null, TimeProvider? time = null,
         Func<IScreenSource>? source = null, Func<IAudioSource>? audio = null)
     {
@@ -108,7 +117,8 @@ public sealed class ScreenHost : IAsyncDisposable
         configure?.Invoke(options);
         Options = options;
         Server = new ScreenServer(options, users, cert, Allowed, Codes, source ?? (() => new FakeScreenSource(Log)), Approver, time: time,
-            audioFactory: audio ?? (() => AudioLog.CreateFails ? throw new System.Runtime.InteropServices.COMException("audio service down") : new FakeAudioSource(AudioLog)));
+            audioFactory: audio ?? (() => AudioLog.CreateFails ? throw new System.Runtime.InteropServices.COMException("audio service down") : new FakeAudioSource(AudioLog)),
+            monitors: () => Monitors.ToList(), inputFactory: () => Input, guard: Guard);
         Server.Activity += m => Activity.Enqueue(m);
     }
 
@@ -125,6 +135,31 @@ public sealed class ScreenHost : IAsyncDisposable
         await Server.StopAsync();
         Dir.Dispose();
     }
+}
+
+/// <summary>Records injected input (thread-safe: the session's pump calls it).</summary>
+public sealed class RecordingInjector : IInputInjector
+{
+    private readonly Lock _gate = new();
+    private readonly List<string> _calls = [];
+    public IReadOnlyList<string> Calls { get { lock (_gate) return _calls.ToList(); } }
+    private void Add(string c) { lock (_gate) _calls.Add(c); }
+    public void SetArea(ScreenScope scope) => Add($"area {scope.MonitorIndex?.ToString() ?? "all"}");
+    public void Pointer(PointerAction action, int x, int y, MouseButton button, int delta) => Add($"{action} {button} {x},{y} {delta}");
+    public void Key(int vk, int scan, bool down, bool extended) => Add($"key {vk:X2} {(down ? "down" : "up")}");
+}
+
+public sealed class FakeGuard : IHostInputGuard
+{
+    public int Starts, Stops;
+    public bool HotkeyAvailable = true;
+    public bool Running => Volatile.Read(ref Starts) > Volatile.Read(ref Stops);
+    public event Action? StopRequested;
+    public event Action? LocalMouse;
+    public bool Start() { Interlocked.Increment(ref Starts); return HotkeyAvailable; }
+    public void Stop() => Interlocked.Increment(ref Stops);
+    public void PressHotkey() => StopRequested?.Invoke();
+    public void MoveLocalMouse() => LocalMouse?.Invoke();
 }
 
 /// <summary>Protocol-level viewer for host tests (the real ScreenClient comes in Task 4).</summary>
@@ -186,6 +221,13 @@ public sealed class RawViewer : IAsyncDisposable
             }
             if (m is Bye b) throw new IOException("bye: " + b.Reason);
         }
+    }
+
+    /// <summary>The next <typeparamref name="T"/> (frames acked and skipped; any other message fails the test).</summary>
+    public async Task<T> NextAsync<T>() where T : ScreenMessage
+    {
+        var m = await NextNonFrameAsync();
+        return Assert.IsType<T>(m);
     }
 
     /// <summary>The next message that isn't a frame (frames are acked and skipped).</summary>

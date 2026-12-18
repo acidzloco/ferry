@@ -17,11 +17,27 @@ public static class ScreenProtocol
 
     /// <summary>Largest <see cref="Audio"/> payload (an Opus frame is at most 1275 bytes).</summary>
     public const int MaxAudioBytes = 4096;
+
+    /// <summary>In <see cref="Hello.Features"/>: the viewer understands <see cref="MonitorList"/> and may send
+    /// <see cref="SelectMonitor"/>. The host never announces it: its first MonitorList tells the viewer.</summary>
+    public const string FeatureMonitors = "monitors";
+
+    /// <summary>In <see cref="Hello.Features"/>: the viewer understands <see cref="ControlState"/> and may send
+    /// <see cref="Pointer"/>, <see cref="Key"/> and <see cref="ReleaseAll"/> — only while the host allows control.</summary>
+    public const string FeatureControl = "control";
+
+    /// <summary>Most monitors a <see cref="MonitorList"/> carries, and the longest name in it.</summary>
+    public const int MaxMonitors = 16, MaxMonitorName = 64;
+
+    /// <summary>Pointer coordinates are normalised to 0..MaxCoordinate over the picture being shown.</summary>
+    public const int MaxCoordinate = 65535;
 }
 
 public enum MessageType : byte
 {
     Hello = 1, AuthChallenge, AuthResponse, AuthResult, Waiting, VideoConfig, Frame, RequestKeyframe, Ack, Bye, Paused, AudioState, Audio,
+    // Remote screen v2 (feature-flagged; numbers above never change).
+    MonitorList, SelectMonitor, ControlState, Pointer, Key, ReleaseAll,
 }
 
 /// <summary>One message on the screen channel. Only <see cref="Frame"/> carries a binary payload.</summary>
@@ -108,6 +124,55 @@ public sealed record AudioState(bool On, string Codec = "opus", int SampleRate =
 public sealed record Audio(long PtsMs, [property: JsonIgnore] ReadOnlyMemory<byte> Data) : ScreenMessage
 {
     public override MessageType Type => MessageType.Audio;
+}
+
+/// <param name="Index">The host's capture index (the same as <c>ScreenScope.MonitorIndex</c>).</param>
+public sealed record MonitorEntry(int Index, string Name, int Width, int Height, bool Primary);
+
+/// <summary>Host → viewer (only to viewers with <see cref="ScreenProtocol.FeatureMonitors"/>): the monitors the viewer
+/// may pick from, which one is shown (−1 = all) and whether picking is allowed right now.</summary>
+public sealed record MonitorList(MonitorEntry[] Monitors, int Selected, bool CanChoose) : ScreenMessage
+{
+    public override MessageType Type => MessageType.MonitorList;
+}
+
+/// <summary>Viewer → host: show this monitor (−1 = all). The host answers with a <see cref="MonitorList"/>.</summary>
+public sealed record SelectMonitor(int Index) : ScreenMessage
+{
+    public override MessageType Type => MessageType.SelectMonitor;
+}
+
+/// <summary>Host → viewer (only to viewers with <see cref="ScreenProtocol.FeatureControl"/>): control is allowed for
+/// this session, or stopped (with the reason).</summary>
+public sealed record ControlState(bool Allowed, string? Reason) : ScreenMessage
+{
+    public override MessageType Type => MessageType.ControlState;
+}
+
+public enum PointerAction { Move, Down, Up, Wheel, HWheel }
+
+public enum MouseButton { Left, Right, Middle, X1, X2 }
+
+/// <summary>Viewer → host while control is allowed.</summary>
+/// <param name="X">0..<see cref="ScreenProtocol.MaxCoordinate"/> across the picture being shown.</param>
+/// <param name="Delta">Wheel movement (120 = one notch); 0 for other actions.</param>
+public sealed record Pointer(PointerAction Action, int X, int Y, MouseButton Button, int Delta) : ScreenMessage
+{
+    public override MessageType Type => MessageType.Pointer;
+}
+
+/// <summary>Viewer → host while control is allowed: a Windows virtual-key goes down or up.</summary>
+/// <param name="Scan">0 = the host derives it from <paramref name="Vk"/> with its own keyboard layout.</param>
+/// <param name="Extended">Arrows, Home/End, PgUp/PgDn, Insert/Delete, right Ctrl/Alt, numpad Enter/divide…</param>
+public sealed record Key(int Vk, int Scan, bool Down, bool Extended) : ScreenMessage
+{
+    public override MessageType Type => MessageType.Key;
+}
+
+/// <summary>Viewer → host: lift every key and button held for this viewer (focus lost, pointer left).</summary>
+public sealed record ReleaseAll : ScreenMessage
+{
+    public override MessageType Type => MessageType.ReleaseAll;
 }
 
 /// <summary>The peer broke the protocol (size, type, JSON or version). The connection must be closed.</summary>

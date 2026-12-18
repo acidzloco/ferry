@@ -90,4 +90,11 @@ public sealed class ScreenServerOptions
     public bool ShareSound { get; set; }
     /// <summary>False only to model a host from before sound in tests.</summary>
     public bool SendAudio { get; set; } = true;
+    /// <summary>"Viewer may choose monitor": a viewer may pick a monitor while <see cref="Scope"/> is all monitors (the
+    /// host's own choice is the upper bound). Read live; change it through <see cref="ScreenServer.SetViewerMayChooseMonitor"/>.</summary>
+    public bool ViewerMayChooseMonitor { get; set; }
+    /// <summary>False only to model a host from before the monitor picker in tests.</summary>
+    public bool SendMonitors { get; set; } = true;
+    /// <summary>False only to model a host from before input control in tests.</summary>
+    public bool SendControl { get; set; } = true;
 }

@@ -1,4 +1,4 @@
-# Ferry for Android — client v0.11.0 (design, draft for owner review)
+# Ferry for Android — client v0.11.0 (design, approved 2026-12-18)
 
 Owner brief 2026-12-18 (roadmap Phase 4, "Android client first, server later, still ONE app"). Workflow as before:
 this doc → owner review → plan → one native session, test-first → one fresh Opus reviewer on the whole branch → owner
@@ -339,3 +339,21 @@ queue row is shown on small screens; the log retention size on the phone.
 9. `Ferry.Android` stays out of `Ferry.sln`/CI so desktop builds don't need the workload.
 10. No Devices-tab launch buttons, no QR site import, no server, no Push in 0.11.0.
 11. Device check page replaces instrumented tests.
+
+## 13. Owner approval and additions (2026-12-18)
+
+Approved: all 11 calls as written; minSdk 30 (no phone older than Android 11). Added by the owner:
+1. **SAF upload source without seek / "rw":** an upload whose phone-side source can't seek restarts from 0 (like a
+   server without APPE); it never just fails. With a test.
+2. **Back button:** in the viewer it closes the session; in Files it goes up one folder; at a root it switches back to
+   the Sites tab, and on Sites it exits cleanly. Never a hang.
+3. **FTPS session-reuse failure** (FileZilla Server's default and similar) shows a clear message in the UI, not the
+   raw error.
+4. **Fixed build command:** `dotnet build src/Ferry.Android -c Release`; the test APK goes to
+   `publish\android-0.11.0\Ferry-0.11.0.apk` with its SHA-256 next to it.
+5. **(Gemini) `CompositeFileSystem`** rejects `..` segments, NUL/control characters and absolute or drive-rooted paths
+   inside `saf:` paths too: nothing escapes a granted tree.
+
+Prerequisites done by the owner: SDK 10.0.405, `platforms;android-36` + `build-tools;36.0.0`, `ANDROID_HOME=C:\Android\sdk`
+(user env); `dotnet workload install android` is installing (owner confirms before the first APK build).
+

@@ -25,11 +25,11 @@
                     </Border>
                     <Button Content="⋮" Background="Transparent" Padding="0">
                       <Button.Flyout>
-                        <MenuFlyout>
-                          <MenuItem Header="Edit" Command="{Binding $parent[ItemsControl].((vm:SitesViewModel)DataContext).EditCommand}"
-                                    CommandParameter="{Binding}" />
-                          <MenuItem Header="Delete" Command="{Binding $parent[ItemsControl].((vm:SitesViewModel)DataContext).DeleteCommand}"
-                                    CommandParameter="{Binding}" />
+                        <!-- The menu lives in a popup outside the page's visual tree, so a $parent[...] binding finds
+                             nothing there: the page's commands are handed to the items when the menu opens. -->
+                        <MenuFlyout Opening="OnCardMenuOpening">
+                          <MenuItem Header="Edit" Tag="edit" CommandParameter="{Binding}" />
+                          <MenuItem Header="Delete" Tag="delete" CommandParameter="{Binding}" />
                         </MenuFlyout>
                       </Button.Flyout>
                     </Button>

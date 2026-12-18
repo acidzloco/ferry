@@ -21,6 +21,9 @@ Android, more: [phone storage](docs/screenshots/android-files-phone.png) · [que
 More: [Server](docs/screenshots/server.png) · [Sites](docs/screenshots/sites.png) · [Settings](docs/screenshots/settings.png) ·
 AI helpers: [Settings](docs/screenshots/settings-ai.png) · [approval](docs/screenshots/ai-approval.png) · [Overview](docs/screenshots/overview-ai-on.png)
 
+**New here? Start with the [user guide](docs/USER-GUIDE.md)** (PC setup, phone setup, remote screen, PS5 push, AI helpers,
+troubleshooting).
+
 ## Get it / build it
 
 ```

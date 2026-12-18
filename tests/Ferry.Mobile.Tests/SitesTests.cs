@@ -30,6 +30,31 @@ public class SitesTests
     }
 
     [AvaloniaFact]
+    public async Task The_card_menu_edits_and_deletes_the_site()
+    {
+        using var platform = new FakePlatform();
+        var app = Ui.Compose(platform);
+        app.Sites.Save("Trading PC", new ConnectionProfile("192.168.1.31", 2121, Protocol.Ftp, "ferry"), kind: SiteKind.PC);
+        app.SitesPage.Reload();
+        var w = Ui.Phone(app);
+        var more = Ui.Buttons(Card(w, "Trading PC")).Single(b => b.Content as string == "⋮");
+
+        Ui.Tap(Ui.Item(Ui.OpenMenu(more), "Edit"));
+        var editor = Assert.IsType<SiteEditorSheet>(app.Dialogs.Top);
+        Assert.Equal("Edit site", editor.Title);
+        Assert.Equal("192.168.1.31", editor.Editor.Host);
+        app.Dialogs.CancelTop();
+
+        Ui.Tap(Ui.Item(Ui.OpenMenu(more), "Delete"));
+        var confirm = Assert.IsType<ConfirmSheet>(app.Dialogs.Top);
+        confirm.YesCommand.Execute(null);
+        await Task.Yield();
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Assert.Empty(app.Sites.Sites);
+        Assert.Empty(app.SitesPage.Sites);
+    }
+
+    [AvaloniaFact]
     public void A_ps5_card_has_browse_but_no_screen_button()
     {
         using var platform = new FakePlatform();

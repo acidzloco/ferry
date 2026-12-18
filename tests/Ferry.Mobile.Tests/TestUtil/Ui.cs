@@ -25,6 +25,27 @@ public static class Ui
         return w;
     }
 
+    /// <summary>Opens a button's ⋮ menu the way a tap does and returns its items as shown.</summary>
+    public static IReadOnlyList<MenuItem> OpenMenu(Button button)
+    {
+        var flyout = Assert.IsType<MenuFlyout>(button.Flyout);
+        flyout.ShowAt(button);
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Assert.True(flyout.IsOpen);
+        return [.. flyout.Items.OfType<MenuItem>()];
+    }
+
+    /// <summary>Taps a menu item (its Click, which runs its Command). A Command binding that didn't resolve inside the
+    /// flyout popup is null and a real tap does nothing — that fails here.</summary>
+    public static void Tap(MenuItem item)
+    {
+        Assert.True(item.Command != null, $"'{item.Header}' has no command: its binding didn't resolve in the menu.");
+        item.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+    }
+
+    public static MenuItem Item(IReadOnlyList<MenuItem> items, string header) => items.Single(i => (i.Header as string) == header);
+
     public static IReadOnlyList<string> Texts(Visual root) =>
         [.. root.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text ?? "")];
 

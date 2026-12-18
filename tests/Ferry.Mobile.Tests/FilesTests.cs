@@ -8,6 +8,7 @@ using Ferry.Core.Tests.TestUtil;
 using Ferry.Core.Transfer;
 using Ferry.Mobile.Tests.TestUtil;
 using Ferry.Mobile.ViewModels;
+using Ferry.Mobile.Services;
 
 namespace Ferry.Mobile.Tests;
 
@@ -51,6 +52,49 @@ public class FilesTests
         await files.OpenSiteAsync(site);
         Assert.True(files.Connection.IsConnected);
         return site;
+    }
+
+    [AvaloniaFact]
+    public async Task Every_item_in_the_files_menu_does_its_job_when_tapped()
+    {
+        using var platform = new FakePlatform();
+        platform.FakeStorage.Trees.Add(new GrantedTree("k1", FakeSafDocuments.Tree, "Download"));
+        using (var w0 = platform.FakeStorage.Docs.Create(FakeSafDocuments.Tree, "root", "a.txt", false) is { } d
+            ? platform.FakeStorage.Docs.Open(FakeSafDocuments.Tree, d.Id, SafOpen.Write) : null) w0!.Write([1]);
+        var app = Ui.Compose(platform);
+        app.FilesPage.ShowPhone = true;
+        await app.FilesPage.Phone.NavigateAsync("saf:k1");
+        var w = Ui.Host(new Ferry.Mobile.Views.FilesView { DataContext = app.FilesPage });
+        var more = Ui.Buttons(w).Single(b => b.Content as string == "⋮");
+
+        Ui.Tap(Ui.Item(Ui.OpenMenu(more), "New folder"));
+        var prompt = Assert.IsType<PromptSheet>(app.Dialogs.Top);
+        prompt.Text = "clips";
+        prompt.OkCommand.Execute(null);
+        await Until(() => platform.FakeStorage.Docs.Names().Contains("clips"));
+
+        await Until(() => app.FilesPage.Phone.Entries.Any(e => e.Name == "a.txt"));
+        app.FilesPage.Phone.Selected.Add(app.FilesPage.Phone.Entries.Single(e => e.Name == "a.txt"));
+        Ui.Tap(Ui.Item(Ui.OpenMenu(more), "Rename"));
+        var rename = Assert.IsType<PromptSheet>(app.Dialogs.Top);
+        rename.Text = "b.txt";
+        rename.OkCommand.Execute(null);
+        await Until(() => platform.FakeStorage.Docs.Names().Contains("b.txt"));
+
+        await Until(() => app.FilesPage.Phone.Entries.Any(e => e.Name == "b.txt"));
+        app.FilesPage.Phone.Selected.Clear();
+        app.FilesPage.Phone.Selected.Add(app.FilesPage.Phone.Entries.Single(e => e.Name == "b.txt"));
+        Ui.Tap(Ui.Item(Ui.OpenMenu(more), "Delete"));
+        Assert.IsType<ConfirmSheet>(app.Dialogs.Top).YesCommand.Execute(null);
+        await Until(() => !platform.FakeStorage.Docs.Names().Contains("b.txt"));
+
+        platform.FakeStorage.Docs.Create(FakeSafDocuments.Tree, "root", "new.txt", false);
+        Ui.Tap(Ui.Item(Ui.OpenMenu(more), "Refresh"));
+        await Until(() => app.FilesPage.Phone.Entries.Any(e => e.Name == "new.txt"));
+
+        platform.FakeStorage.NextPick = new GrantedTree("k2", FakeSafDocuments.Tree + "/2", "DCIM");
+        Ui.Tap(Ui.Item(Ui.OpenMenu(more), "Add folder…"));
+        await Until(() => platform.FakeStorage.Trees.Count == 2);
     }
 
     [AvaloniaFact]

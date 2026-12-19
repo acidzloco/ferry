@@ -9,7 +9,7 @@ V2.0 (below). The rest of the triage stands.
 
 ## Done
 - **v0.12.0**: tag v0.12.0 = `4e6420f`, GitHub release 2026-12-18 with 6 assets; release digests match
-  `publish/win-x64-0.12.0`. Remote screen v2: viewer-side monitor picker, input control behind a per-session Allow
+  `publish/win-x64-0.12.0` (Ferry.exe, ferry-mcp.exe) and `publish/android-0.12.0` (the APK). Remote screen v2: viewer-side monitor picker, input control behind a per-session Allow
   (never saved; host banner in `RemoteScreenViewModel`; stop hotkey Ctrl+Alt+F12 in `HostInputGuard`).
 
 ## v0.12.x — backlog items (numbers as in the roadmap spec)
@@ -23,8 +23,9 @@ V2.0 (below). The rest of the triage stands.
    nothing from config or a site passed to a shell. Note: the app path is read from HKCU first; HKCU is user-writable,
    but that is the same-user threat as any other local malware, accepted.
 2. **Remote screen v2** — done in v0.12.0.
-3. **Viewer sound level** — design `../superpowers/specs/2026-12-18-viewer-sound-level-design.md`, approved
-   2026-12-19, range 0–400 % (+12 dB). Next: plan → build as v0.12.1.
+3. **Viewer sound level** — design `../superpowers/specs/2026-12-18-viewer-sound-level-design.md`, still a
+   draft. Open: the range — 0–200 % (+6 dB, as drafted) or 0–400 % (+12 dB, DeepSeek's suggestion: a host at 10–20 %
+   volume is −14 to −20 dB). Plan only after the owner picks.
 4. **Phone touch control.** The wire format already carries everything the gestures need — `MouseButton { Left,
    Right, Middle, X1, X2 }` and `PointerAction { Move, Down, Up, Wheel, HWheel }` (`src/Ferry.Screen/Protocol/
    ScreenMessage.cs`) — so no protocol change. Lock the gestures in the design (Gemini): tap = left click, two-finger
@@ -41,9 +42,9 @@ V2.0 (below). The rest of the triage stands.
   - rare duplicate queue entry on Pause→Resume with 2+ connections.
 
   Gemini: clean state-machine shutdown now, or it gets harder to debug under QUIC.
-- AUDIT.md's other four security deferreds — **Claude's proposal, owner to decide**:
+- AUDIT.md's other four security deferreds — Claude's proposal, Gemini and DeepSeek agree:
   - into v0.13 (small, security): kick a renamed/removed user's live sessions; rate-limit the activity line for refused
-    untrusted connections; approval dialog shows the stored device name and sign-in method, not the self-reported name;
+    untrusted connections (per address plus a global cap); approval dialog shows the stored device name and sign-in method, not the self-reported name;
   - stays deferred (UX only): editing the per-account caps (8 sessions / 2 addresses) in the UI.
 - LAN discovery (mDNS `_ferry._tcp`) for PC and phone; PS5 stays manual.
 - QR / short-code pairing on the existing P-256 device key.

@@ -32,6 +32,10 @@ public sealed partial class ScreenViewerViewModel : ObservableObject, IAsyncDisp
     private readonly Action<string> _savePin;
     private readonly TimeProvider _time;
     private readonly Action<bool>? _saveMuted;
+    private readonly Action<int>? _saveVolume;
+    private int _volumePending; // 1 = a level change not saved yet (Interlocked: the timer and closing both flush)
+    private bool _volumeScheduled;
+    private bool _ready;
     private readonly Func<IAudioOutput>? _createAudio;
     private readonly ScreenAudio? _audio;
     private readonly Lock _soundGate = new();
@@ -61,7 +65,7 @@ public sealed partial class ScreenViewerViewModel : ObservableObject, IAsyncDisp
 
     public ScreenViewerViewModel(ScreenViewerTarget target, Func<string?, IScreenConnection> connect, Func<IScreenDecoder> createDecoder,
         IDialogService dialogs, IUiDispatcher ui, Action<string> savePin, TimeProvider? time = null,
-        Action<bool>? saveMuted = null, Func<IAudioOutput>? createAudio = null, ILog? log = null)
+        Action<bool>? saveMuted = null, Func<IAudioOutput>? createAudio = null, ILog? log = null, Action<int>? saveVolume = null)
     {
         _target = target;
         _connect = connect;
@@ -71,11 +75,14 @@ public sealed partial class ScreenViewerViewModel : ObservableObject, IAsyncDisp
         _savePin = savePin;
         _time = time ?? TimeProvider.System;
         _saveMuted = saveMuted;
+        _saveVolume = saveVolume;
         _createAudio = createAudio;
         _log = log ?? NullLog.Instance;
         _audio = createAudio == null ? null : new ScreenAudio(_time);
         IsMuted = target.Muted;
+        SoundLevel = SoundGain.Clamp(target.Volume);
         Title = $"{target.Title} — screen";
+        _ready = true;
     }
 
     public string Title { get; }
@@ -113,6 +120,40 @@ public sealed partial class ScreenViewerViewModel : ObservableObject, IAsyncDisp
     {
         IsMuted = !IsMuted;
         _saveMuted?.Invoke(IsMuted);
+    }
+
+    public const int SaveVolumeDebounceMs = 1000;
+
+    /// <summary>Sound level for this site, 0–200 %, remembered (saved once a drag settles, and on close). Independent
+    /// of Mute: 0 % is quiet, not muted.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SoundLevelText))]
+    public partial int SoundLevel { get; set; }
+
+    public string SoundLevelText => $"Sound level {SoundLevel} %";
+
+    partial void OnSoundLevelChanged(int value)
+    {
+        var level = SoundGain.Clamp(value);
+        if (level != value) { SoundLevel = level; return; }
+        if (_audio != null) _audio.LevelPercent = level;
+        if (!_ready || _saveVolume == null) return;
+        Volatile.Write(ref _volumePending, 1);
+        if (_volumeScheduled) return; // the scheduled save picks up the latest level
+        _volumeScheduled = true;
+        _ = Task.Delay(TimeSpan.FromMilliseconds(SaveVolumeDebounceMs), _time, _life.Token).ContinueWith(_ => _ui.Post(() =>
+        {
+            _volumeScheduled = false;
+            FlushVolume();
+        }), TaskContinuationOptions.OnlyOnRanToCompletion);
+    }
+
+    [RelayCommand]
+    private void ResetSoundLevel() => SoundLevel = SoundGain.Default;
+
+    private void FlushVolume()
+    {
+        if (Interlocked.Exchange(ref _volumePending, 0) == 1) _saveVolume?.Invoke(SoundLevel);
     }
 
     /// <summary>A decoded picture for the window, raised on the UI thread (only the newest if the UI falls behind).</summary>
@@ -585,6 +626,7 @@ public sealed partial class ScreenViewerViewModel : ObservableObject, IAsyncDisp
     public async ValueTask DisposeAsync()
     {
         if (Interlocked.Exchange(ref _disposed, 1) == 1) return;
+        FlushVolume(); // a level changed inside the debounce is still saved, once
         if (_input is { } input)
         {
             _input = null;

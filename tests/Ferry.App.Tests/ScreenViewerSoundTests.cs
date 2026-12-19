@@ -63,18 +63,20 @@ public class ScreenViewerSoundTests
         public FakeConnection Connection { get; } = new();
         public FakeAudioOutput Output { get; }
         public List<bool> SavedMuted { get; } = [];
+        public List<int> SavedVolume { get; } = [];
         public RecordingLog Log { get; } = new();
         public int Shown;
         public ScreenViewerViewModel Vm { get; }
         private readonly OpusFrameEncoder _encoder = new();
         private long _pts;
 
-        public Rig(bool muted = false, bool noDevice = false, IUiDispatcher? ui = null, int decoderLagMs = 0, Exception? startError = null)
+        public Rig(bool muted = false, bool noDevice = false, IUiDispatcher? ui = null, int decoderLagMs = 0, Exception? startError = null,
+            int volume = 100)
         {
             Output = new FakeAudioOutput { NoDevice = noDevice, StartError = startError };
-            Vm = new ScreenViewerViewModel(new ScreenViewerTarget("Rig 4090", "10.0.0.5", 2122, null, "ali", "rahsia123", muted),
+            Vm = new ScreenViewerViewModel(new ScreenViewerTarget("Rig 4090", "10.0.0.5", 2122, null, "ali", "rahsia123", muted, volume),
                 _ => Connection, () => decoderLagMs == 0 ? new FakeDecoder() : new LaggingDecoder(decoderLagMs), new FakeDialogs(), ui ?? new ImmediateDispatcher(), _ => { }, Clock,
-                SavedMuted.Add, () => Output, Log);
+                SavedMuted.Add, () => Output, Log, saveVolume: v => { lock (SavedVolume) SavedVolume.Add(v); });
             Vm.FrameReady += _ => Interlocked.Increment(ref Shown);
         }
 
@@ -132,6 +134,107 @@ public class ScreenViewerSoundTests
         await rig.StepAsync();
         Assert.Contains(rig.Output.Pull(), s => s != 0);
         await rig.Vm.DisposeAsync();
+    }
+
+    private static async Task<int> PeakAsync(Rig rig, int steps = 20)
+    {
+        var peak = 0;
+        for (var i = 0; i < steps; i++)
+        {
+            await rig.StepAsync();
+            peak = Math.Max(peak, rig.Output.Pull().Max(s => Math.Abs((int)s)));
+        }
+        return peak;
+    }
+
+    private static int[] Saved(Rig rig) { lock (rig.SavedVolume) return [.. rig.SavedVolume]; }
+
+    [Fact]
+    public async Task Level_from_the_site_reaches_the_sound()
+    {
+        var full = new Rig();
+        var half = new Rig(volume: 50);
+        foreach (var r in new[] { full, half }) { await r.Vm.StartAsync(); r.Connection.RaiseAudioState(new AudioState(true)); }
+        Assert.Equal(50, half.Vm.SoundLevel);
+        var a = await PeakAsync(full);
+        var b = await PeakAsync(half);
+        Assert.True(a > 1000, $"full rig played ({a})");
+        Assert.InRange(b, a * 0.45, a * 0.55);
+        await full.Vm.DisposeAsync();
+        await half.Vm.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task Level_is_saved_once_after_the_debounce()
+    {
+        var rig = new Rig();
+        await rig.Vm.StartAsync();
+        rig.Vm.SoundLevel = 120;
+        rig.Clock.Advance(TimeSpan.FromMilliseconds(100));
+        rig.Vm.SoundLevel = 150;
+        rig.Clock.Advance(TimeSpan.FromMilliseconds(100));
+        rig.Vm.SoundLevel = 180;
+        await Task.Delay(50, TestContext.Current.CancellationToken);
+        Assert.Empty(Saved(rig)); // a drag doesn't write the sites file every step
+        rig.Clock.Advance(TimeSpan.FromMilliseconds(ScreenViewerViewModel.SaveVolumeDebounceMs));
+        await UntilAsync(() => Saved(rig).Length > 0);
+        Assert.Equal([180], Saved(rig));
+        await rig.Vm.DisposeAsync();
+        Assert.Equal([180], Saved(rig)); // nothing pending: closing saves nothing more
+    }
+
+    [Fact]
+    public async Task Closing_inside_the_debounce_saves_once()
+    {
+        var rig = new Rig();
+        await rig.Vm.StartAsync();
+        rig.Vm.SoundLevel = 150;
+        rig.Clock.Advance(TimeSpan.FromMilliseconds(300));
+        await rig.Vm.DisposeAsync();
+        Assert.Equal([150], Saved(rig));
+        rig.Clock.Advance(TimeSpan.FromMilliseconds(2000));
+        await Task.Delay(50, TestContext.Current.CancellationToken);
+        Assert.Equal([150], Saved(rig)); // the cancelled timer doesn't save it again
+    }
+
+    [Fact]
+    public async Task Unchanged_level_is_not_saved_on_close()
+    {
+        var rig = new Rig(volume: 130);
+        await rig.Vm.StartAsync();
+        await rig.Vm.DisposeAsync();
+        Assert.Empty(Saved(rig));
+    }
+
+    [Fact]
+    public async Task Level_and_mute_stay_independent()
+    {
+        var full = new Rig();
+        var rig = new Rig();
+        foreach (var r in new[] { full, rig }) { await r.Vm.StartAsync(); r.Connection.RaiseAudioState(new AudioState(true)); }
+        var reference = await PeakAsync(full);
+        rig.Vm.ToggleMuteCommand.Execute(null);
+        rig.Vm.SoundLevel = 150;
+        Assert.Equal(0, await PeakAsync(rig, 5)); // muted stays silent at any level
+        Assert.Equal([true], rig.SavedMuted);
+        rig.Vm.ToggleMuteCommand.Execute(null);
+        Assert.True(await PeakAsync(rig) > reference, "unmuted plays at the new, louder level");
+        Assert.Equal([true, false], rig.SavedMuted);
+        Assert.Equal(150, rig.Vm.SoundLevel);
+        await full.Vm.DisposeAsync();
+        await rig.Vm.DisposeAsync();
+    }
+
+    [Fact]
+    public void Level_text_and_reset()
+    {
+        var rig = new Rig(volume: 150);
+        Assert.Equal("Sound level 150 %", rig.Vm.SoundLevelText);
+        rig.Vm.ResetSoundLevelCommand.Execute(null);
+        Assert.Equal(100, rig.Vm.SoundLevel);
+        Assert.Equal("Sound level 100 %", rig.Vm.SoundLevelText);
+        rig.Vm.SoundLevel = 999;
+        Assert.Equal(200, rig.Vm.SoundLevel); // clamped
     }
 
     [Fact]

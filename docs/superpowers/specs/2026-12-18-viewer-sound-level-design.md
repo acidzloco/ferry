@@ -1,6 +1,7 @@
 # Viewer sound level — design (v0.12.1)
 
-Status: draft for owner approval, 2026-12-18. Roadmap v0.12 backlog item 3.
+Status: approved 2026-12-19 with range 0–400 % (+12 dB) — owner's range as reported by DeepSeek's 2026-12-18 notes,
+confirmed by the owner's go to proceed. Roadmap v0.12 backlog item 3.
 
 ## Why
 
@@ -25,7 +26,8 @@ the viewer cannot fix this without changing the host.
 
 ## Goals
 
-- A **Sound level** control on the viewer: 0–200 %, default 100 %.
+- A **Sound level** control on the viewer: 0–400 %, default 100 %. 200 % (+6 dB) is not enough for a host whose
+  Windows volume is kept low for an external amp, hence up to 400 % (+12 dB).
 - Above 100 %, loud peaks are **softly limited** instead of clipping hard.
 - At 100 %, the sound is **bit-for-bit** what it is today.
 - Desktop viewer and phone viewer, both in 0.12.1.
@@ -62,17 +64,17 @@ the viewer cannot fix this without changing the host.
 
 ### Gain and limiter (`Ferry.Screen/Viewer/ScreenAudio.cs`)
 
-- New `public int LevelPercent { get; set; }`, clamped to 0–200, default 100. Lock-free read on the audio thread
+- New `public int LevelPercent { get; set; }`, clamped to 0–400, default 100. Lock-free read on the audio thread
   (volatile int).
 - In `Read`, after `_buffer.Read(...)`:
   - **100:** return untouched (exact passthrough, no float round-trip).
   - **0–99:** `s * g` with `g = p / 100`, rounded, no limiter needed.
-  - **101–200:** `s * g`, then a stateless soft limiter per sample. Below the knee (0.8 of full scale) nothing
+  - **101–400:** `s * g`, then a stateless soft limiter per sample. Below the knee (0.8 of full scale) nothing
     changes. Above it, `y = knee + (1 − knee) · tanh((|x| − knee) / (1 − knee))` with the sign kept, then clamp to
     the int16 range. It is stateless, so there's no attack/release pumping and no extra latency.
 - **Smooth level changes:** ramp `g` from the old to the new value over one `Read` call (linear across the buffer),
   so a slider drag doesn't click.
-- **Mapping:** linear percent → amplitude (200 % = +6 dB). Builder's call: keep it linear; the label shows the
+- **Mapping:** linear percent → amplitude (200 % = +6 dB, 400 % = +12 dB). Builder's call: keep it linear; the label shows the
   percent.
 
 ### State: saved per site, like Mute
@@ -105,7 +107,7 @@ on every connect. It also follows the existing Mute pattern, so there's no new c
 ### Tests (headless, no host/protocol touched)
 
 - `ScreenAudio`: 100 % is bit-exact; 50 % halves (±1 rounding); 0 % gives all zeros; 200 % on quiet input doubles
-  exactly below the knee; full-scale input at 200 % never leaves int16 and is monotonic (louder in = louder or
+  exactly below the knee; 400 % on quiet input quadruples below the knee; full-scale input at 400 % never leaves int16 and is monotonic (louder in = louder or
   equal out); the ramp gives no step larger than one ramp step at the buffer start; changing the level doesn't
   touch `OffsetMs` / `QueuedMs`.
 - `ScreenViewerViewModel`: the level from the target reaches `ScreenAudio`; a change calls `saveVolume` once after
@@ -115,14 +117,14 @@ on every connect. It also follows the existing Mute pattern, so there's no new c
 
 ### Owner check (real hardware, short)
 
-Host volume low (like the amp setup) → viewer at 200 % is louder and a loud song doesn't crackle. 100 % sounds like
+Host volume low (like the amp setup) → viewer at 400 % is louder and a loud song doesn't crackle. 100 % sounds like
 0.12.0. The slider survives a reconnect. Phone: same, plus the volume keys still work.
 
 ## Later (not in 0.12.1)
 
 - **Host "Send at full level"** (off by default): when the endpoint has software volume
   (`QueryHardwareSupport` without the volume flag), divide the captured float by the master volume scalar before
-  Opus. Skip when hardware volume, muted, or below ~1 %. This is the real fix if +6 dB on the viewer isn't enough.
+  Opus. Skip when hardware volume, muted, or below ~1 %. This is the real fix if +12 dB on the viewer isn't enough.
   It needs its own design (it changes every viewer's sound).
 
 ## Left to the builder

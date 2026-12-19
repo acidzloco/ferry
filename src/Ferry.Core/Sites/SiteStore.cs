@@ -83,8 +83,12 @@ public sealed class SiteStore
         Update(id, s => s with { ProfileWithoutSecret = s.ProfileWithoutSecret with { PinnedFingerprint = fingerprint } });
 
     /// <summary>Remote screen port and/or pinned certificate (null leaves a value as it is).</summary>
-    public void UpdateScreen(Guid id, int? port = null, string? fingerprint = null, bool? muted = null) =>
-        Update(id, s => s with { ScreenPort = port ?? s.ScreenPort, ScreenFingerprint = fingerprint ?? s.ScreenFingerprint, ScreenMuted = muted ?? s.ScreenMuted });
+    public void UpdateScreen(Guid id, int? port = null, string? fingerprint = null, bool? muted = null, int? volume = null) =>
+        Update(id, s => s with
+        {
+            ScreenPort = port ?? s.ScreenPort, ScreenFingerprint = fingerprint ?? s.ScreenFingerprint,
+            ScreenMuted = muted ?? s.ScreenMuted, ScreenVolume = volume ?? s.ScreenVolume,
+        });
 
     /// <summary>A PS5 site's push settings.</summary>
     public void UpdatePush(Guid id, string? stagingFolder, string pushTarget, bool enabled, bool verifyReadBack) =>

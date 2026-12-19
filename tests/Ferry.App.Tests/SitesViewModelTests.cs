@@ -173,7 +173,7 @@ public class SitesViewModelTests
         var site = store.Save("Rig 4090", new ConnectionProfile("192.168.1.20", 2121, Protocol.FtpsExplicit, "ali", "rahsia123", PinnedFingerprint: "FT:P0"));
         store.UpdateScreen(site.Id, port: 2200);
         var opened = new List<(ScreenViewerTarget Target, Action<string> SavePin, Action<bool> SaveMuted)>();
-        var vm = new SitesViewModel(store, new FakeDialogs(), (target, savePin, saveMuted) => opened.Add((target, savePin, saveMuted)));
+        var vm = new SitesViewModel(store, new FakeDialogs(), (target, savePin, saveMuted, _) => opened.Add((target, savePin, saveMuted)));
         Assert.True(vm.CanViewScreen);
 
         vm.ViewScreenCommand.Execute(vm.Sites.Single());
@@ -197,7 +197,7 @@ public class SitesViewModelTests
         store.Save("Rig 4090", new ConnectionProfile("192.168.1.20", 2121, Protocol.FtpsExplicit, "ali", "rahsia123"));
         store.Save("Laptop", new ConnectionProfile("192.168.1.21", 2121, Protocol.FtpsExplicit, "ali", "rahsia123"));
         var opened = new List<(ScreenViewerTarget Target, Action<bool> SaveMuted)>();
-        var vm = new SitesViewModel(store, new FakeDialogs(), (target, _, saveMuted) => opened.Add((target, saveMuted)));
+        var vm = new SitesViewModel(store, new FakeDialogs(), (target, _, saveMuted, _) => opened.Add((target, saveMuted)));
         var rig = vm.Sites.Single(r => r.Name == "Rig 4090");
 
         vm.ViewScreenCommand.Execute(rig);
@@ -211,6 +211,42 @@ public class SitesViewModelTests
         Assert.False(opened[2].Target.Muted); // per site
     }
 
+    [Fact]
+    public void Screen_level_is_remembered_per_site()
+    {
+        using var dir = new TempDir();
+        var store = new SiteStore(dir.Combine("sites.json"), new InMemorySecretStore());
+        store.Save("Rig 4090", new ConnectionProfile("192.168.1.20", 2121, Protocol.FtpsExplicit, "ali", "rahsia123"));
+        store.Save("Laptop", new ConnectionProfile("192.168.1.21", 2121, Protocol.FtpsExplicit, "ali", "rahsia123"));
+        var opened = new List<(ScreenViewerTarget Target, Action<int> SaveVolume)>();
+        var vm = new SitesViewModel(store, new FakeDialogs(), (target, _, _, saveVolume) => opened.Add((target, saveVolume)));
+
+        vm.ViewScreenCommand.Execute(vm.Sites.Single(r => r.Name == "Rig 4090"));
+        Assert.Equal(100, opened[0].Target.Volume); // a new site starts at 100 %
+        opened[0].SaveVolume(150);
+        Assert.Equal(150, new SiteStore(dir.Combine("sites.json"), new InMemorySecretStore()).Sites.Single(s => s.Name == "Rig 4090").ScreenVolume);
+
+        vm.ViewScreenCommand.Execute(vm.Sites.Single(r => r.Name == "Rig 4090"));
+        Assert.Equal(150, opened[1].Target.Volume);
+        vm.ViewScreenCommand.Execute(vm.Sites.Single(r => r.Name == "Laptop"));
+        Assert.Equal(100, opened[2].Target.Volume); // per site
+    }
+
+    [Theory]
+    [InlineData(999, 200)]
+    [InlineData(-5, 0)]
+    public void Out_of_range_saved_level_is_clamped_when_opening(int saved, int opens)
+    {
+        using var dir = new TempDir();
+        var store = new SiteStore(dir.Combine("sites.json"), new InMemorySecretStore());
+        var site = store.Save("Rig 4090", new ConnectionProfile("192.168.1.20", 2121, Protocol.FtpsExplicit, "ali", "rahsia123"));
+        store.UpdateScreen(site.Id, volume: saved); // as if sites.json was edited by hand
+        ScreenViewerTarget? target = null;
+        var vm = new SitesViewModel(store, new FakeDialogs(), (t, _, _, _) => target = t);
+        vm.ViewScreenCommand.Execute(vm.Sites.Single());
+        Assert.Equal(opens, target!.Volume);
+    }
+
     [Theory]
     [InlineData(SiteKind.PC, true)]
     [InlineData(SiteKind.Other, true)]
@@ -221,7 +257,7 @@ public class SitesViewModelTests
         using var dir = new TempDir();
         var store = new SiteStore(dir.Combine("sites.json"), new InMemorySecretStore());
         store.Save("Device", new ConnectionProfile("192.168.1.20", 2121, Protocol.Ftp, "u"), kind: kind);
-        var vm = new SitesViewModel(store, new FakeDialogs(), (_, _, _) => { });
+        var vm = new SitesViewModel(store, new FakeDialogs(), (_, _, _, _) => { });
         Assert.Equal(shown, vm.Sites.Single().CanViewScreen);
         Assert.False(new SitesViewModel(store, new FakeDialogs()).Sites.Single().CanViewScreen); // no viewer on this device
     }

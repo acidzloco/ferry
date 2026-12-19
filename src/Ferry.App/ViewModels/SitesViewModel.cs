@@ -37,7 +37,7 @@ public sealed partial class SitesViewModel : ObservableObject
 {
     private readonly SiteStore _store;
     private readonly IDialogService _dialogs;
-    private readonly Action<ScreenViewerTarget, Action<string>, Action<bool>>? _viewScreen;
+    private readonly Action<ScreenViewerTarget, Action<string>, Action<bool>, Action<int>>? _viewScreen;
     private readonly Func<Guid, Task>? _dropAiSite;
     private readonly bool _pushAvailable;
 
@@ -45,7 +45,7 @@ public sealed partial class SitesViewModel : ObservableObject
     /// <param name="dropAiSite">An AI site was unticked, moved to another folder or deleted: close its AI connection and
     /// cancel its queued AI transfers.</param>
     /// <param name="pushAvailable">False on the phone: the editor hides Push / staging / AI and saving leaves them as they are.</param>
-    public SitesViewModel(SiteStore store, IDialogService dialogs, Action<ScreenViewerTarget, Action<string>, Action<bool>>? viewScreen = null,
+    public SitesViewModel(SiteStore store, IDialogService dialogs, Action<ScreenViewerTarget, Action<string>, Action<bool>, Action<int>>? viewScreen = null,
         Func<Guid, Task>? dropAiSite = null, bool pushAvailable = true)
     {
         _pushAvailable = pushAvailable;
@@ -141,8 +141,10 @@ public sealed partial class SitesViewModel : ObservableObject
         if (_viewScreen == null || row == null || Current(row) is not { } site) return;
         var profile = _store.Resolve(site);
         var target = new ScreenViewerTarget(site.Name, profile.Host, site.ScreenPort, site.ScreenFingerprint,
-            string.IsNullOrEmpty(profile.User) ? null : profile.User, profile.Password, site.ScreenMuted);
-        _viewScreen(target, pin => _store.UpdateScreen(site.Id, fingerprint: pin), muted => _store.UpdateScreen(site.Id, muted: muted));
+            string.IsNullOrEmpty(profile.User) ? null : profile.User, profile.Password, site.ScreenMuted,
+            Math.Clamp(site.ScreenVolume, 0, 200)); // a hand-edited file can't open the viewer outside 0–200 %
+        _viewScreen(target, pin => _store.UpdateScreen(site.Id, fingerprint: pin), muted => _store.UpdateScreen(site.Id, muted: muted),
+            volume => _store.UpdateScreen(site.Id, volume: volume));
     }
 
     private static string? NullIfEmpty(string s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();

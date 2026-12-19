@@ -72,7 +72,7 @@ public sealed class AppServices
         var main = new MainViewModel(
             browse,
             serverVm,
-            new SitesViewModel(sites, dialogs, decoder == null || showViewer == null ? null : (target, savePin, saveMuted) =>
+            new SitesViewModel(sites, dialogs, decoder == null || showViewer == null ? null : (target, savePin, saveMuted, _) =>
             {
                 var trust = new DialogCertificateTrust(dialogs);
                 showViewer(new ScreenViewerViewModel(target,

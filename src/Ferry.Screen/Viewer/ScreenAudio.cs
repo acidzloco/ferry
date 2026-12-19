@@ -17,6 +17,12 @@ public sealed class ScreenAudio(TimeProvider time)
     private short[]? _spare;
 
     public int OutputLatencyMs { get; set; }
+
+    /// <summary>The viewer's sound level, 0–200 % (<see cref="SoundGain"/>), applied after the jitter buffer so sync
+    /// never sees it. Read lock-free by the audio thread; a change ramps over the next read.</summary>
+    public int LevelPercent { get => _level; set => _level = SoundGain.Clamp(value); }
+    private volatile int _level = SoundGain.Default;
+    private int _applied = SoundGain.Default;
     public bool Playing { get; private set; }
     public int OffsetMs { get { lock (_gate) return _sync.OffsetMs; } }
     public bool OverCap { get { lock (_gate) return _sync.OverCap; } }
@@ -80,6 +86,9 @@ public sealed class ScreenAudio(TimeProvider time)
             var now = Now + OutputLatencyMs;
             _buffer.Read(stereo, now, Conceal);
             if (_buffer.TakeUnderrun()) _sync.Underrun(now);
+            var level = _level;
+            SoundGain.Apply(stereo, _applied, level);
+            _applied = level;
             return stereo.Length;
         }
     }

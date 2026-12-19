@@ -23,9 +23,8 @@ V2.0 (below). The rest of the triage stands.
    nothing from config or a site passed to a shell. Note: the app path is read from HKCU first; HKCU is user-writable,
    but that is the same-user threat as any other local malware, accepted.
 2. **Remote screen v2** — done in v0.12.0.
-3. **Viewer sound level** — design `../superpowers/specs/2026-12-18-viewer-sound-level-design.md`, still a
-   draft. Open: the range — 0–200 % (+6 dB, as drafted) or 0–400 % (+12 dB, DeepSeek's suggestion: a host at 10–20 %
-   volume is −14 to −20 dB). Plan only after the owner picks.
+3. **Viewer sound level** — design `../superpowers/specs/2026-12-18-viewer-sound-level-design.md`, approved
+   2026-12-19 with 0–200 % (+6 dB). If that is not enough in practice, the next step is the spec's "Later" host gain.
 4. **Phone touch control.** The wire format already carries everything the gestures need — `MouseButton { Left,
    Right, Middle, X1, X2 }` and `PointerAction { Move, Down, Up, Wheel, HWheel }` (`src/Ferry.Screen/Protocol/
    ScreenMessage.cs`) — so no protocol change. Lock the gestures in the design (Gemini): tap = left click, two-finger

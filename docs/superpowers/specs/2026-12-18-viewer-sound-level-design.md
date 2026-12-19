@@ -1,6 +1,6 @@
 # Viewer sound level — design (v0.12.1)
 
-Status: draft for owner approval, 2026-12-18. Roadmap v0.12 backlog item 3.
+Status: approved by the owner 2026-12-19, range 0–200 % as drafted. Roadmap v0.12 backlog item 3.
 
 ## Why
 

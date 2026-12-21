@@ -28,6 +28,7 @@ public partial class ScreenViewerWindow : Window
         PictureHost.PointerReleased += OnPointerReleased;
         PictureHost.PointerWheelChanged += OnWheel;
         PictureHost.PointerExited += (_, _) => _vm?.PointerLeft();
+        SoundLevelSlider.DoubleTapped += (_, _) => _vm?.ResetSoundLevelCommand.Execute(null);
         // Tunnel: the header's buttons never see a key that went to the host.
         AddHandler(KeyDownEvent, OnKey, RoutingStrategies.Tunnel);
         AddHandler(KeyUpEvent, OnKey, RoutingStrategies.Tunnel);

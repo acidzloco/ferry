@@ -430,4 +430,48 @@ public class ScreenViewerSoundTests
         window.Close();
         await UntilAsync(() => rig.Output.Disposed);
     }
+
+    [AvaloniaFact]
+    public async Task Sound_level_slider_shows_with_sound_and_sits_right_of_mute()
+    {
+        var rig = new Rig(ui: new AvaloniaUiDispatcher());
+        await rig.Vm.StartAsync();
+        var window = new ScreenViewerWindow { DataContext = rig.Vm, Width = 480, Height = 320 };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(window.SoundLevelSlider.IsEffectivelyVisible);
+        rig.Connection.RaiseAudioState(new AudioState(true));
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(window.SoundLevelSlider.IsEffectivelyVisible);
+        var bar = (Visual)window.StatusLine.Parent!;
+        var muteRight = window.MuteButton.TranslatePoint(new Point(window.MuteButton.Bounds.Width, 0), bar)!.Value.X;
+        var sliderLeft = window.SoundLevelSlider.TranslatePoint(new Point(0, 0), bar)!.Value.X;
+        var refreshLeft = window.RefreshButton.TranslatePoint(new Point(0, 0), bar)!.Value.X;
+        Assert.True(sliderLeft >= muteRight && sliderLeft < refreshLeft, "slider sits between Mute and Refresh");
+        Assert.Equal((0, 200), (window.SoundLevelSlider.Minimum, window.SoundLevelSlider.Maximum));
+        window.SoundLevelSlider.Value = 150;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(150, rig.Vm.SoundLevel);
+        Assert.Equal("Sound level 150 %", Avalonia.Controls.ToolTip.GetTip(window.SoundLevelSlider));
+        Assert.True(window.StatusLine.Bounds.Right <= window.MuteButton.TranslatePoint(new Point(0, 0), bar)!.Value.X + 0.5);
+        window.Close();
+        await UntilAsync(() => rig.Output.Disposed);
+    }
+
+    [AvaloniaFact]
+    public async Task Double_click_resets_the_level_to_100()
+    {
+        var rig = new Rig(ui: new AvaloniaUiDispatcher(), volume: 150);
+        await rig.Vm.StartAsync();
+        var window = new ScreenViewerWindow { DataContext = rig.Vm, Width = 480, Height = 320 };
+        window.Show();
+        rig.Connection.RaiseAudioState(new AudioState(true));
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(150, window.SoundLevelSlider.Value);
+        window.SoundLevelSlider.RaiseEvent(new Avalonia.Input.TappedEventArgs(Avalonia.Input.InputElement.DoubleTappedEvent, null!));
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(100, rig.Vm.SoundLevel);
+        window.Close();
+        await UntilAsync(() => rig.Output.Disposed);
+    }
 }

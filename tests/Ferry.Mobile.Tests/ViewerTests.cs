@@ -109,10 +109,16 @@ public class ViewerTests
         connection.Pause(false);
         Dispatcher.UIThread.RunJobs();
 
+        var slider = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(w).OfType<Avalonia.Controls.Slider>().Single(c => c.Name == "SoundLevelSlider");
+        Assert.False(slider.IsEffectivelyVisible); // no sound, no level
         connection.RaiseAudioState(new AudioState(true));
         await Until(() => viewer.HasSound);
         w.UpdateLayout();
         Assert.Contains("Mute", Ui.ButtonTexts(w));
+        Assert.True(slider.IsEffectivelyVisible);
+        Assert.Equal(200, slider.Maximum);
+        slider.Value = 50;
+        Assert.Equal(50, viewer.SoundLevel);
 
         connection.End(new ScreenEndedException("stopped"));
         await Until(() => viewer.State == ViewerState.Ended);

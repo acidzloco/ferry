@@ -176,7 +176,8 @@ PC. Switching to another window lifts any keys you were holding on the host.
   picture only.
 - Viewer: the sound plays in step with the picture ("sync wins": it waits for its picture, at most 400 ms; past that
   it runs slightly ahead and the log says so). The header has a **Mute** button (remembered per site; a new site
-  starts unmuted) and the status line reads e.g. "sound 60 ms behind". No sound device on the viewer → the picture
+  starts unmuted), a **Sound level** slider 0–200 % next to it (remembered per site, 100 % = unchanged, soft limiter
+  above 100 %, double-click = 100 %; not Mute) and the status line reads e.g. "sound 60 ms behind". No sound device on the viewer → the picture
   still streams and the status says "no sound device".
 - Locked screen / UAC: the sound stops with the picture. Plugging in headphones on the host mid-session moves the
   capture to them. Sound goes over the same encrypted connection as the picture (Opus, 96 kbit/s); nothing is saved.
@@ -416,6 +417,8 @@ host mouse priority, lock, old 0.11 peers both ways, phone picker without contro
 - [ ] Win+L with sound playing → sound stops with the picture; unlock → both come back together.
 - [ ] Switch *Share sound* off mid-session → sound stops, the corner notice drops "· with sound"; on again → back.
 - [ ] Viewer Mute → silent at once; close and reopen the site → still muted; another site → unmuted.
+- [ ] Host Windows volume low → viewer Sound level 200 % is clearly louder, a loud song doesn't crackle; 100 % sounds
+  like before; close and reopen the site → same level; another site → 100 %. Phone: same, volume keys still work.
 - [ ] Viewer PC with its speakers disabled (no output device) → picture streams, status says "no sound device".
 - [ ] Unplug or plug headphones on the viewer mid-session → sound moves to the new default device, picture unaffected.
 - [ ] Watch with sound for 2 hours (clock drift between the PCs) → still audible and the status stays "… ms behind".

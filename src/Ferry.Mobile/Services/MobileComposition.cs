@@ -35,7 +35,7 @@ public sealed class MobileComposition
         _connect = connect ?? ((host, port, pin) => CreateScreenClient(platform, Dialogs, DeviceName, host, port, pin, Settings.TouchControl));
         PhoneStorage = new PhoneStorage(platform.Storage, () => Settings);
         PhoneStorage.Changed += () => UpdateSettings(PhoneStorage.Pruned);
-        SitesPage = new SitesViewModel(Sites, Dialogs, ViewScreen, pushAvailable: false);
+        SitesPage = new SitesViewModel(Sites, Dialogs, ViewScreen, pushAvailable: false, launcher: platform.Launcher);
         Ticker = ticker ?? new AvaloniaTicker();
         FilesPage = new FilesViewModel(Sites, Dialogs, Ticker, () => new AppSettings(), PhoneFiles, platform.Storage,
             () => Settings.DefaultDownloadRoot, Ui);

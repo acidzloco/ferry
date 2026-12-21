@@ -41,6 +41,10 @@
                             Command="{Binding $parent[ItemsControl].((vm:SitesViewModel)DataContext).ConnectCommand}" CommandParameter="{Binding}" />
                     <Button Content="Screen" IsVisible="{Binding CanViewScreen}"
                             Command="{Binding $parent[ItemsControl].((vm:SitesViewModel)DataContext).ViewScreenCommand}" CommandParameter="{Binding}" />
+                    <Button Content="{Binding PlayLabel}" IsVisible="{Binding HasPlay}"
+                            Command="{Binding $parent[ItemsControl].((vm:SitesViewModel)DataContext).LaunchPlayCommand}" CommandParameter="{Binding}" />
+                    <Button Content="RustDesk" IsVisible="{Binding HasRustDesk}"
+                            Command="{Binding $parent[ItemsControl].((vm:SitesViewModel)DataContext).LaunchRustDeskCommand}" CommandParameter="{Binding}" />
                   </StackPanel>
                 </Grid>
               </Border>

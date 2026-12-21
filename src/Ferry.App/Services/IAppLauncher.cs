@@ -4,7 +4,7 @@ using Microsoft.Win32;
 namespace Ferry.App.Services;
 
 /// <summary>Apps Ferry can start for "Play". Ferry never bundles or downloads them.</summary>
-public enum LaunchApp { Moonlight, ChiakiNg, PsRemotePlay }
+public enum LaunchApp { Moonlight, ChiakiNg, PsRemotePlay, RustDesk, PxPlay }
 
 /// <summary>Finds and starts an installed app (fakes in tests).</summary>
 public interface IAppLauncher
@@ -39,6 +39,16 @@ public sealed class AppLauncher : IAppLauncher
             {
                 Path.Combine(Env("LocalAppData"), "Programs", "chiaki-ng", "chiaki.exe"),
                 Path.Combine(Env("ProgramFiles"), "chiaki-ng", "chiaki.exe"),
+            }),
+            LaunchApp.RustDesk => ("rustdesk.exe", new[]
+            {
+                Path.Combine(Env("ProgramFiles"), "RustDesk", "rustdesk.exe"),
+                Path.Combine(Env("LocalAppData"), "Programs", "RustDesk", "rustdesk.exe"),
+            }),
+            LaunchApp.PxPlay => ("PXPlay.exe", new[]
+            {
+                Path.Combine(Env("LocalAppData"), "Programs", "PXPlay", "PXPlay.exe"),
+                Path.Combine(Env("ProgramFiles"), "PXPlay", "PXPlay.exe"),
             }),
             _ => ("RemotePlay.exe", new[]
             {

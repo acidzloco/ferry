@@ -7,12 +7,25 @@ using Ferry.Core.Sites;
 
 namespace Ferry.App.ViewModels;
 
-public sealed class SiteRowViewModel(Site site, bool screenViewer = false)
+public sealed class SiteRowViewModel(Site site, bool screenViewer = false, LaunchApp? playApp = null,
+    string? playPath = null, string? rustDeskPath = null)
 {
     public Site Site { get; } = site;
 
     /// <summary>View screen is offered: this device can show a remote screen and the site's kind can host one.</summary>
     public bool CanViewScreen { get; } = screenViewer && SiteKinds.HasScreen(site.Kind);
+    public string? PlayPath { get; } = playPath;
+    public bool HasPlay => PlayPath != null;
+    public string PlayLabel => playApp switch
+    {
+        LaunchApp.Moonlight => "Moonlight",
+        LaunchApp.ChiakiNg => "chiaki-ng",
+        LaunchApp.PxPlay => "PXPlay",
+        LaunchApp.PsRemotePlay => "PS Remote Play",
+        _ => "Play",
+    };
+    public string? RustDeskPath { get; } = rustDeskPath;
+    public bool HasRustDesk => RustDeskPath != null;
     public string Name => Site.Name;
     public string Folder => Site.Folder ?? "";
     public string Address
@@ -40,19 +53,21 @@ public sealed partial class SitesViewModel : ObservableObject
     private readonly Action<ScreenViewerTarget, Action<string>, Action<bool>, Action<int>>? _viewScreen;
     private readonly Func<Guid, Task>? _dropAiSite;
     private readonly bool _pushAvailable;
+    private readonly IAppLauncher _launcher;
 
     /// <param name="viewScreen">Opens a remote-screen viewer (target, save-the-pin, save-the-mute); null where viewing isn't available.</param>
     /// <param name="dropAiSite">An AI site was unticked, moved to another folder or deleted: close its AI connection and
     /// cancel its queued AI transfers.</param>
     /// <param name="pushAvailable">False on the phone: the editor hides Push / staging / AI and saving leaves them as they are.</param>
     public SitesViewModel(SiteStore store, IDialogService dialogs, Action<ScreenViewerTarget, Action<string>, Action<bool>, Action<int>>? viewScreen = null,
-        Func<Guid, Task>? dropAiSite = null, bool pushAvailable = true)
+        Func<Guid, Task>? dropAiSite = null, bool pushAvailable = true, IAppLauncher? launcher = null)
     {
         _pushAvailable = pushAvailable;
         _store = store;
         _dialogs = dialogs;
         _viewScreen = viewScreen;
         _dropAiSite = dropAiSite;
+        _launcher = launcher ?? NoAppLauncher.Instance;
         Reload();
     }
 
@@ -65,7 +80,36 @@ public sealed partial class SitesViewModel : ObservableObject
         Sites.Clear();
         foreach (var s in _store.Sites.OrderBy(s => s.Folder ?? "", StringComparer.OrdinalIgnoreCase)
                      .ThenBy(s => s.Name, StringComparer.OrdinalIgnoreCase))
-            Sites.Add(new SiteRowViewModel(s, _viewScreen != null));
+        {
+            var (playApp, playPath) = FindPlayApp(s.Kind);
+            var rustDesk = s.Kind == SiteKind.PC ? _launcher.Find(LaunchApp.RustDesk) : null;
+            Sites.Add(new SiteRowViewModel(s, _viewScreen != null, playApp, playPath, rustDesk));
+        }
+    }
+
+    private (LaunchApp?, string?) FindPlayApp(SiteKind kind)
+    {
+        LaunchApp[] candidates = kind switch
+        {
+            SiteKind.PC => [LaunchApp.Moonlight],
+            SiteKind.PS5 => [LaunchApp.ChiakiNg, LaunchApp.PxPlay, LaunchApp.PsRemotePlay],
+            _ => [],
+        };
+        foreach (var app in candidates)
+            if (_launcher.Find(app) is { } path) return (app, path);
+        return (null, null);
+    }
+
+    [RelayCommand]
+    private void LaunchPlay(SiteRowViewModel row)
+    {
+        if (row.PlayPath is { } path) _launcher.Launch(path);
+    }
+
+    [RelayCommand]
+    private void LaunchRustDesk(SiteRowViewModel row)
+    {
+        if (row.RustDeskPath is { } path) _launcher.Launch(path);
     }
 
     [RelayCommand]

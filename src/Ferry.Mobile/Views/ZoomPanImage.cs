@@ -140,6 +140,13 @@ public sealed class ZoomPanImage : Control
         _pinchUsed = false;
     }
 
+    private Point ToUnzoomed(Point viewPos)
+    {
+        if (Zoom <= 1) return viewPos;
+        var mid = new Point(Bounds.Width / 2, Bounds.Height / 2);
+        return mid + (viewPos - mid - Offset) / Zoom;
+    }
+
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
@@ -156,9 +163,10 @@ public sealed class ZoomPanImage : Control
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
-        if (ControlActive && !_moved && !_pinchUsed && Zoom <= 1)
+        if (ControlActive && !_moved && !_pinchUsed)
         {
-            var pos = e.GetPosition(this);
+            var pos = ToUnzoomed(e.GetPosition(this));
+            PointerInput?.Invoke(PointerAction.Move, pos.X, pos.Y, Bounds.Width, Bounds.Height, Ferry.Screen.Protocol.MouseButton.Left);
             PointerInput?.Invoke(PointerAction.Down, pos.X, pos.Y, Bounds.Width, Bounds.Height, Ferry.Screen.Protocol.MouseButton.Left);
             PointerInput?.Invoke(PointerAction.Up, pos.X, pos.Y, Bounds.Width, Bounds.Height, Ferry.Screen.Protocol.MouseButton.Left);
         }

@@ -27,6 +27,7 @@ public partial class ViewerView : UserControl
         };
         RightClickButton.Click += (_, _) => SendRightClick();
         KeyboardButton.Click += (_, _) => ToggleKeyboard();
+        KeyWinButton.Click += (_, _) => TapVk(0x5B, extended: true);
         KeyEscButton.Click += (_, _) => TapVk(0x1B);
         KeyTabButton.Click += (_, _) => TapVk(0x09);
         KeyBkspButton.Click += (_, _) => TapVk(0x08);
@@ -60,14 +61,14 @@ public partial class ViewerView : UserControl
         if (TouchKeyboardBar.IsVisible) TouchKeyBox.Focus();
     }
 
-    private void TapVk(int vk)
+    private void TapVk(int vk, bool extended = false)
     {
         if (_vm is not { IsControlAllowed: true } vm) return;
         // Touch-screen key buttons work without requiring a prior pointer hover.
         vm.PointerInput(PointerAction.Move, _lastTouch?.X ?? Picture.Bounds.Width / 2, _lastTouch?.Y ?? Picture.Bounds.Height / 2,
             Picture.Bounds.Width, Picture.Bounds.Height);
-        vm.KeyInput(vk, false, true);
-        vm.KeyInput(vk, false, false);
+        vm.KeyInput(vk, extended, true);
+        vm.KeyInput(vk, extended, false);
     }
 
     private void OnBoxKey(object? sender, KeyEventArgs e)

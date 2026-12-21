@@ -33,12 +33,13 @@
     <views:ZoomPanImage x:Name="Picture" Grid.Row="1" ControlActive="{Binding IsControlAllowed}" />
     <Border x:Name="TouchKeyboardBar" Grid.Row="1" VerticalAlignment="Bottom" IsVisible="False"
             Background="{DynamicResource Ferry.Sidebar}" Padding="8,6">
-      <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto" ColumnSpacing="4">
+      <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="4">
         <TextBox x:Name="TouchKeyBox" PlaceholderText="Type to host…" />
-        <Button x:Name="KeyEscButton" Grid.Column="1" Content="Esc" />
-        <Button x:Name="KeyTabButton" Grid.Column="2" Content="Tab" />
-        <Button x:Name="KeyBkspButton" Grid.Column="3" Content="Bksp" />
-        <Button x:Name="KeyEnterButton" Grid.Column="4" Content="Enter" />
+        <Button x:Name="KeyWinButton" Grid.Column="1" Content="Win" />
+        <Button x:Name="KeyEscButton" Grid.Column="2" Content="Esc" />
+        <Button x:Name="KeyTabButton" Grid.Column="3" Content="Tab" />
+        <Button x:Name="KeyBkspButton" Grid.Column="4" Content="Bksp" />
+        <Button x:Name="KeyEnterButton" Grid.Column="5" Content="Enter" />
       </Grid>
     </Border>
     <TextBlock Grid.Row="1" Text="{Binding StatusText}" IsVisible="{Binding !IsStreaming}" Margin="24"

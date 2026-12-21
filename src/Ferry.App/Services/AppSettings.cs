@@ -43,6 +43,8 @@ public sealed class ScreenSettings
     /// <summary>A viewer may pick which monitor it sees, while this PC shares all monitors. Off by default.
     /// (Input control is never saved: it is allowed per session only.)</summary>
     public bool ViewerMayChooseMonitor { get; set; }
+    /// <summary>Auto-allow input for paired devices in AllowedDevices on reconnect (unattended access; off by default).</summary>
+    public bool AutoAllowInput { get; set; }
 }
 
 public sealed class ServerSettings

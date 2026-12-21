@@ -588,6 +588,8 @@ public sealed class ScreenServer
 
             var reader = Task.Run(() => ReadLoopAsync(ct), CancellationToken.None);
             var inputPump = WantsControl ? Task.Run(() => InputPumpAsync(ct), CancellationToken.None) : Task.CompletedTask;
+            if (o.AutoAllowControlForAllowedDevices && paired != null && response.Method == "key" && WantsControl)
+                StartControl();
             long? unavailableSince = null;
             var sentAny = false; // a fresh capture has no picture for a moment: only a pause after a frame is a real one
             try

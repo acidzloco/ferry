@@ -101,4 +101,6 @@ public sealed class ScreenServerOptions
     public bool SendMonitors { get; set; } = true;
     /// <summary>False only to model a host from before input control in tests.</summary>
     public bool SendControl { get; set; } = true;
+    /// <summary>Auto-allow control on connect for paired devices in AllowedDevices (unattended access; off by default).</summary>
+    public bool AutoAllowControlForAllowedDevices { get; set; }
 }

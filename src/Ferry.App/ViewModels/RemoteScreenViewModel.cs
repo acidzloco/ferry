@@ -82,6 +82,7 @@ public sealed partial class RemoteScreenViewModel : ObservableObject, IAsyncDisp
         ShareSound = s.ShareSound;
         SendFullSoundLevel = s.SendFullSoundLevel;
         ViewerMayChooseMonitor = s.ViewerMayChooseMonitor;
+        AutoAllowControl = s.AutoAllowInput;
         _loading = false;
         ReloadDevices();
         RefreshStatus();
@@ -122,6 +123,9 @@ public sealed partial class RemoteScreenViewModel : ObservableObject, IAsyncDisp
 
     /// <summary>"Allow control for this session": never saved, off again at the start of every session.</summary>
     [ObservableProperty] public partial bool AllowControl { get; set; }
+
+    /// <summary>"Auto-allow control for allowed devices": saved; paired devices get control on reconnect.</summary>
+    [ObservableProperty] public partial bool AutoAllowControl { get; set; }
 
     /// <summary>The viewing device controls the mouse and keyboard right now.</summary>
     [ObservableProperty] public partial bool IsControlled { get; private set; }
@@ -221,6 +225,13 @@ public sealed partial class RemoteScreenViewModel : ObservableObject, IAsyncDisp
         if (_options != null) _server?.SetViewerMayChooseMonitor(value);
     }
 
+    partial void OnAutoAllowControlChanged(bool value)
+    {
+        if (_loading) return;
+        Save(s => s.AutoAllowInput = value);
+        if (_options != null) _options.AutoAllowControlForAllowedDevices = value;
+    }
+
     partial void OnAllowControlChanged(bool value)
     {
         if (_syncingControl) return;
@@ -307,7 +318,7 @@ public sealed partial class RemoteScreenViewModel : ObservableObject, IAsyncDisp
         _options = new ScreenServerOptions
         {
             Port = Port, Mode = Mode, Scope = Scope(), ShareSound = ShareSound, SendFullSoundLevel = SendFullSoundLevel,
-            ViewerMayChooseMonitor = ViewerMayChooseMonitor,
+            ViewerMayChooseMonitor = ViewerMayChooseMonitor, AutoAllowControlForAllowedDevices = AutoAllowControl,
         };
         if (_trust != null) _options.Trust = _trust;
         ConfigureOptions?.Invoke(_options);

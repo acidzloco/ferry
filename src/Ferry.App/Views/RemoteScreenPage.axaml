@@ -111,6 +111,9 @@
         <StackPanel Spacing="6">
           <TextBlock Classes="cardTitle" Text="Allowed devices" />
           <TextBlock Classes="meta" Text="Devices you chose to always allow. Remove one to make it ask (or need a code) again." TextWrapping="Wrap" />
+          <CheckBox x:Name="AutoAllowControlBox" Content="Auto-allow control for allowed devices (unattended)"
+                    IsChecked="{Binding AutoAllowControl}" Margin="0,2,0,0" />
+          <TextBlock Classes="meta" Text="Paired devices above get mouse &amp; keyboard control on reconnect without clicking Allow. Ctrl+Alt+F12 stops it at once." TextWrapping="Wrap" />
           <TextBlock Classes="meta" Text="None yet." IsVisible="{Binding !Devices.Count}" />
           <ItemsControl x:Name="ScreenDevicesList" ItemsSource="{Binding Devices}">
             <ItemsControl.ItemTemplate>

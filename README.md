@@ -448,6 +448,10 @@ host mouse priority, lock, old 0.11 peers both ways, phone picker without contro
 15. A cloud folder (Drive / Nextcloud) as the download folder: download, kill Wi-Fi halfway → restarts from 0 and the
     file in the cloud app is complete. Android 16 phone: Back on Sites (predictive Back) exits cleanly.
 
+## Credits
+
+Built with **3bros** (Claude, Gemini, DeepSeek).
+
 ## License
 
 MIT — see [LICENSE](LICENSE). Third-party components keep their own licences; see

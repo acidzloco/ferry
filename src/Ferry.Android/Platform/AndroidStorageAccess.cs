@@ -27,7 +27,9 @@ public sealed class AndroidStorageAccess : IStorageAccess
         Documents = new AndroidSafDocuments(_resolver);
         MainActivity.Resumed += () => Changed?.Invoke(); // back from the picker, system settings or the All-files page
         // An SD card in or out: its folders leave or come back (PhoneStorage leaves out a folder whose top can't be found).
-        if (context.GetSystemService(Context.StorageService) is StorageManager sm && context.MainExecutor is { } main)
+        if (OperatingSystem.IsAndroidVersionAtLeast(30)
+            && context.GetSystemService(Context.StorageService) is StorageManager sm
+            && context.MainExecutor is { } main)
             sm.RegisterStorageVolumeCallback(main, new VolumeCallback(() => Changed?.Invoke()));
     }
 
@@ -75,11 +77,11 @@ public sealed class AndroidStorageAccess : IStorageAccess
         Changed?.Invoke();
     }
 
-    public bool AllFilesGranted => AEnvironment.IsExternalStorageManager;
+    public bool AllFilesGranted => OperatingSystem.IsAndroidVersionAtLeast(30) && AEnvironment.IsExternalStorageManager;
 
     public void RequestAllFiles()
     {
-        if (MainActivity.Current is not { } activity) return;
+        if (!OperatingSystem.IsAndroidVersionAtLeast(30) || MainActivity.Current is not { } activity) return;
         var pkg = AUri.Parse("package:" + _context.PackageName);
         var intent = new Intent(Settings.ActionManageAppAllFilesAccessPermission, pkg);
         if (intent.ResolveActivity(_context.PackageManager!) == null) intent = new Intent(Settings.ActionManageAllFilesAccessPermission);
@@ -89,7 +91,7 @@ public sealed class AndroidStorageAccess : IStorageAccess
     public IReadOnlyList<(string Path, string Name)> DiskRoots()
     {
         var roots = new List<(string, string)> { ("/storage/emulated/0", "Phone storage") };
-        if (_context.GetSystemService(Context.StorageService) is StorageManager sm)
+        if (OperatingSystem.IsAndroidVersionAtLeast(30) && _context.GetSystemService(Context.StorageService) is StorageManager sm)
             foreach (var v in sm.StorageVolumes)
                 if (v.IsRemovable && v.State == AEnvironment.MediaMounted && v.Directory?.AbsolutePath is { } path)
                     roots.Add((path, roots.Count == 1 ? "SD card" : "SD card " + roots.Count));

@@ -56,13 +56,25 @@ public sealed class AndroidPlatform(Context context) : IPlatform
 
     public void SetFullScreen(bool on) => OnActivity(a =>
     {
-        if (a.Window?.InsetsController is not { } bars) return;
-        if (on)
+        if (OperatingSystem.IsAndroidVersionAtLeast(30))
         {
-            bars.SystemBarsBehavior = (int)WindowInsetsControllerBehavior.ShowTransientBarsBySwipe;
-            bars.Hide(WindowInsets.Type.SystemBars());
+            if (a.Window?.InsetsController is not { } bars) return;
+            if (on)
+            {
+                bars.SystemBarsBehavior = (int)WindowInsetsControllerBehavior.ShowTransientBarsBySwipe;
+                bars.Hide(WindowInsets.Type.SystemBars());
+            }
+            else bars.Show(WindowInsets.Type.SystemBars());
+            return;
         }
-        else bars.Show(WindowInsets.Type.SystemBars());
+#pragma warning disable CA1422, CS0618 // API 29 fallback for Android 10
+        if (a.Window?.DecorView is { } decor)
+            decor.SystemUiFlags = on
+                ? SystemUiFlags.Fullscreen | SystemUiFlags.HideNavigation
+                    | SystemUiFlags.ImmersiveSticky | SystemUiFlags.LayoutStable
+                    | SystemUiFlags.LayoutFullscreen | SystemUiFlags.LayoutHideNavigation
+                : SystemUiFlags.Visible;
+#pragma warning restore CA1422, CS0618
     });
 
     /// <summary>Copies the file into the cache share folder and offers it to the share sheet (read-only grant).</summary>

@@ -37,6 +37,7 @@ public sealed partial class PhoneSettingsViewModel : ObservableObject
 
     [ObservableProperty] public partial string DeviceName { get; set; } = "";
     [ObservableProperty] public partial DownloadRootOption? DownloadRoot { get; set; }
+    [ObservableProperty] public partial bool TouchControl { get; set; }
 
     public string Version { get; } = "Ferry " + (typeof(PhoneSettingsViewModel).Assembly
         .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "?");
@@ -69,6 +70,7 @@ public sealed partial class PhoneSettingsViewModel : ObservableObject
             foreach (var r in _app.PhoneFiles().Roots) DownloadRoots.Add(new DownloadRootOption(r.Path, r.Name));
             DeviceName = _app.DeviceName;
             DownloadRoot = DownloadRoots.FirstOrDefault(o => o.Path == _app.Settings.DefaultDownloadRoot);
+            TouchControl = _app.Settings.TouchControl;
         }
         finally
         {
@@ -86,6 +88,11 @@ public sealed partial class PhoneSettingsViewModel : ObservableObject
     partial void OnDownloadRootChanged(DownloadRootOption? value)
     {
         if (!_loading) _app.UpdateSettings(s => s with { DefaultDownloadRoot = value?.Path });
+    }
+
+    partial void OnTouchControlChanged(bool value)
+    {
+        if (!_loading) _app.UpdateSettings(s => s with { TouchControl = value });
     }
 
     [RelayCommand] private void RequestAllFiles() => _app.Platform.Storage.RequestAllFiles();

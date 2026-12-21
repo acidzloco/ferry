@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace Ferry.Mobile.Services;
 
 /// <summary>The phone's own settings (JSON in the private files folder; no secrets). A missing or damaged file = defaults.</summary>
-public sealed record MobileSettings(string? DeviceName, string? DefaultDownloadRoot, IReadOnlyList<GrantedTree> Trees)
+public sealed record MobileSettings(string? DeviceName, string? DefaultDownloadRoot, IReadOnlyList<GrantedTree> Trees, bool TouchControl = false)
 {
     public const string FileName = "mobile-settings.json";
     public static MobileSettings Default { get; } = new(null, null, []);

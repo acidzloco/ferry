@@ -13,10 +13,9 @@ public sealed class MobileComposition
 {
     private readonly Func<string, int, string?, IScreenConnection> _connect;
 
-    /// <summary>The phone's viewer connection: sound and the monitor picker, never input control (Android stays view-only
-    /// in remote screen v2: a touch UI for control is not built).</summary>
-    public static ScreenClient CreateScreenClient(IPlatform platform, IDialogService dialogs, string deviceName, string host, int port, string? pin) =>
-        new(host, port, pin, new DialogCertificateTrust(dialogs), platform.DeviceKey, deviceName, wantAudio: true, wantMonitors: true, wantControl: false);
+    /// <summary>The phone's viewer connection: sound and the monitor picker, plus input control only when the user opted in.</summary>
+    public static ScreenClient CreateScreenClient(IPlatform platform, IDialogService dialogs, string deviceName, string host, int port, string? pin, bool wantControl = false) =>
+        new(host, port, pin, new DialogCertificateTrust(dialogs), platform.DeviceKey, deviceName, wantAudio: true, wantMonitors: true, wantControl: wantControl);
 
     /// <param name="connect">Opens a remote-screen connection (host, port, pin); tests pass a fake. Default: a real
     /// <see cref="ScreenClient"/> signed with the phone's Keystore key, asking for sound.</param>
@@ -31,9 +30,9 @@ public sealed class MobileComposition
         Time = time ?? TimeProvider.System;
         Dialogs = new MobileDialogService(Ui);
         Shell = new ShellViewModel(Dialogs, platform);
-        _connect = connect ?? ((host, port, pin) => CreateScreenClient(platform, Dialogs, DeviceName, host, port, pin));
         _settingsPath = Path.Combine(platform.Paths.Root, MobileSettings.FileName);
         Settings = MobileSettings.Load(_settingsPath);
+        _connect = connect ?? ((host, port, pin) => CreateScreenClient(platform, Dialogs, DeviceName, host, port, pin, Settings.TouchControl));
         PhoneStorage = new PhoneStorage(platform.Storage, () => Settings);
         PhoneStorage.Changed += () => UpdateSettings(PhoneStorage.Pruned);
         SitesPage = new SitesViewModel(Sites, Dialogs, ViewScreen, pushAvailable: false);

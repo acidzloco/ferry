@@ -23,10 +23,24 @@
           <Slider x:Name="SoundLevelSlider" Width="120" Margin="4,0" Minimum="0" Maximum="200" VerticalAlignment="Center"
                   Value="{Binding SoundLevel}" SmallChange="5" LargeChange="25" IsSnapToTickEnabled="True" TickFrequency="5" />
         </StackPanel>
-        <Button Grid.Column="4" Content="Close" Command="{Binding DisconnectCommand}" Background="Transparent" />
+        <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="2">
+          <Button x:Name="RightClickButton" Content="R-Click" IsVisible="{Binding IsControlAllowed}" Background="Transparent" />
+          <Button x:Name="KeyboardButton" Content="Keys" IsVisible="{Binding IsControlAllowed}" Background="Transparent" />
+          <Button Content="Close" Command="{Binding DisconnectCommand}" Background="Transparent" />
+        </StackPanel>
       </Grid>
     </Border>
-    <views:ZoomPanImage x:Name="Picture" Grid.Row="1" />
+    <views:ZoomPanImage x:Name="Picture" Grid.Row="1" ControlActive="{Binding IsControlAllowed}" />
+    <Border x:Name="TouchKeyboardBar" Grid.Row="1" VerticalAlignment="Bottom" IsVisible="False"
+            Background="{DynamicResource Ferry.Sidebar}" Padding="8,6">
+      <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto" ColumnSpacing="4">
+        <TextBox x:Name="TouchKeyBox" PlaceholderText="Type to host…" />
+        <Button x:Name="KeyEscButton" Grid.Column="1" Content="Esc" />
+        <Button x:Name="KeyTabButton" Grid.Column="2" Content="Tab" />
+        <Button x:Name="KeyBkspButton" Grid.Column="3" Content="Bksp" />
+        <Button x:Name="KeyEnterButton" Grid.Column="4" Content="Enter" />
+      </Grid>
+    </Border>
     <TextBlock Grid.Row="1" Text="{Binding StatusText}" IsVisible="{Binding !IsStreaming}" Margin="24"
                HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"
                FontSize="16" Foreground="{DynamicResource Ferry.Ink2}" />

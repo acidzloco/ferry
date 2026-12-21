@@ -166,4 +166,12 @@ public class ViewerTests
     {
         public void Post(Action action) => action();
     }
+
+    [Fact]
+    public void The_phone_asks_for_control_when_user_opts_in()
+    {
+        using var platform = new FakePlatform();
+        var client = Services.MobileComposition.CreateScreenClient(platform, new Services.MobileDialogService(new ImmediateUi()), "Phone", "192.168.1.20", 2122, null, wantControl: true);
+        Assert.Contains(ScreenProtocol.FeatureControl, client.Features);
+    }
 }

@@ -110,11 +110,12 @@ public sealed class MobileComposition
     public MainView CreateMainView() => new() { DataContext = Shell };
 
     /// <summary>Opens the full-screen viewer for a site (the shell turns on rotation and full screen, and back off on close).
-    /// Pins and mute go to the site through <paramref name="savePin"/> / <paramref name="saveMuted"/>.</summary>
-    public void ViewScreen(ScreenViewerTarget target, Action<string> savePin, Action<bool> saveMuted)
+    /// Pins, mute and sound level go to the site through <paramref name="savePin"/> / <paramref name="saveMuted"/> /
+    /// <paramref name="saveVolume"/>.</summary>
+    public void ViewScreen(ScreenViewerTarget target, Action<string> savePin, Action<bool> saveMuted, Action<int> saveVolume)
     {
         var viewer = new ScreenViewerViewModel(target, pin => _connect(target.Host, target.Port, pin), Platform.Decoder, Dialogs, Ui,
-            savePin, Time, saveMuted, Platform.Audio, Log);
+            savePin, Time, saveMuted, Platform.Audio, Log, saveVolume);
         _ = Shell.OpenViewerAsync(viewer);
     }
 }

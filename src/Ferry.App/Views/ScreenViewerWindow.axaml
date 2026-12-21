@@ -10,7 +10,7 @@
     <!-- Header bar: status on the left (never clipped at its start), actions on the right. -->
     <Border x:Name="HeaderBar" DockPanel.Dock="Top" Background="{DynamicResource Ferry.Sidebar}" Padding="14,8,10,8"
             BorderBrush="{DynamicResource Ferry.Line}" BorderThickness="0,0,0,1">
-      <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="10">
+      <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="10">
         <Panel VerticalAlignment="Center">
           <Ellipse Width="8" Height="8" Fill="{DynamicResource Ferry.Mint}" IsVisible="{Binding IsStreaming}" />
           <Ellipse Width="8" Height="8" Fill="{DynamicResource Ferry.Offline}" IsVisible="{Binding !IsStreaming}" />
@@ -35,9 +35,13 @@
             <TextBlock Text="Unmute" IsVisible="{Binding IsMuted}" />
           </StackPanel>
         </Button>
-        <Button x:Name="RefreshButton" Grid.Column="5" Classes="ghost small" Content="Refresh" IsEnabled="{Binding IsStreaming}"
+        <!-- Sound level 0–200 % for this site (saved); double-click = back to 100 %. -->
+        <Slider x:Name="SoundLevelSlider" Grid.Column="5" Width="100" Minimum="0" Maximum="200" VerticalAlignment="Center"
+                IsVisible="{Binding HasSound}" Value="{Binding SoundLevel}" SmallChange="5" LargeChange="25"
+                IsSnapToTickEnabled="True" TickFrequency="5" ToolTip.Tip="{Binding SoundLevelText}" />
+        <Button x:Name="RefreshButton" Grid.Column="6" Classes="ghost small" Content="Refresh" IsEnabled="{Binding IsStreaming}"
                 Command="{Binding RefreshCommand}" ToolTip.Tip="Ask the host for a fresh full picture" />
-        <Button x:Name="DisconnectButton" Grid.Column="6" Classes="danger small" Content="Disconnect" Command="{Binding DisconnectCommand}" />
+        <Button x:Name="DisconnectButton" Grid.Column="7" Classes="danger small" Content="Disconnect" Command="{Binding DisconnectCommand}" />
       </Grid>
     </Border>
     <Grid x:Name="PictureHost" Background="Transparent" Focusable="True">

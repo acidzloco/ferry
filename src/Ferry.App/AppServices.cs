@@ -72,13 +72,13 @@ public sealed class AppServices
         var main = new MainViewModel(
             browse,
             serverVm,
-            new SitesViewModel(sites, dialogs, decoder == null || showViewer == null ? null : (target, savePin, saveMuted) =>
+            new SitesViewModel(sites, dialogs, decoder == null || showViewer == null ? null : (target, savePin, saveMuted, saveVolume) =>
             {
                 var trust = new DialogCertificateTrust(dialogs);
                 showViewer(new ScreenViewerViewModel(target,
                     pin => new Ferry.Screen.Viewer.ScreenClient(target.Host, target.Port, pin, trust, identity.Value, Environment.MachineName,
                         wantAudio: audioOutput != null, wantMonitors: true, wantControl: true),
-                    decoder, dialogs, ui, savePin, saveMuted: saveMuted, createAudio: audioOutput, log: log));
+                    decoder, dialogs, ui, savePin, saveMuted: saveMuted, createAudio: audioOutput, log: log, saveVolume: saveVolume));
             }, ai.Connections.DropSiteAsync),
             new SettingsViewModel(() => settings, Save, applyTheme, ai.IsAvailable ? ai : null, dialogs, path => OpenLog(launcher, path)),
             new RemoteScreenViewModel(paths, () => settings, Save, users, ui, dialogs, log, screenSource, monitors, trust, ticker,

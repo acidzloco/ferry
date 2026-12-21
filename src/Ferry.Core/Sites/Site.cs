@@ -27,6 +27,9 @@ public sealed record Site(Guid Id, string Name, ConnectionProfile ProfileWithout
     public string? ScreenFingerprint { get; init; }
     /// <summary>The viewer's Mute for this site's screen sound (a new site starts unmuted).</summary>
     public bool ScreenMuted { get; init; }
+    /// <summary>The viewer's sound level for this site's screen, 0–200 % (100 = as sent; Ferry.Screen's SoundGain
+    /// clamps it). Sites saved before it existed load as 100.</summary>
+    public int ScreenVolume { get; init; } = 100;
 
     public const string DefaultPushTarget = "/data/ferry";
 

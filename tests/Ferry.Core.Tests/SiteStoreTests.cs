@@ -80,6 +80,27 @@ public class SiteStoreTests
     }
 
     [Fact]
+    public void ScreenVolume_round_trips_and_old_files_load_100()
+    {
+        using var dir = new TempDir();
+        var json = dir.Combine("sites.json");
+        var store = new SiteStore(json, new InMemorySecretStore());
+        var site = store.Save("Rig", new ConnectionProfile("10.0.0.5", 2121, Protocol.FtpsExplicit, "ali", "pw"));
+        Assert.Equal(100, store.Sites.Single().ScreenVolume); // a new site starts at 100 %
+        store.UpdateScreen(site.Id, volume: 150);
+        store.UpdateScreen(site.Id, muted: true); // another screen field leaves the level alone
+        var reloaded = new SiteStore(json, new InMemorySecretStore()).Sites.Single();
+        Assert.Equal(150, reloaded.ScreenVolume);
+        Assert.True(reloaded.ScreenMuted);
+
+        File.WriteAllText(json, """
+            [{"Id":"3f2504e0-4f89-11d3-9a0c-0305e82c3301","Name":"Rig","ProfileWithoutSecret":{"Host":"10.0.0.5","Port":2121,
+              "Protocol":"FtpsExplicit","User":"ali","MaxConnections":2},"ScreenMuted":true}]
+            """);
+        Assert.Equal(100, Assert.Single(new SiteStore(json, new InMemorySecretStore()).Sites).ScreenVolume);
+    }
+
+    [Fact]
     public void Old_sites_json_without_screen_fields_loads_with_port_2122()
     {
         using var dir = new TempDir();

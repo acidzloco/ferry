@@ -108,6 +108,11 @@ The first time you sign in (server user or share code) and the host clicks Allow
 phone comes straight in next time. On the phone the picture turns landscape; pinch to zoom, double-tap to fit,
 *Mute* for the sound. If the host lets you, pick a monitor from the header (PC and phone).
 
+**Sound level:** next to *Mute* there is a slider, 0–200 % (100 % = as the host sends it). Use it when the host is
+quiet — for example its Windows volume is low because it has a loud amp. Above 100 % loud peaks are softened instead of
+crackling. The level is remembered per site. 0 % is quiet but is not *Mute*; *Mute* keeps its own setting. On the PC,
+double-click the slider to go back to 100 %; on the phone the volume keys still work on top.
+
 **Controlling (PC viewer only):** when the host allows it, the header shows *Control on*. Point into the picture and
 click and type as on the host; clicks in the black bars do nothing, and keys go to the host only while the pointer is
 over the picture. Win key, Alt+Tab and Ctrl+Alt+Del stay with your own PC. The phone is view only.

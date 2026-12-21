@@ -19,6 +19,9 @@
         <StackPanel Grid.Column="3" Orientation="Horizontal" IsVisible="{Binding HasSound}">
           <Button Content="Mute" Command="{Binding ToggleMuteCommand}" IsVisible="{Binding !IsMuted}" Background="Transparent" />
           <Button Content="Unmute" Command="{Binding ToggleMuteCommand}" IsVisible="{Binding IsMuted}" Background="Transparent" />
+          <!-- Sound level 0–200 % for this site (saved); the phone's volume keys still work on top. -->
+          <Slider x:Name="SoundLevelSlider" Width="120" Margin="4,0" Minimum="0" Maximum="200" VerticalAlignment="Center"
+                  Value="{Binding SoundLevel}" SmallChange="5" LargeChange="25" IsSnapToTickEnabled="True" TickFrequency="5" />
         </StackPanel>
         <Button Grid.Column="4" Content="Close" Command="{Binding DisconnectCommand}" Background="Transparent" />
       </Grid>

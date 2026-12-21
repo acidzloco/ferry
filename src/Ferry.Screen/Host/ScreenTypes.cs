@@ -48,6 +48,8 @@ public interface IAudioSource
     event Action<string>? DeviceChanged;
     /// <summary>Sound can't be captured (e.g. "no output device"); the picture is unaffected.</summary>
     event Action<string>? Unavailable;
+    /// <summary>Ignore the host's software volume slider when capturing (off by default).</summary>
+    bool FullLevel { get => false; set { } }
 }
 
 public enum Approval { AllowOnce, AlwaysAllow, Deny }
@@ -88,6 +90,8 @@ public sealed class ScreenServerOptions
     public bool SendPaused { get; set; } = true;
     /// <summary>Share what this PC plays with viewers that can play it. Off by default; read live during a session.</summary>
     public bool ShareSound { get; set; }
+    /// <summary>Divide captured software-volume audio by the host's master volume scalar so viewers get full level. Off by default; read live.</summary>
+    public bool SendFullSoundLevel { get; set; }
     /// <summary>False only to model a host from before sound in tests.</summary>
     public bool SendAudio { get; set; } = true;
     /// <summary>"Viewer may choose monitor": a viewer may pick a monitor while <see cref="Scope"/> is all monitors (the

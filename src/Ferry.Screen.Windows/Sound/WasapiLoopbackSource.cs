@@ -20,6 +20,8 @@ public interface ILoopbackCapture : IDisposable
     /// <summary>The capture ended by itself (device invalidated, format changed…); null = a normal stop.</summary>
     event Action<Exception?>? Stopped;
     void Start();
+    /// <summary>Host software volume scalar in (0, 1], or 1 when hardware volume / muted / below 1 %.</summary>
+    float SoftwareVolumeScalar => 1f;
 }
 
 /// <summary>Tells when the default output (render) device changes.</summary>
@@ -60,6 +62,9 @@ public sealed class WasapiLoopbackSource : IAudioSource
     private bool _stopped;
     private long _callbacks, _silent, _sent;
     private double _peak, _encodeMs;
+    private volatile bool _fullLevel;
+
+    public bool FullLevel { get => _fullLevel; set => _fullLevel = value; }
 
     public WasapiLoopbackSource() : this(() => NaudioLoopback.Open(), new NaudioEndpointNotifier(), TimeProvider.System) { }
 
@@ -181,6 +186,11 @@ public sealed class WasapiLoopbackSource : IAudioSource
                 samples = _floats.AsSpan(0, count);
             }
             else samples = ToFloats(from.Format, data);
+            if (_fullLevel)
+            {
+                var scalar = from.SoftwareVolumeScalar;
+                if (scalar is >= 0.01f and < 0.999f) samples = ApplyInverseVolume(samples, scalar);
+            }
             var peak = 0f;
             foreach (var v in samples) peak = Math.Max(peak, Math.Abs(v));
             if (peak == 0f) _silent++;
@@ -221,6 +231,15 @@ public sealed class WasapiLoopbackSource : IAudioSource
         return _floats.AsSpan(0, count);
     }
 
+    private ReadOnlySpan<float> ApplyInverseVolume(ReadOnlySpan<float> samples, float scalar)
+    {
+        if (_floats.Length < samples.Length) _floats = new float[samples.Length];
+        var inv = 1f / scalar;
+        for (var i = 0; i < samples.Length; i++)
+            _floats[i] = Math.Clamp(samples[i] * inv, -1f, 1f);
+        return _floats.AsSpan(0, samples.Length);
+    }
+
     public ValueTask<EncodedAudio> NextAsync(CancellationToken ct) => _packets.Reader.ReadAsync(ct);
 
     public void Stop()
@@ -247,10 +266,12 @@ public sealed class NaudioLoopback : ILoopbackCapture
     /// <summary>KSDATAFORMAT_SUBTYPE_IEEE_FLOAT.</summary>
     private static readonly Guid IeeeFloat = new("00000003-0000-0010-8000-00aa00389b71");
     private readonly WasapiRecorder _recorder;
+    private readonly MMDevice? _device;
 
-    private NaudioLoopback(WasapiRecorder recorder, string name)
+    private NaudioLoopback(WasapiRecorder recorder, MMDevice? device, string name)
     {
         _recorder = recorder;
+        _device = device;
         DeviceName = name;
         var w = recorder.WaveFormat;
         Format = new LoopbackFormat(w.SampleRate, w.Channels, w.Encoding == WaveFormatEncoding.IeeeFloat
@@ -276,7 +297,24 @@ public sealed class NaudioLoopback : ILoopbackCapture
         var device = pick(DataFlow.Render, Role.Multimedia);
         if (device == null) return null;
         var recorder = new WasapiRecorderBuilder().WithDevice(device).WithLoopbackCapture().WithSharedMode().Build();
-        return new NaudioLoopback(recorder, device.FriendlyName);
+        return new NaudioLoopback(recorder, device, device.FriendlyName);
+    }
+
+    public float SoftwareVolumeScalar
+    {
+        get
+        {
+            if (_device == null) return 1f;
+            try
+            {
+                var ep = _device.AudioEndpointVolume;
+                // ENDPOINT_HARDWARE_SUPPORT_VOLUME = 0x1: loopback taps before hardware volume, so don't divide.
+                if (((int)ep.HardwareSupport & 1) != 0 || ep.Mute) return 1f;
+                var scalar = ep.MasterVolumeLevelScalar;
+                return scalar < 0.01f ? 1f : scalar;
+            }
+            catch (Exception) { return 1f; }
+        }
     }
 
     public void Start() => _recorder.StartRecording();
@@ -285,6 +323,7 @@ public sealed class NaudioLoopback : ILoopbackCapture
     {
         try { _recorder.StopRecording(); } catch { /* device may be gone */ }
         _recorder.Dispose();
+        _device?.Dispose();
     }
 }
 

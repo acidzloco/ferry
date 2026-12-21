@@ -80,6 +80,7 @@ public sealed partial class RemoteScreenViewModel : ObservableObject, IAsyncDisp
         Port = s.Port;
         SelectedMonitor = s.MonitorIndex is { } i && i >= 0 && i + 1 < MonitorChoices.Count ? i + 1 : 0;
         ShareSound = s.ShareSound;
+        SendFullSoundLevel = s.SendFullSoundLevel;
         ViewerMayChooseMonitor = s.ViewerMayChooseMonitor;
         _loading = false;
         ReloadDevices();
@@ -129,6 +130,9 @@ public sealed partial class RemoteScreenViewModel : ObservableObject, IAsyncDisp
 
     /// <summary>"Share sound (what this PC plays)": saved; a running session starts or stops its sound right away.</summary>
     [ObservableProperty] public partial bool ShareSound { get; set; }
+
+    /// <summary>"Send at full level": ignore this PC's software volume slider when sharing sound. Off by default.</summary>
+    [ObservableProperty] public partial bool SendFullSoundLevel { get; set; }
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(NewCodeCommand))]
     public partial bool IsListening { get; private set; }
@@ -201,6 +205,13 @@ public sealed partial class RemoteScreenViewModel : ObservableObject, IAsyncDisp
         if (_loading) return;
         Save(s => s.ShareSound = value);
         if (_options != null) _options.ShareSound = value; // the session checks it with every frame
+    }
+
+    partial void OnSendFullSoundLevelChanged(bool value)
+    {
+        if (_loading) return;
+        Save(s => s.SendFullSoundLevel = value);
+        if (_options != null) _options.SendFullSoundLevel = value;
     }
 
     partial void OnViewerMayChooseMonitorChanged(bool value)
@@ -295,7 +306,8 @@ public sealed partial class RemoteScreenViewModel : ObservableObject, IAsyncDisp
         var s = _settings().Screen;
         _options = new ScreenServerOptions
         {
-            Port = Port, Mode = Mode, Scope = Scope(), ShareSound = ShareSound, ViewerMayChooseMonitor = ViewerMayChooseMonitor,
+            Port = Port, Mode = Mode, Scope = Scope(), ShareSound = ShareSound, SendFullSoundLevel = SendFullSoundLevel,
+            ViewerMayChooseMonitor = ViewerMayChooseMonitor,
         };
         if (_trust != null) _options.Trust = _trust;
         ConfigureOptions?.Invoke(_options);

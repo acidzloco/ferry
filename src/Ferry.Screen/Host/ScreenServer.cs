@@ -968,6 +968,7 @@ public sealed class ScreenServer
             var can = SoundOffered && !_soundBroken && !_picturePaused && !_loop.IsCancellationRequested && _source is { ScreenLocked: false };
             if (_audio == null && can) StartSound();
             else if (_audio != null && !can) await StopSoundAsync(sendState: true);
+            else if (_audio != null) _audio.FullLevel = server._options.SendFullSoundLevel;
         }
 
         private void StartSound()
@@ -981,6 +982,7 @@ public sealed class ScreenServer
             }
             source.Unavailable += OnSoundUnavailable;
             source.DeviceChanged += OnSoundDeviceChanged;
+            source.FullLevel = server._options.SendFullSoundLevel;
             try { source.Start(); }
             catch (Exception e) { OnSoundUnavailable(e.Message); }
             if (_soundBroken)

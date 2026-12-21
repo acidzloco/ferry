@@ -17,6 +17,7 @@ public class WindowsAudioTests
         public event Action<ReadOnlyMemory<byte>, bool>? Data;
         public event Action<Exception?>? Stopped;
         public bool Started, Disposed;
+        public float SoftwareVolumeScalar { get; set; } = 1f;
         public Exception? FailStart { get; init; }
         public void Start() { if (FailStart != null) throw FailStart; Started = true; }
         public void Dispose() => Disposed = true;
@@ -285,5 +286,55 @@ public class WindowsAudioTests
         var capture = NaudioLoopback.Open((flow, _) => { asked.Add(flow); return null; });
         Assert.Null(capture);
         Assert.Equal([DataFlow.Render], asked); // the speakers' mix, never a microphone (DataFlow.Capture)
+    }
+
+    [Fact]
+    public async Task Full_level_compensates_software_volume_when_enabled()
+    {
+        var capture = new FakeCapture(48000, 2) { SoftwareVolumeScalar = 0.25f };
+        var src = new WasapiLoopbackSource(() => capture, new FakeNotifier(), new FakeTimeProvider());
+        src.Start();
+
+        long pos = 0;
+        var quiet = Tone(48000, 2, 20, ref pos);
+        for (var i = 0; i < quiet.Length; i++) quiet[i] *= 0.25f;
+
+        // Off by default: stays quiet (~-18 dBFS for 0.5 * 0.25)
+        capture.Raise(quiet);
+        var pOff = await src.NextAsync(CancellationToken.None).AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+        var dec = new OpusFrameDecoder();
+        var pcmOff = new short[AudioFormat.FrameSamples * AudioFormat.Channels];
+        dec.Decode(pOff.Data.Span, pcmOff);
+        var peakOff = pcmOff.Max(s => Math.Abs((int)s));
+
+        // On: divides by 0.25 -> ~4x louder
+        src.FullLevel = true;
+        capture.Raise(quiet);
+        var pOn = await src.NextAsync(CancellationToken.None).AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+        var pcmOn = new short[AudioFormat.FrameSamples * AudioFormat.Channels];
+        dec.Decode(pOn.Data.Span, pcmOn);
+        var peakOn = pcmOn.Max(s => Math.Abs((int)s));
+
+        Assert.True(peakOn > peakOff * 3, $"expected full-level peak ({peakOn}) > 3x off peak ({peakOff})");
+        src.Stop();
+    }
+
+    [Fact]
+    public async Task Full_level_skips_volume_near_zero()
+    {
+        var capture = new FakeCapture(48000, 2) { SoftwareVolumeScalar = 0.005f };
+        var src = new WasapiLoopbackSource(() => capture, new FakeNotifier(), new FakeTimeProvider()) { FullLevel = true };
+        src.Start();
+        long pos = 0;
+        var samples = Tone(48000, 2, 20, ref pos);
+        for (var i = 0; i < samples.Length; i++) samples[i] *= 0.1f;
+        capture.Raise(samples);
+        var pkt = await src.NextAsync(CancellationToken.None).AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+        var pcm = new short[AudioFormat.FrameSamples * AudioFormat.Channels];
+        new OpusFrameDecoder().Decode(pkt.Data.Span, pcm);
+        var peak = pcm.Max(s => Math.Abs((int)s));
+        // If 0.005f had been inverted (200x), it would clip to 32767; skipped -> unboosted (~840)
+        Assert.InRange(peak, 400, 2500);
+        src.Stop();
     }
 }

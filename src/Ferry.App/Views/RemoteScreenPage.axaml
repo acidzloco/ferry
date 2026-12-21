@@ -98,6 +98,10 @@
           <StackPanel Grid.Row="3" Grid.Column="1" Spacing="2">
             <CheckBox x:Name="ShareSoundBox" Content="Share sound (what this PC plays)" IsChecked="{Binding ShareSound}" />
             <TextBlock Classes="meta" Text="Viewers hear this PC's speakers/headphones output. Never the microphone." TextWrapping="Wrap" />
+            <CheckBox x:Name="SendFullSoundLevelBox" Content="Send at full level" Margin="20,4,0,0"
+                      IsChecked="{Binding SendFullSoundLevel}" IsEnabled="{Binding ShareSound}" />
+            <TextBlock Classes="meta" Margin="20,0,0,0" TextWrapping="Wrap"
+                       Text="Ignores this PC's volume slider when Windows applies it in software (helpful with a loud amp)." />
           </StackPanel>
         </Grid>
       </Border>

@@ -149,7 +149,7 @@ public class OverviewViewModelTests
         Assert.False(w.Card("Rig").CanPlay);
         Assert.Equal("Moonlight is not installed", w.Card("Rig").PlayTooltip);
         Assert.False(w.Card("PS5").CanPlay);
-        Assert.Equal("chiaki-ng or PS Remote Play is not installed", w.Card("PS5").PlayTooltip);
+        Assert.Equal("chiaki-ng, PXPlay or PS Remote Play is not installed", w.Card("PS5").PlayTooltip);
         Assert.False(w.Card("Phone").HasPlay);
     }
 
@@ -218,5 +218,25 @@ public class OverviewViewModelTests
         Assert.Equal(("100.101.102.103", "192.168.1.31"), MachineInfo.PickAddresses(all)); // 172.x is usually Hyper-V/WSL
         Assert.Equal((null, "192.168.1.31"), MachineInfo.PickAddresses([IPAddress.Parse("192.168.1.31"), IPAddress.Parse("8.8.8.8")]));
         Assert.Equal((null, null), MachineInfo.PickAddresses([IPAddress.Loopback]));
+    }
+
+    [Fact]
+    public void Pc_card_shows_rustdesk_and_ps5_card_falls_back_to_pxplay()
+    {
+        using var w = new World(SeedThree);
+        w.Launcher.Installed[LaunchApp.RustDesk] = @"C:\Program Files\RustDesk\rustdesk.exe";
+        w.Launcher.Installed[LaunchApp.PxPlay] = @"C:\Program Files\PXPlay\PXPlay.exe";
+        w.Overview.Refresh();
+
+        var rig = w.Card("Rig");
+        Assert.True(rig.HasRustDesk);
+        w.Overview.LaunchRustDeskCommand.Execute(rig);
+        Assert.Equal([@"C:\Program Files\RustDesk\rustdesk.exe"], w.Launcher.Launched);
+
+        var ps5 = w.Card("PS5");
+        Assert.Equal(LaunchApp.PxPlay, ps5.PlayApp);
+        Assert.Equal("Play with PXPlay", ps5.PlayTooltip);
+        w.Overview.PlayCommand.Execute(ps5);
+        Assert.Contains(@"C:\Program Files\PXPlay\PXPlay.exe", w.Launcher.Launched);
     }
 }

@@ -43,6 +43,13 @@
         </StackPanel>
       </Border>
       <Border Classes="card">
+        <StackPanel Spacing="6">
+          <TextBlock Text="Touch control" FontWeight="SemiBold" Foreground="{DynamicResource Ferry.Ink}" />
+          <CheckBox x:Name="TouchControlBox" Content="Offer touch control when viewing a PC" IsChecked="{Binding TouchControl}" />
+          <TextBlock Classes="body" Text="The host must still allow control for each session. Tap = click, drag = move cursor." />
+        </StackPanel>
+      </Border>
+      <Border Classes="card">
         <StackPanel Spacing="8">
           <TextBlock Text="This phone" FontWeight="SemiBold" Foreground="{DynamicResource Ferry.Ink}" />
           <TextBlock Classes="body" Text="Checks the key store, storage, video decoder, sound and permissions on this phone." />

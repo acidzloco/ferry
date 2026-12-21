@@ -9,6 +9,14 @@
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
   <uses-permission android:name="android.permission.WAKE_LOCK" />
+  <queries>
+    <package android:name="io.github.streetpea.chiaki_ng" />
+    <package android:name="com.metallic.chiaki" />
+    <package android:name="psplay.grill.com" />
+    <package android:name="com.playstation.remoteplay" />
+    <package android:name="com.limelight" />
+    <package android:name="com.carriez.flutter_h264" />
+  </queries>
   <application android:label="Ferry"
                android:icon="@mipmap/ic_launcher"
                android:allowBackup="false"

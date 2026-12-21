@@ -42,12 +42,13 @@ public sealed class ThisPcViewModel(MainViewModel main, MachineInfo machine) : O
 /// <summary>One saved site as a device card.</summary>
 public sealed partial class DeviceCardViewModel : ObservableObject
 {
-    internal DeviceCardViewModel(Site site, bool canViewScreen, LaunchApp? play, string? playPath, bool online)
+    internal DeviceCardViewModel(Site site, bool canViewScreen, LaunchApp? play, string? playPath, bool online, string? rustDeskPath = null)
     {
         Site = site;
         CanViewScreen = canViewScreen;
         PlayApp = play;
         PlayPath = playPath;
+        RustDeskPath = rustDeskPath;
         IsOnline = online;
     }
 
@@ -82,6 +83,8 @@ public sealed partial class DeviceCardViewModel : ObservableObject
 
     internal LaunchApp? PlayApp { get; }
     internal string? PlayPath { get; }
+    internal string? RustDeskPath { get; }
+    public bool HasRustDesk => RustDeskPath != null;
     public bool HasPlay => PlayApp != null;
     public bool CanPlay => PlayPath != null;
     // ---------------------------------------------------------------- PS5 push
@@ -125,8 +128,9 @@ public sealed partial class DeviceCardViewModel : ObservableObject
         (null, _) => "",
         (LaunchApp.Moonlight, null) => "Moonlight is not installed",
         (LaunchApp.Moonlight, _) => "Play with Moonlight",
-        (_, null) => "chiaki-ng or PS Remote Play is not installed",
+        (_, null) => "chiaki-ng, PXPlay or PS Remote Play is not installed",
         (LaunchApp.ChiakiNg, _) => "Play with chiaki-ng",
+        (LaunchApp.PxPlay, _) => "Play with PXPlay",
         _ => "Play with PS Remote Play",
     };
 }
@@ -198,11 +202,14 @@ public sealed partial class OverviewViewModel : ObservableObject
             var play = row.Site.Kind switch
             {
                 SiteKind.PC => LaunchApp.Moonlight,
-                SiteKind.PS5 => _launcher.Find(LaunchApp.ChiakiNg) != null ? LaunchApp.ChiakiNg : LaunchApp.PsRemotePlay,
+                SiteKind.PS5 => _launcher.Find(LaunchApp.ChiakiNg) != null ? LaunchApp.ChiakiNg
+                    : _launcher.Find(LaunchApp.PxPlay) != null ? LaunchApp.PxPlay
+                    : LaunchApp.PsRemotePlay,
                 _ => (LaunchApp?)null,
             };
+            var rustDesk = row.Site.Kind == SiteKind.PC ? _launcher.Find(LaunchApp.RustDesk) : null;
             var card = new DeviceCardViewModel(row.Site, row.CanViewScreen, play, play is { } app ? _launcher.Find(app) : null,
-                IsConnectedTo(row.Site));
+                IsConnectedTo(row.Site), rustDesk);
             if (card.IsPs5)
             {
                 var id = card.Site.Id;
@@ -274,6 +281,12 @@ public sealed partial class OverviewViewModel : ObservableObject
     private void Play(DeviceCardViewModel? card)
     {
         if (card?.PlayPath is { } path) _launcher.Launch(path);
+    }
+
+    [RelayCommand]
+    private void LaunchRustDesk(DeviceCardViewModel? card)
+    {
+        if (card?.RustDeskPath is { } path) _launcher.Launch(path);
     }
 
     [RelayCommand]

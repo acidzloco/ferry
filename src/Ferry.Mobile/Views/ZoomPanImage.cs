@@ -5,6 +5,7 @@ using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
+using Ferry.Screen.Protocol;
 using Ferry.Screen.Viewer;
 
 namespace Ferry.Mobile.Views;
@@ -15,10 +16,20 @@ namespace Ferry.Mobile.Views;
 /// </summary>
 public sealed class ZoomPanImage : Control
 {
+    public static readonly StyledProperty<bool> ControlActiveProperty =
+        AvaloniaProperty.Register<ZoomPanImage, bool>(nameof(ControlActive));
+
     public const double MaxZoom = 4;
+    private const double TrackpadSensitivity = 1.4;
     private double _pinchStart = 1;
     private double _zoomAtPinchStart = 1;
     private Point? _dragFrom;
+    private Point? _cursor;
+    private Point _pressStart;
+    private bool _moved;
+    private bool _pinchUsed;
+
+    public bool TrackpadMode { get; set; } = true;
 
     public ZoomPanImage()
     {
@@ -26,8 +37,16 @@ public sealed class ZoomPanImage : Control
         GestureRecognizers.Add(new PinchGestureRecognizer());
         AddHandler(PinchEvent, OnPinch);
         AddHandler(PinchEndedEvent, (_, _) => _pinchStart = 0);
-        DoubleTapped += (_, _) => Fit();
+        DoubleTapped += (_, _) => { if (Zoom > 1) Fit(); };
     }
+
+    public bool ControlActive
+    {
+        get => GetValue(ControlActiveProperty);
+        set => SetValue(ControlActiveProperty, value);
+    }
+
+    public event Action<PointerAction, double, double, double, double, Ferry.Screen.Protocol.MouseButton>? PointerInput;
 
     public WriteableBitmap? Bitmap { get; private set; }
     public double Zoom { get; private set; } = 1;
@@ -107,6 +126,7 @@ public sealed class ZoomPanImage : Control
 
     private void OnPinch(object? sender, PinchEventArgs e)
     {
+        _pinchUsed = true;
         if (_pinchStart == 0) { _pinchStart = e.Scale; _zoomAtPinchStart = Zoom; }
         var origin = e.ScaleOrigin.X <= 1 && e.ScaleOrigin.Y <= 1
             ? new Point(e.ScaleOrigin.X * Bounds.Width, e.ScaleOrigin.Y * Bounds.Height) // relative origin
@@ -118,7 +138,17 @@ public sealed class ZoomPanImage : Control
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
-        _dragFrom = e.GetPosition(this);
+        _pressStart = e.GetPosition(this);
+        _dragFrom = _pressStart;
+        _moved = false;
+        _pinchUsed = false;
+    }
+
+    private Point ToUnzoomed(Point viewPos)
+    {
+        if (Zoom <= 1) return viewPos;
+        var mid = new Point(Bounds.Width / 2, Bounds.Height / 2);
+        return mid + (viewPos - mid - Offset) / Zoom;
     }
 
     protected override void OnPointerMoved(PointerEventArgs e)
@@ -126,13 +156,49 @@ public sealed class ZoomPanImage : Control
         base.OnPointerMoved(e);
         if (_dragFrom is not { } from) return;
         var now = e.GetPosition(this);
-        PanBy(now - from);
+        var dist = now - _pressStart;
+        if (Math.Abs(dist.X) >= 8 || Math.Abs(dist.Y) >= 8) _moved = true;
+        if (ControlActive && _moved && !_pinchUsed)
+        {
+            if (TrackpadMode)
+            {
+                var scale = TrackpadSensitivity / Math.Max(1, Zoom);
+                var cur = _cursor ?? new Point(Bounds.Width / 2, Bounds.Height / 2);
+                var next = new Point(
+                    Math.Clamp(cur.X + (now.X - from.X) * scale, 0, Bounds.Width),
+                    Math.Clamp(cur.Y + (now.Y - from.Y) * scale, 0, Bounds.Height));
+                _cursor = next;
+                PointerInput?.Invoke(PointerAction.Move, next.X, next.Y, Bounds.Width, Bounds.Height, Ferry.Screen.Protocol.MouseButton.Left);
+            }
+            else if (Zoom > 1)
+            {
+                PanBy(now - from);
+            }
+            else
+            {
+                _cursor = now;
+                PointerInput?.Invoke(PointerAction.Move, now.X, now.Y, Bounds.Width, Bounds.Height, Ferry.Screen.Protocol.MouseButton.Left);
+            }
+        }
+        else if (Zoom > 1)
+        {
+            PanBy(now - from);
+        }
         _dragFrom = now;
     }
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
+        if (ControlActive && !_moved && !_pinchUsed)
+        {
+            var pos = TrackpadMode
+                ? (_cursor ??= new Point(Bounds.Width / 2, Bounds.Height / 2))
+                : ToUnzoomed(e.GetPosition(this));
+            PointerInput?.Invoke(PointerAction.Move, pos.X, pos.Y, Bounds.Width, Bounds.Height, Ferry.Screen.Protocol.MouseButton.Left);
+            PointerInput?.Invoke(PointerAction.Down, pos.X, pos.Y, Bounds.Width, Bounds.Height, Ferry.Screen.Protocol.MouseButton.Left);
+            PointerInput?.Invoke(PointerAction.Up, pos.X, pos.Y, Bounds.Width, Bounds.Height, Ferry.Screen.Protocol.MouseButton.Left);
+        }
         _dragFrom = null;
     }
 

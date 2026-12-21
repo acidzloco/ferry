@@ -32,6 +32,7 @@ public sealed class AndroidPlatform(Context context) : IPlatform
     public Func<IScreenDecoder> Decoder => () => new MediaCodecDecoder();
     public Func<IAudioOutput> Audio => () => new AudioTrackOutput(context);
     public ITransferKeepAlive KeepAlive => _keepAlive.Value;
+    public IAppLauncher Launcher { get; } = new AndroidAppLauncher(context);
 
     public AppPaths Paths { get; } = new(context.FilesDir!.AbsolutePath);
 
@@ -56,13 +57,25 @@ public sealed class AndroidPlatform(Context context) : IPlatform
 
     public void SetFullScreen(bool on) => OnActivity(a =>
     {
-        if (a.Window?.InsetsController is not { } bars) return;
-        if (on)
+        if (OperatingSystem.IsAndroidVersionAtLeast(30))
         {
-            bars.SystemBarsBehavior = (int)WindowInsetsControllerBehavior.ShowTransientBarsBySwipe;
-            bars.Hide(WindowInsets.Type.SystemBars());
+            if (a.Window?.InsetsController is not { } bars) return;
+            if (on)
+            {
+                bars.SystemBarsBehavior = (int)WindowInsetsControllerBehavior.ShowTransientBarsBySwipe;
+                bars.Hide(WindowInsets.Type.SystemBars());
+            }
+            else bars.Show(WindowInsets.Type.SystemBars());
+            return;
         }
-        else bars.Show(WindowInsets.Type.SystemBars());
+#pragma warning disable CA1422, CS0618 // API 29 fallback for Android 10
+        if (a.Window?.DecorView is { } decor)
+            decor.SystemUiFlags = on
+                ? SystemUiFlags.Fullscreen | SystemUiFlags.HideNavigation
+                    | SystemUiFlags.ImmersiveSticky | SystemUiFlags.LayoutStable
+                    | SystemUiFlags.LayoutFullscreen | SystemUiFlags.LayoutHideNavigation
+                : SystemUiFlags.Visible;
+#pragma warning restore CA1422, CS0618
     });
 
     /// <summary>Copies the file into the cache share folder and offers it to the share sheet (read-only grant).</summary>
@@ -85,5 +98,34 @@ public sealed class AndroidPlatform(Context context) : IPlatform
     private static void OnActivity(Action<MainActivity> action)
     {
         if (MainActivity.Current is { } a) a.RunOnUiThread(() => action(a));
+    }
+
+    private sealed class AndroidAppLauncher(Context context) : IAppLauncher
+    {
+        public string? Find(LaunchApp app)
+        {
+            var pm = context.PackageManager;
+            if (pm == null) return null;
+            string[] packages = app switch
+            {
+                LaunchApp.Moonlight => ["com.limelight"],
+                LaunchApp.ChiakiNg => ["io.github.streetpea.chiaki_ng", "com.metallic.chiaki"],
+                LaunchApp.PxPlay => ["psplay.grill.com"],
+                LaunchApp.PsRemotePlay => ["com.playstation.remoteplay"],
+                LaunchApp.RustDesk => ["com.carriez.flutter_h264"],
+                _ => [],
+            };
+            foreach (var pkg in packages)
+                if (pm.GetLaunchIntentForPackage(pkg) != null) return pkg;
+            return null;
+        }
+
+        public void Launch(string packageName)
+        {
+            var intent = context.PackageManager?.GetLaunchIntentForPackage(packageName);
+            if (intent == null) return;
+            intent.AddFlags(ActivityFlags.NewTask);
+            context.StartActivity(intent);
+        }
     }
 }

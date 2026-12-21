@@ -116,7 +116,7 @@ public sealed unsafe class MediaCodecDecoder : IScreenDecoder
         var format = MediaFormat.CreateVideoFormat(Mime, size.W, size.H);
         format.SetByteBuffer("csd-0", ByteBuffer.Wrap(sps));
         format.SetByteBuffer("csd-1", ByteBuffer.Wrap(pps));
-        format.SetInteger(MediaFormat.KeyLowLatency, 1);
+        if (OperatingSystem.IsAndroidVersionAtLeast(30)) format.SetInteger(MediaFormat.KeyLowLatency, 1);
         format.SetInteger(MediaFormat.KeyColorFormat, Yuv420Flexible);
         var codec = MediaCodec.CreateDecoderByType(Mime);
         try

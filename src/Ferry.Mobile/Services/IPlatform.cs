@@ -30,6 +30,8 @@ public interface IPlatform
     void SetFullScreen(bool on);
     /// <summary>Hands a file of Ferry's (the log) to the system share sheet.</summary>
     void ShareFile(string path);
+    /// <summary>Finds and launches companion apps (chiaki-ng, PXPlay, PS Remote Play, Moonlight, RustDesk).</summary>
+    IAppLauncher Launcher => NoAppLauncher.Instance;
 }
 
 /// <summary>A folder the user granted through the system picker. <see cref="Key"/> names it in paths ("saf:&lt;key&gt;/…").</summary>

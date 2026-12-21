@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Ferry.Screen.Host;
 
 namespace Ferry.Screen.Windows.Capture;
@@ -92,10 +93,35 @@ public sealed class DesktopDuplicationCapture : IFrameProvider
         _failures = 0;
         Available = true;
         _clean.CopyTo(_out, 0);
+        SeedPointerFallback(_set.Layout.OriginX, _set.Layout.OriginY, _set.Layout.Scale);
         if (_pointer is { Visible: true, Shape: { } shape })
             CursorBlender.Blend(_out, Width, Height, Width * 4, _pointer.X, _pointer.Y, shape, _pointer.Scale);
         return new CapturedFrame(_out, Width, Height);
     }
+
+    private void SeedPointerFallback(int originX, int originY, double scale)
+    {
+        if (_pointer is { Visible: true, Shape: not null }) return;
+        var ci = new CursorInfo { cbSize = Marshal.SizeOf<CursorInfo>() };
+        if (!GetCursorInfo(ref ci) || (ci.flags & 1) == 0) return;
+        _pointer.Shape ??= CursorBlender.DefaultArrow;
+        if (!_pointer.Visible)
+        {
+            _pointer.Visible = true;
+            _pointer.Scale = scale;
+            _pointer.X = (int)Math.Round((ci.ptScreenPos.X - originX) * scale) + _offX;
+            _pointer.Y = (int)Math.Round((ci.ptScreenPos.Y - originY) * scale) + _offY;
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PointStruct { public int X, Y; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct CursorInfo { public int cbSize, flags; public IntPtr hCursor; public PointStruct ptScreenPos; }
+
+    [DllImport("user32.dll")]
+    private static extern bool GetCursorInfo(ref CursorInfo pci);
 
     /// <summary>Drops the current duplication (also used when the display layout is known to have changed).</summary>
     public void Lose(string reason)

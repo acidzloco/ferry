@@ -19,6 +19,48 @@ public sealed class PointerState
 /// <summary>Draws the mouse cursor into a BGRA picture (scaled down with the picture).</summary>
 public static class CursorBlender
 {
+    /// <summary>Fallback 12×19 arrow when DXGI hasn't delivered a pointer shape yet (e.g. before the first shape change).</summary>
+    public static PointerShape DefaultArrow { get; } = BuildDefaultArrow();
+
+    private static PointerShape BuildDefaultArrow()
+    {
+        const int w = 12, h = 19;
+        // 1 = black outline, 2 = white fill, 0 = transparent
+        ReadOnlySpan<string> rows =
+        [
+            "1...........",
+            "11..........",
+            "121.........",
+            "1221........",
+            "12221.......",
+            "122221......",
+            "1222221.....",
+            "12222221....",
+            "122222221...",
+            "1222222221..",
+            "12222222221.",
+            "122222211111",
+            "12212221....",
+            "121.1221....",
+            "11..12221...",
+            "1....1221...",
+            ".....12221..",
+            "......121...",
+            "......11....",
+        ];
+        var data = new byte[w * h * 4];
+        for (var y = 0; y < h; y++)
+            for (var x = 0; x < w; x++)
+            {
+                var c = rows[y][x];
+                if (c == '.') continue;
+                var i = (y * w + x) * 4;
+                var v = c == '2' ? (byte)0xFF : (byte)0x00;
+                data[i] = v; data[i + 1] = v; data[i + 2] = v; data[i + 3] = 0xFF;
+            }
+        return new PointerShape(PointerShapeType.Color, w, h, w * 4, 0, 0, data);
+    }
+
     public static void Blend(Span<byte> canvas, int w, int h, int stride, int x, int y, PointerShape shape, double scale)
     {
         var cursorH = shape.Type == PointerShapeType.Monochrome ? shape.Height / 2 : shape.Height;

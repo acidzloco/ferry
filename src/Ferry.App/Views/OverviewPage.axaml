@@ -140,6 +140,9 @@
                       <Button Classes="small" Content="Play" CommandParameter="{Binding}" IsVisible="{Binding HasPlay}"
                               IsEnabled="{Binding CanPlay}" ToolTip.Tip="{Binding PlayTooltip}" ToolTip.ShowOnDisabled="True"
                               Command="{Binding $parent[UserControl].((vm:OverviewViewModel)DataContext).PlayCommand}" />
+                      <Button Classes="small" Content="RustDesk" CommandParameter="{Binding}" IsVisible="{Binding HasRustDesk}"
+                              ToolTip.Tip="Remote desktop with RustDesk"
+                              Command="{Binding $parent[UserControl].((vm:OverviewViewModel)DataContext).LaunchRustDeskCommand}" />
                     </WrapPanel>
                   </StackPanel>
                 </Border>

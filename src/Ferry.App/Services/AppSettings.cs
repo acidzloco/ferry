@@ -38,9 +38,13 @@ public sealed class ScreenSettings
     public int? MonitorIndex { get; set; }
     /// <summary>Viewers also hear what this PC plays (loopback of the output device, never the microphone). Off by default.</summary>
     public bool ShareSound { get; set; }
+    /// <summary>Compensate for Windows software volume when sharing sound, so viewers hear full level. Off by default.</summary>
+    public bool SendFullSoundLevel { get; set; }
     /// <summary>A viewer may pick which monitor it sees, while this PC shares all monitors. Off by default.
     /// (Input control is never saved: it is allowed per session only.)</summary>
     public bool ViewerMayChooseMonitor { get; set; }
+    /// <summary>Auto-allow input for paired devices in AllowedDevices on reconnect (unattended access; off by default).</summary>
+    public bool AutoAllowInput { get; set; }
 }
 
 public sealed class ServerSettings

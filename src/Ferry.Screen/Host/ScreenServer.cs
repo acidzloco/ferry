@@ -588,6 +588,8 @@ public sealed class ScreenServer
 
             var reader = Task.Run(() => ReadLoopAsync(ct), CancellationToken.None);
             var inputPump = WantsControl ? Task.Run(() => InputPumpAsync(ct), CancellationToken.None) : Task.CompletedTask;
+            if (o.AutoAllowControlForAllowedDevices && paired != null && response.Method == "key" && WantsControl)
+                StartControl();
             long? unavailableSince = null;
             var sentAny = false; // a fresh capture has no picture for a moment: only a pause after a frame is a real one
             try
@@ -968,6 +970,7 @@ public sealed class ScreenServer
             var can = SoundOffered && !_soundBroken && !_picturePaused && !_loop.IsCancellationRequested && _source is { ScreenLocked: false };
             if (_audio == null && can) StartSound();
             else if (_audio != null && !can) await StopSoundAsync(sendState: true);
+            else if (_audio != null) _audio.FullLevel = server._options.SendFullSoundLevel;
         }
 
         private void StartSound()
@@ -981,6 +984,7 @@ public sealed class ScreenServer
             }
             source.Unavailable += OnSoundUnavailable;
             source.DeviceChanged += OnSoundDeviceChanged;
+            source.FullLevel = server._options.SendFullSoundLevel;
             try { source.Start(); }
             catch (Exception e) { OnSoundUnavailable(e.Message); }
             if (_soundBroken)

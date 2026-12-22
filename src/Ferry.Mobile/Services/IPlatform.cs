@@ -60,6 +60,15 @@ public interface IPlatform
     /// short level/format lines for the app log (never samples).</summary>
     Func<Ferry.Screen.Host.IAudioSource>? AudioSourceFactory(Action<string>? log = null) => null;
 
+    /// <summary>True when Ferry's AccessibilityService is enabled in Android settings (remote touch/navigation control).</summary>
+    bool CanControlScreen => false;
+
+    /// <summary>Opens Android's Accessibility settings so the owner can enable Ferry remote control.</summary>
+    void RequestScreenControlSettings() { }
+
+    /// <summary>Makes an input injector for remote control (Android AccessibilityService), or null when unavailable.</summary>
+    Func<Ferry.Screen.Host.IInputInjector>? InputInjectorFactory(Action<string>? log = null) => null;
+
     /// <summary>The app log for this platform (the Android head mirrors it to the app's external files folder so
     /// `adb` can read it); null = the ordinary log in the private folder.</summary>
     ILog? CreateLog() => null;

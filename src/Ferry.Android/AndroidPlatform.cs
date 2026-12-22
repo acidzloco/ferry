@@ -162,6 +162,18 @@ public sealed class AndroidPlatform(Context context) : IPlatform
         return capture == null ? null : () => capture.CreateAudioSource(log);
     }
 
+    public bool CanControlScreen => Platform.FerryControlService.Current != null;
+
+    public void RequestScreenControlSettings() => OnActivity(a =>
+    {
+        var intent = new Intent(global::Android.Provider.Settings.ActionAccessibilitySettings);
+        intent.AddFlags(ActivityFlags.NewTask);
+        a.StartActivity(intent);
+    });
+
+    public Func<Ferry.Screen.Host.IInputInjector>? InputInjectorFactory(Action<string>? log = null) =>
+        () => new Platform.AndroidInputInjector(context.ApplicationContext!, log);
+
     /// <summary>Calls <paramref name="onStopped"/> when the system ends the screen capture behind our back (rotation on
     /// some phones, screen lock, the system stop button).</summary>
     public IDisposable? WatchScreenCaptureStopped(Action onStopped)

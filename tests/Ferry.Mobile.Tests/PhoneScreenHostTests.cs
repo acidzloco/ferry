@@ -110,4 +110,28 @@ public class PhoneScreenHostTests
         Assert.Equal("Start sharing screen", app.SettingsPage.ScreenButtonText);
         Assert.Contains(transport.Parsed(), m => m.IsResponse && m.Records.Count > 0 && m.Records.All(r => r.Ttl == 0));
     }
+
+    [AvaloniaFact]
+    public async Task Control_requires_accessibility_and_starts_off_until_toggled()
+    {
+        using var platform = new FakePlatform { CanShareScreen = true, ScreenSourceFactory = () => new FakeSource() };
+        MakeAccount(platform);
+        var app = Ui.Compose(platform, discoveryTransport: () => new FakeTransport(), hostPort: 0, screenPort: 0);
+
+        await app.SettingsPage.ToggleScreenCommand.ExecuteAsync(null);
+        Assert.True(app.ScreenHost.IsRunning);
+        Assert.True(app.SettingsPage.ShowEnableControlHint);
+        Assert.False(app.ScreenHost.CanAllowControl);
+        Assert.False(app.ScreenHost.SetControl(true));
+
+        app.SettingsPage.OpenAccessibilitySettingsCommand.Execute(null);
+        Assert.Equal(1, platform.ControlSettingsRequests);
+
+        platform.CanControlScreen = true;
+        platform.FakeStorage.RaiseChanged();
+        Assert.False(app.SettingsPage.ShowEnableControlHint);
+
+        await app.SettingsPage.ToggleScreenCommand.ExecuteAsync(null);
+        Assert.False(app.ScreenHost.IsRunning);
+    }
 }

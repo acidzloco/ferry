@@ -50,7 +50,9 @@ for control). It connects to Ferry on the PC (FTPS, key login for the screen), a
 ftpsrv. Two host switches, both off by default: **Share from this phone** (an FTP server over one folder you grant it)
 and **Share this phone's screen** (PC viewers see the phone's screen; with sound too — app playback through Android's
 own AudioPlaybackCapture, never the microphone; Android asks for the RECORD_AUDIO permission at each screen-share start
-and the screen itself only runs through the system "Start recording or casting" consent). It has no Push and no AI
+and the screen itself only runs through the system "Start recording or casting" consent; optional remote control is off
+for every new session and requires both enabling Ferry's Accessibility service in Android settings and turning on
+**Allow control (this session)** while sharing). It has no Push and no AI
 helpers, no camera and never records from a microphone. Android 11 (API 30) or later, arm64.
 
 **Build** (the one command; Android SDK and the `android` workload needed, see Prerequisites):

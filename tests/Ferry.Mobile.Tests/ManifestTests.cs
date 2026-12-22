@@ -56,8 +56,13 @@ public class ManifestTests
     [Fact]
     public void The_transfer_service_is_data_sync_and_media_projection_only()
     {
-        var service = Manifest().Descendants("service").Single();
-        Assert.Equal("dataSync|mediaProjection", (string?)service.Attribute(AndroidNs + "foregroundServiceType"));
-        Assert.Equal("false", (string?)service.Attribute(AndroidNs + "exported"));
+        var services = Manifest().Descendants("service").ToList();
+        var transfer = Assert.Single(services, s => (string?)s.Attribute(AndroidNs + "name") == "io.github.acidzloco.ferry.TransferService");
+        Assert.Equal("dataSync|mediaProjection", (string?)transfer.Attribute(AndroidNs + "foregroundServiceType"));
+        Assert.Equal("false", (string?)transfer.Attribute(AndroidNs + "exported"));
+
+        var control = Assert.Single(services, s => (string?)s.Attribute(AndroidNs + "name") == "io.github.acidzloco.ferry.FerryControlService");
+        Assert.Equal("android.permission.BIND_ACCESSIBILITY_SERVICE", (string?)control.Attribute(AndroidNs + "permission"));
+        Assert.Equal(2, services.Count);
     }
 }

@@ -43,9 +43,11 @@ Everyone else is refused. Plain FTP works only for those; FTPS works for all of 
 
 Ferry for Android is a client and, when you turn it on, a host: it connects to Ferry on your PC, to other
 FTP/FTPS/SFTP servers and to the PS5, and it can share a folder as an FTP server or share the phone's screen (with the
-phone's app sound, through Android's own capture prompts) to Ferry on a PC. It never uses the microphone or the camera.
-Screen capture only runs while you start sharing, after Android's "Start recording or casting" prompt. Android 11 or
-later.
+phone's app sound, through Android's own capture prompts, and optional per-session remote control via Android
+Accessibility) to Ferry on a PC. It never uses the microphone or the camera.
+Screen capture only runs while you start sharing, after Android's "Start recording or casting" prompt; remote control
+is always off at the start of a session and only works if you enable **Ferry remote control** in Android Accessibility
+settings and turn on **Allow control (this session)**. Android 11 or later.
 
 | Sites | Files (PC) | Files (phone) |
 |---|---|---|

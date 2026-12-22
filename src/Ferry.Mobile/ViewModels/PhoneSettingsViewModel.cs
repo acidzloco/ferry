@@ -53,11 +53,17 @@ public sealed partial class PhoneSettingsViewModel : ObservableObject
     [ObservableProperty] public partial string HostStatus { get; private set; } = "";
     public string HostButtonText => HostRunning ? "Stop sharing" : "Start sharing";
 
-    // ---- Share this phone's screen (Phase 1: view only) ----
+    // ---- Share this phone's screen (Phase 1+2+3: view, sound, optional Accessibility control) ----
+    private bool _syncingControl;
     [ObservableProperty] public partial bool ScreenAvailable { get; private set; }
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(ScreenButtonText))] public partial bool ScreenSharing { get; private set; }
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ScreenButtonText)), NotifyPropertyChangedFor(nameof(ShowEnableControlHint))]
+    public partial bool ScreenSharing { get; private set; }
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowEnableControlHint))] public partial bool ScreenControlAvailable { get; private set; }
+    [ObservableProperty] public partial bool CanAllowScreenControl { get; private set; }
+    [ObservableProperty] public partial bool AllowScreenControl { get; set; }
     [ObservableProperty] public partial string ScreenStatus { get; private set; } = "";
     public string ScreenButtonText => ScreenSharing ? "Stop sharing screen" : "Start sharing screen";
+    public bool ShowEnableControlHint => ScreenSharing && !ScreenControlAvailable;
 
     public string Version { get; } = "Ferry " + (typeof(PhoneSettingsViewModel).Assembly
         .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "?");
@@ -156,10 +162,16 @@ public sealed partial class PhoneSettingsViewModel : ObservableObject
     private void RefreshScreenHost()
     {
         ScreenSharing = _app.ScreenHost.IsRunning;
+        ScreenControlAvailable = _app.Platform.CanControlScreen;
+        CanAllowScreenControl = _app.ScreenHost.CanAllowControl;
+        var activeControl = _app.ScreenHost.ControlActive;
+        if (AllowScreenControl != activeControl) SyncAllowControl(activeControl);
         if (ScreenSharing)
         {
             var (_, lan) = Ferry.App.Services.MachineInfo.CurrentAddresses();
-            var viewer = _app.ScreenHost.Viewer is { } v ? $"{v} is viewing your screen." : "Waiting for a PC to connect.";
+            var viewer = _app.ScreenHost.Viewer is { } v
+                ? (activeControl ? $"{v} is viewing and controlling your screen." : $"{v} is viewing your screen.")
+                : "Waiting for a PC to connect.";
             ScreenStatus = $"Sharing this phone's screen on {lan ?? "Wi-Fi"}:{_app.ScreenHost.Port} — {viewer} A PC running Ferry lists this phone under \"Found on your network\" (View screen).";
         }
         else
@@ -167,6 +179,22 @@ public sealed partial class PhoneSettingsViewModel : ObservableObject
             ScreenStatus = _app.ScreenHost.Error ?? "";
         }
     }
+
+    partial void OnAllowScreenControlChanged(bool value)
+    {
+        if (_syncingControl) return;
+        var ok = _app.ScreenHost.SetControl(value);
+        if (value && !ok) SyncAllowControl(false);
+    }
+
+    private void SyncAllowControl(bool value)
+    {
+        _syncingControl = true;
+        try { AllowScreenControl = value; }
+        finally { _syncingControl = false; }
+    }
+
+    [RelayCommand] private void OpenAccessibilitySettings() => _app.Platform.RequestScreenControlSettings();
 
     partial void OnHostUserChanged(string value)
     {

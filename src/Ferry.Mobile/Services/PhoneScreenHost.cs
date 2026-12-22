@@ -61,6 +61,30 @@ public sealed class PhoneScreenHost
     /// <summary>The viewer name while someone watches, or null.</summary>
     public string? Viewer { get; private set; }
 
+    /// <summary>True while a viewer is connected that asked for control and the phone's AccessibilityService is on.</summary>
+    public bool CanAllowControl
+    {
+        get { lock (_gate) return _server?.ActiveCanControl == true && _platform.CanControlScreen; }
+    }
+
+    /// <summary>True while the current viewer has remote control of this phone.</summary>
+    public bool ControlActive
+    {
+        get { lock (_gate) return _server?.ControlActive == true; }
+    }
+
+    /// <summary>Allows or stops remote control for the current session only (always off for the next session).</summary>
+    public bool SetControl(bool allow)
+    {
+        ScreenServer? server;
+        lock (_gate) server = _server;
+        if (server == null) return false;
+        if (allow && !_platform.CanControlScreen) return false;
+        var ok = server.SetControl(allow);
+        Changed?.Invoke();
+        return ok;
+    }
+
     /// <summary>Started, stopped, a viewer came or went, or an error was set (any thread).</summary>
     public event Action? Changed;
 
@@ -112,6 +136,9 @@ public sealed class PhoneScreenHost
         // Phase 2 sound: the phone's app audio (AudioPlaybackCapture, never the microphone) in the existing wire
         // format; offered only when the platform has a source (audio permission granted on this capture).
         var audioFactory = _platform.AudioSourceFactory(m => _log.Info("screen audio: " + m));
+        // Phase 3 control: AccessibilityService input injection; always off by default per session until the owner
+        // explicitly turns on "Allow control for this session".
+        var inputFactory = _platform.InputInjectorFactory(m => _log.Info("screen control: " + m));
         var options = new ScreenServerOptions
         {
             Port = _port,
@@ -121,13 +148,15 @@ public sealed class PhoneScreenHost
             ShareSound = audioFactory != null,
             SendMonitors = false,
             SendPaused = true,
+            SendControl = inputFactory != null,
+            AutoAllowControlForAllowedDevices = false,
             MaxBitrate = 10_000_000, // LAN Wi-Fi headroom so full-screen panning (1120x2450) stays crisp; AdaptiveRate steps down if congested
             MinBitrate = 3_000_000, // and a collapse to 1 Mbit/s made the phone encoder drop to a few fps (blocky, frozen)
         };
         // One viewer at a time on a phone: the newest request replaces nothing — ScreenServer refuses a second session.
         var server = new ScreenServer(options, users, _certificate, _allowed, new ShareCodes(_time), source,
             new SheetApprover(_ui, _dialogs), throttle: null, time: _time, audioFactory: audioFactory, monitors: null,
-            inputFactory: null, guard: null);
+            inputFactory: inputFactory, guard: null);
         server.Activity += m => _log.Info("screen: " + m);
         server.ActiveChanged += () => _ui.Post(RefreshViewer);
         try

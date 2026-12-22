@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="accessibility_service_description">Allows Ferry to inject taps, drags, scrolls and text when you turn on remote control during screen sharing. Off by default per session.</string>
+</resources>

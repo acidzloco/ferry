@@ -182,7 +182,10 @@ Every line has tests; the 0.8.0 audit added the ones marked ★.
 - **Remote screen on an untrusted network.** It is meant for the home network / Tailscale; the default refuses others.
 - **While control is on, the viewer acts as the host user.** Anything the host user could do with mouse and keyboard
   (open a terminal, read files on screen, send messages) the viewer can do until control stops. That is the feature; the
-  guards are per-session Allow, the visible banner, Ctrl+Alt+F12 and host-mouse priority.
+  guards are per-session Allow, the visible banner, Ctrl+Alt+F12 and host-mouse priority. On Android, remote control
+  (`FerryControlService`, `BIND_ACCESSIBILITY_SERVICE`) is optional, subscribes to no passive accessibility events,
+  never logs keystrokes/coordinates/text, and only accepts input when the owner both enables it in Android Accessibility
+  settings and turns on **Allow control (this session)** while screen sharing.
 - **UIPI limits control.** Ferry runs unelevated, so Windows drops its injected input to elevated windows, UAC prompts
   and the secure desktop (Ctrl+Alt+Del can't be sent; Ferry also drops it explicitly). Not a bug to report.
 - **Stop hotkey taken.** If another program owns Ctrl+Alt+F12, control still works; the log says so and the banner's

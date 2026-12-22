@@ -102,7 +102,7 @@ public sealed class FakePlatform : IPlatform, IDisposable
     public AppPaths Paths { get; }
     public string DefaultDeviceName => "Pixel test";
     public IReadOnlyList<string> DeclaredPermissions { get; set; } = ["android.permission.INTERNET"];
-    // ---- phone screen host (Phase 1) ----
+    // ---- phone screen host (Phase 1+3) ----
     public bool CanShareScreen { get; set; }
     public Func<IScreenSource>? ScreenSourceFactory { get; set; }
     public int ScreenCaptureRequests;
@@ -111,6 +111,11 @@ public sealed class FakePlatform : IPlatform, IDisposable
         ScreenCaptureRequests++;
         return Task.FromResult(CanShareScreen ? ScreenSourceFactory : null);
     }
+    public bool CanControlScreen { get; set; }
+    public Func<IInputInjector>? InputFactory { get; set; }
+    public int ControlSettingsRequests;
+    public void RequestScreenControlSettings() => ControlSettingsRequests++;
+    public Func<IInputInjector>? InputInjectorFactory(Action<string>? log = null) => CanControlScreen ? InputFactory : null;
     public List<string> Calls { get; } = [];
     public void SetOrientation(Orientation o) => Calls.Add("orientation:" + o);
     public void SetFullScreen(bool on) => Calls.Add("fullscreen:" + on);

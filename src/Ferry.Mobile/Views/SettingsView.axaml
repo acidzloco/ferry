@@ -54,9 +54,18 @@
       <Border Classes="card" IsVisible="{Binding ScreenAvailable}">
         <StackPanel Spacing="8">
           <TextBlock Text="Share this phone's screen" FontWeight="SemiBold" Foreground="{DynamicResource Ferry.Ink}" />
-          <TextBlock Classes="body" Text="View only (no control); viewers also hear what apps on this phone play (Android's audio prompt). Off by default. Uses the user + password from the card above (no folder needed). Starting asks for Android's own &quot;Start recording or casting&quot; prompt, and a PC running Ferry must be approved on this phone before it can see the screen." />
+          <TextBlock Classes="body" Text="Shares this phone's screen and what apps play (Android's audio prompt); remote control is optional per session if Accessibility control is enabled. Off by default. Uses the user + password from the card above (no folder needed). Starting asks for Android's own &quot;Start recording or casting&quot; prompt, and a PC running Ferry must be approved on this phone before it can see the screen." />
           <Button Classes="accent" Content="{Binding ScreenButtonText}" HorizontalAlignment="Stretch" Command="{Binding ToggleScreenCommand}" />
           <TextBlock Classes="body" Text="{Binding ScreenStatus}" IsVisible="{Binding ScreenStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          <DockPanel IsVisible="{Binding CanAllowScreenControl}">
+            <ToggleSwitch DockPanel.Dock="Right" IsChecked="{Binding AllowScreenControl}" OnContent="On" OffContent="Off" />
+            <StackPanel VerticalAlignment="Center" Spacing="2">
+              <TextBlock Text="Allow control (this session)" FontWeight="SemiBold" Foreground="{DynamicResource Ferry.Ink}" />
+              <TextBlock Classes="caption" Text="Lets the connected PC tap, drag, scroll and type. Resets to off when the session ends." />
+            </StackPanel>
+          </DockPanel>
+          <Button Content="Enable Accessibility control in Settings…" HorizontalAlignment="Stretch"
+                  IsVisible="{Binding ShowEnableControlHint}" Command="{Binding OpenAccessibilitySettingsCommand}" />
         </StackPanel>
       </Border>
       <Border Classes="card">

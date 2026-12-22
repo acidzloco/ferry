@@ -33,6 +33,17 @@
     <service android:name="io.github.acidzloco.ferry.TransferService"
              android:exported="false"
              android:foregroundServiceType="dataSync|mediaProjection" />
+    <!-- Remote control (Phase 3): optional AccessibilityService; off unless the owner turns it on in Android settings
+         AND turns on "Allow control (this session)" during screen sharing. -->
+    <service android:name="io.github.acidzloco.ferry.FerryControlService"
+             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+             android:exported="true">
+      <intent-filter>
+        <action android:name="android.accessibilityservice.AccessibilityService" />
+      </intent-filter>
+      <meta-data android:name="android.accessibilityservice"
+                 android:resource="@xml/accessibility_service_config" />
+    </service>
     <!-- Share log: hands the log copy in the cache folder to the share sheet. -->
     <provider android:name="androidx.core.content.FileProvider"
               android:authorities="io.github.acidzloco.ferry.files"

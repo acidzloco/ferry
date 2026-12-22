@@ -121,7 +121,7 @@ public sealed class PhoneScreenHost
             ShareSound = audioFactory != null,
             SendMonitors = false,
             SendPaused = true,
-            MaxBitrate = 5_000_000, // a phone screen (2450x1120) at 30 fps stays soft at the 4 Mbit/s PC default
+            MaxBitrate = 10_000_000, // LAN Wi-Fi headroom so full-screen panning (1120x2450) stays crisp; AdaptiveRate steps down if congested
             MinBitrate = 3_000_000, // and a collapse to 1 Mbit/s made the phone encoder drop to a few fps (blocky, frozen)
         };
         // One viewer at a time on a phone: the newest request replaces nothing — ScreenServer refuses a second session.

@@ -114,16 +114,15 @@ public sealed class AndroidScreenSource : IScreenSource
     private readonly Context _context;
     private readonly Action<int, int, int, global::Android.Views.Surface> _attachDisplay;
     private readonly Action _detachDisplay;
-    private readonly Channel<EncodedFrame> _frames = Channel.CreateBounded<EncodedFrame>(new BoundedChannelOptions(8)
+    private readonly Channel<EncodedFrame> _frames = Channel.CreateBounded<EncodedFrame>(new BoundedChannelOptions(32)
     {
-        SingleReader = true, SingleWriter = true, FullMode = BoundedChannelFullMode.DropOldest,
+        SingleReader = true, SingleWriter = true, FullMode = BoundedChannelFullMode.Wait,
     });
     private readonly Lock _gate = new();
     private MediaCodec? _codec;
     private global::Android.Views.Surface? _inputSurface;
     private CancellationTokenSource? _loop;
     private long _baseUs = -1;
-    private double _nextDueMs = -1;
     private byte[]? _config;
     private int _width, _height, _bitrate;
     private bool _stopped;
@@ -156,10 +155,31 @@ public sealed class AndroidScreenSource : IScreenSource
         format.SetInteger(MediaFormat.KeyColorFormat, ColorFormatSurface);
         format.SetInteger(MediaFormat.KeyBitRate, _bitrate);
         format.SetInteger(MediaFormat.KeyFrameRate, Fps);
-        format.SetInteger(MediaFormat.KeyIFrameInterval, 1);
+        // Keyframes every 3 s (RequestKeyframe handles connect/restart): avoids wasting bits on 1 s IDRs at high res.
+        format.SetInteger(MediaFormat.KeyIFrameInterval, 3);
+        // Cap FPS before the encoder so we never drop an encoded P-frame (dropping P-frames breaks the reference chain).
+        try { format.SetFloat("max-fps-to-encoder", Fps); } catch (Java.Lang.Exception) { }
         try { format.SetFloat("operating-rate", Fps); } catch (Java.Lang.Exception) { /* a hint only */ }
         var codec = MediaCodec.CreateEncoderByType(Mime)!;
-        codec.Configure(format, null, null, MediaCodecConfigFlags.Encode);
+        try
+        {
+            // High Profile (AVCProfileHigh = 8) sharpens fine UI text and charts; fall back to default profile if rejected.
+            format.SetInteger(MediaFormat.KeyProfile, 8);
+            codec.Configure(format, null, null, MediaCodecConfigFlags.Encode);
+        }
+        catch (Java.Lang.Exception)
+        {
+            codec.Release();
+            codec = MediaCodec.CreateEncoderByType(Mime)!;
+            var fallback = MediaFormat.CreateVideoFormat(Mime, _width, _height)!;
+            fallback.SetInteger(MediaFormat.KeyColorFormat, ColorFormatSurface);
+            fallback.SetInteger(MediaFormat.KeyBitRate, _bitrate);
+            fallback.SetInteger(MediaFormat.KeyFrameRate, Fps);
+            fallback.SetInteger(MediaFormat.KeyIFrameInterval, 3);
+            try { fallback.SetFloat("max-fps-to-encoder", Fps); } catch (Java.Lang.Exception) { }
+            try { fallback.SetFloat("operating-rate", Fps); } catch (Java.Lang.Exception) { }
+            codec.Configure(fallback, null, null, MediaCodecConfigFlags.Encode);
+        }
         var input = codec.CreateInputSurface()!;
         codec.Start();
         var density = (int)dm.DensityDpi;
@@ -185,45 +205,40 @@ public sealed class AndroidScreenSource : IScreenSource
             catch (Java.Lang.IllegalStateException) { break; }
             if (index >= 0)
             {
+                byte[]? data = null;
+                var flags = info.Flags;
+                var ptsUs = info.PresentationTimeUs;
                 try
                 {
-                    if (info.Size > 0)
+                    if (info.Size > 0 && codec.GetOutputBuffer(index) is { } bb)
                     {
-                        var data = new byte[info.Size];
-                        if (codec.GetOutputBuffer(index) is { } bb)
-                        {
-                            bb.Position(info.Offset);
-                            bb.Get(data, 0, info.Size);
-                        }
-                        if ((info.Flags & MediaCodecBufferFlags.CodecConfig) != 0)
-                        {
-                            // SPS/PPS are not in-band on every encoder (prepend-sps-pps-to-idr-frames = 0 seen on Honor):
-                            // keep them and put them in front of each key frame so the PC decoder can start.
-                            _config = _config == null ? data : [.. _config, .. data];
-                        }
-                        else
-                        {
-                            var ptsUs = info.PresentationTimeUs;
-                            if (_baseUs < 0) _baseUs = ptsUs;
-                            var ptsMs = Math.Max(0, (ptsUs - _baseUs) / 1000);
-                            var key = (info.Flags & MediaCodecBufferFlags.KeyFrame) != 0;
-                            // Honor hands the virtual display every refresh (~50 fps on moving video) although the encoder
-                            // is told 30 fps; at 50 fps the picture piled up in flight (lag 200-260 ms) and starved the
-                            // link. A fixed 30 fps schedule sends the frame nearest each 33.3 ms slot (a "last sent + 33"
-                            // gate turned 50 fps into 25 fps choppy). Key frames always go.
-                            if (key || _nextDueMs < 0 || ptsMs >= _nextDueMs)
-                            {
-                                if (key || _nextDueMs < 0) _nextDueMs = ptsMs + 1000.0 / Fps;
-                                else while (_nextDueMs <= ptsMs) _nextDueMs += 1000.0 / Fps;
-                                var payload = key && _config != null ? [.. _config, .. data] : data;
-                                _frames.Writer.TryWrite(new EncodedFrame(ptsMs, key, payload));
-                            }
-                        }
+                        data = new byte[info.Size];
+                        bb.Position(info.Offset);
+                        bb.Get(data, 0, info.Size);
                     }
                 }
                 finally
                 {
                     try { codec.ReleaseOutputBuffer(index, false); } catch (Java.Lang.IllegalStateException) { /* codec gone */ }
+                }
+                if (data == null) continue;
+                if ((flags & MediaCodecBufferFlags.CodecConfig) != 0)
+                {
+                    // SPS/PPS are not in-band on every encoder (prepend-sps-pps-to-idr-frames = 0 seen on Honor):
+                    // keep them and put them in front of each key frame so the PC decoder can start.
+                    _config = _config == null ? data : [.. _config, .. data];
+                }
+                else
+                {
+                    if (_baseUs < 0) _baseUs = ptsUs;
+                    var ptsMs = Math.Max(0, (ptsUs - _baseUs) / 1000);
+                    var key = (flags & MediaCodecBufferFlags.KeyFrame) != 0;
+                    // Never drop encoded P-frames: every output frame is sent in order (Wait backpressures the encoder
+                    // input surface cleanly if the link slows down, avoiding broken reference frames / macroblocking).
+                    var payload = key && _config != null ? [.. _config, .. data] : data;
+                    try { await _frames.Writer.WriteAsync(new EncodedFrame(ptsMs, key, payload), ct).ConfigureAwait(false); }
+                    catch (OperationCanceledException) { break; }
+                    catch (ChannelClosedException) { break; }
                 }
             }
             else if (index == (int)MediaCodecInfoState.TryAgainLater)

@@ -37,11 +37,16 @@ installed the button stays off. These are other people's projects under their ow
 |---|---|---|---|
 | Moonlight | https://github.com/moonlight-stream/moonlight-qt | GPL-3.0 | starts the installed `Moonlight.exe` |
 | **chiaki-ng** | https://github.com/chiaki-ng/chiaki-ng | AGPL-3.0 | starts the installed `chiaki.exe` for a PS5 site's **Play** |
+| **Orbit Play** | https://github.com/saawant12/orbit-play-ps5 | AGPL-3.0 (app), GPL-3.0-or-later (PS5 helper) | starts the installed `OrbitPlay.exe` for a PS5 site's **Play** (opt-in: never picked automatically while another PS5 client is installed) |
+| PXPlay | https://github.com/streamingdv/PSPlay-Application-Hosting | paid licence, its own EULA | starts the installed `PXPlay.exe` for a PS5 site's **Play** (and its Android app on the phone) |
 | PS Remote Play | Sony Interactive Entertainment | Sony's terms | starts the installed `RemotePlay.exe` |
+| RustDesk | https://github.com/rustdesk/rustdesk | AGPL-3.0 | starts the installed `rustdesk.exe` from a PC card's **RustDesk** button |
 
-Ferry never downloads, bundles, modifies or redistributes any of them, and shows no official logos. For the console-side
-setup of chiaki-ng (offline account activation, account id, Remote Play PIN) see
-[`docs/PS5-REMOTE-PLAY.md`](docs/PS5-REMOTE-PLAY.md).
+Ferry never downloads, bundles, modifies or redistributes any of them, and shows no official logos. A PS5 card's **Play**
+starts one of the installed clients; when more than one is installed a small **▾** next to it picks which. For the
+console-side setup of chiaki-ng (offline account activation, account id, Remote Play PIN) see
+[`docs/PS5-REMOTE-PLAY.md`](docs/PS5-REMOTE-PLAY.md). Orbit Play is an alternative client (beta): its account setup is
+experimental and can break saves — do not use it on the profile that owns your save data.
 
 Remote screen sound captures only what the PC plays (WASAPI loopback of the default output device); Ferry never opens
 a microphone.

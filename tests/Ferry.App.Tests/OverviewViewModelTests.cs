@@ -29,8 +29,11 @@ public class OverviewViewModelTests
         public OverviewViewModel Overview => Main.Overview!;
         public PushHub? Push { get; }
 
-        public World(Action<SiteStore>? seed = null, bool withBrowse = true, bool withPush = false)
+        public int Saves { get; private set; }
+
+        public World(Action<SiteStore>? seed = null, bool withBrowse = true, bool withPush = false, Action<AppSettings>? prepare = null)
         {
+            prepare?.Invoke(Settings);
             var paths = new AppPaths(Dir.Path);
             Store = new SiteStore(paths.Sites, new InMemorySecretStore());
             seed?.Invoke(Store);
@@ -47,7 +50,8 @@ public class OverviewViewModelTests
                 new RemoteScreenViewModel(paths, () => Settings, _ => { }, users, ui, dialogs, NullLog.Instance,
                     () => new FakeScreenSource(), () => ["Monitor 1 — 1920×1080"]),
                 overview: m => new OverviewViewModel(m, Launcher,
-                    new MachineInfo("RIG-4090", "Windows 11", "NVIDIA GeForce RTX 4090", "100.101.102.103", "192.168.1.122")),
+                    new MachineInfo("RIG-4090", "Windows 11", "NVIDIA GeForce RTX 4090", "100.101.102.103", "192.168.1.122"),
+                    settings: () => Settings, save: _ => Saves++),
                 Push);
         }
 
@@ -149,7 +153,7 @@ public class OverviewViewModelTests
         Assert.False(w.Card("Rig").CanPlay);
         Assert.Equal("Moonlight is not installed", w.Card("Rig").PlayTooltip);
         Assert.False(w.Card("PS5").CanPlay);
-        Assert.Equal("chiaki-ng, PXPlay or PS Remote Play is not installed", w.Card("PS5").PlayTooltip);
+        Assert.Equal("chiaki-ng, Orbit Play, PXPlay or PS Remote Play is not installed", w.Card("PS5").PlayTooltip);
         Assert.False(w.Card("Phone").HasPlay);
     }
 
@@ -238,5 +242,99 @@ public class OverviewViewModelTests
         Assert.Equal("Play with PXPlay", ps5.PlayTooltip);
         w.Overview.PlayCommand.Execute(ps5);
         Assert.Contains(@"C:\Program Files\PXPlay\PXPlay.exe", w.Launcher.Launched);
+    }
+
+    [Fact]
+    public void Auto_never_picks_orbit_play_while_chiaki_ng_is_installed()
+    {
+        using var w = new World(SeedThree);
+        w.Launcher.Installed[LaunchApp.ChiakiNg] = @"C:\Program Files\chiaki-ng\chiaki.exe";
+        w.Launcher.Installed[LaunchApp.OrbitPlay] = @"C:\Apps\OrbitPlay.exe";
+        w.Overview.Refresh();
+        var ps5 = w.Card("PS5");
+        Assert.Equal(LaunchApp.ChiakiNg, ps5.PlayApp);
+        Assert.Equal("Play with chiaki-ng", ps5.PlayTooltip);
+        w.Overview.PlayCommand.Execute(ps5);
+        Assert.Equal([@"C:\Program Files\chiaki-ng\chiaki.exe"], w.Launcher.Launched);
+    }
+
+    [Fact]
+    public void Auto_uses_orbit_play_when_it_is_the_only_client_installed()
+    {
+        using var w = new World(SeedThree);
+        w.Launcher.Installed[LaunchApp.OrbitPlay] = @"C:\Apps\OrbitPlay.exe";
+        w.Overview.Refresh();
+        var ps5 = w.Card("PS5");
+        Assert.Equal(LaunchApp.OrbitPlay, ps5.PlayApp);
+        Assert.Equal("Play with Orbit Play", ps5.PlayTooltip);
+        Assert.False(ps5.HasPlayMenu); // one installed: no menu
+        w.Overview.PlayCommand.Execute(ps5);
+        Assert.Equal([@"C:\Apps\OrbitPlay.exe"], w.Launcher.Launched);
+    }
+
+    [Fact]
+    public void Play_menu_lists_only_installed_ps5_apps_with_the_current_one_marked()
+    {
+        using var w = new World(SeedThree);
+        w.Launcher.Installed[LaunchApp.ChiakiNg] = @"C:\Apps\chiaki.exe";
+        w.Launcher.Installed[LaunchApp.OrbitPlay] = @"C:\Apps\OrbitPlay.exe";
+        w.Launcher.Installed[LaunchApp.PxPlay] = @"C:\Program Files\PXPlay\PXPlay.exe";
+        w.Overview.Refresh();
+        var ps5 = w.Card("PS5");
+        Assert.True(ps5.HasPlayMenu);
+        Assert.Equal(["✓ chiaki-ng", "Orbit Play", "PXPlay"], ps5.PlayOptions.Select(o => o.Text));
+        Assert.Equal(@"C:\Program Files\PXPlay\PXPlay.exe", ps5.PlayOptions.Single(o => o.App == LaunchApp.PxPlay).Path);
+    }
+
+    [Fact]
+    public void Choosing_a_launcher_saves_the_choice_and_launches_nothing()
+    {
+        using var w = new World(SeedThree);
+        w.Launcher.Installed[LaunchApp.ChiakiNg] = @"C:\Apps\chiaki.exe";
+        w.Launcher.Installed[LaunchApp.OrbitPlay] = @"C:\Apps\OrbitPlay.exe";
+        w.Overview.Refresh();
+
+        var orbit = w.Card("PS5").PlayOptions.Single(o => o.App == LaunchApp.OrbitPlay);
+        orbit.ChooseCommand.Execute(null);
+        Assert.Empty(w.Launcher.Launched); // picking only saves
+        Assert.Equal(1, w.Saves);
+        Assert.Equal(Ps5Launcher.OrbitPlay, w.Settings.Ps5PlayApp);
+
+        var ps5 = w.Card("PS5");
+        Assert.Equal(LaunchApp.OrbitPlay, ps5.PlayApp);
+        Assert.Equal("Play with Orbit Play", ps5.PlayTooltip);
+        Assert.Equal(["chiaki-ng", "✓ Orbit Play"], ps5.PlayOptions.Select(o => o.Text));
+        w.Overview.PlayCommand.Execute(ps5);
+        Assert.Equal([@"C:\Apps\OrbitPlay.exe"], w.Launcher.Launched);
+    }
+
+    [Fact]
+    public void A_chosen_launcher_that_is_no_longer_installed_falls_back_to_auto()
+    {
+        using var w = new World(SeedThree, prepare: s => s.Ps5PlayApp = Ps5Launcher.OrbitPlay);
+        w.Launcher.Installed[LaunchApp.ChiakiNg] = @"C:\Apps\chiaki.exe"; // Orbit Play gone
+        w.Overview.Refresh();
+        var ps5 = w.Card("PS5");
+        Assert.Equal(LaunchApp.ChiakiNg, ps5.PlayApp);
+        Assert.Equal("Play with chiaki-ng", ps5.PlayTooltip);
+        w.Overview.PlayCommand.Execute(ps5);
+        Assert.Equal([@"C:\Apps\chiaki.exe"], w.Launcher.Launched);
+
+        w.Launcher.Installed.Remove(LaunchApp.ChiakiNg); // nothing installed now
+        w.Overview.Refresh();
+        Assert.False(w.Card("PS5").CanPlay);
+        Assert.Equal("chiaki-ng, Orbit Play, PXPlay or PS Remote Play is not installed", w.Card("PS5").PlayTooltip);
+    }
+
+    [Fact]
+    public void A_pc_card_has_no_launcher_menu()
+    {
+        using var w = new World(SeedThree);
+        w.Launcher.Installed[LaunchApp.Moonlight] = @"C:\Apps\Moonlight.exe";
+        w.Launcher.Installed[LaunchApp.OrbitPlay] = @"C:\Apps\OrbitPlay.exe";
+        w.Overview.Refresh();
+        Assert.False(w.Card("Rig").HasPlayMenu);
+        Assert.Empty(w.Card("Rig").PlayOptions);
+        Assert.False(w.Card("Phone").HasPlayMenu);
     }
 }

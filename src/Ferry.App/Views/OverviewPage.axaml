@@ -140,6 +140,22 @@
                       <Button Classes="small" Content="Play" CommandParameter="{Binding}" IsVisible="{Binding HasPlay}"
                               IsEnabled="{Binding CanPlay}" ToolTip.Tip="{Binding PlayTooltip}" ToolTip.ShowOnDisabled="True"
                               Command="{Binding $parent[UserControl].((vm:OverviewViewModel)DataContext).PlayCommand}" />
+                      <!-- 2+ PS5 remote-play apps installed: pick which one Play starts (only the installed ones) -->
+                      <Button Classes="small" Content="▾" Padding="8,0" IsVisible="{Binding HasPlayMenu}"
+                              ToolTip.Tip="Choose which app Play starts">
+                        <Button.Flyout>
+                          <Flyout Placement="BottomEdgeAlignedLeft">
+                            <ItemsControl ItemsSource="{Binding PlayOptions}">
+                              <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:PlayOptionViewModel">
+                                  <Button Classes="ghost small" HorizontalAlignment="Stretch" Content="{Binding Text}"
+                                          Command="{Binding ChooseCommand}" />
+                                </DataTemplate>
+                              </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                          </Flyout>
+                        </Button.Flyout>
+                      </Button>
                       <Button Classes="small" Content="RustDesk" CommandParameter="{Binding}" IsVisible="{Binding HasRustDesk}"
                               ToolTip.Tip="Remote desktop with RustDesk"
                               Command="{Binding $parent[UserControl].((vm:OverviewViewModel)DataContext).LaunchRustDeskCommand}" />

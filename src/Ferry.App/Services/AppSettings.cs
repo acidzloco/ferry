@@ -19,7 +19,13 @@ public sealed class AppSettings
     public ServerSettings Server { get; set; } = new();
     public ScreenSettings Screen { get; set; } = new();
     public AiSettings Ai { get; set; } = new();
+    /// <summary>Which installed app a PS5 card's Play starts (stored by name, like the screen mode).</summary>
+    public Ps5Launcher Ps5PlayApp { get; set; } = Ps5Launcher.Auto;
 }
+
+/// <summary>The PS5 remote-play apps Ferry can start. Auto = chiaki-ng, then PXPlay, then PS Remote Play; Orbit Play
+/// is opt-in only and used automatically just when it is the only one installed.</summary>
+public enum Ps5Launcher { Auto, ChiakiNg, OrbitPlay, PxPlay, PsRemotePlay }
 
 /// <summary>AI helpers (MCP): off by default, and reach starts empty — no folders until the owner adds one.</summary>
 public sealed class AiSettings

@@ -21,6 +21,7 @@ public sealed class SiteRowViewModel(Site site, bool screenViewer = false, Launc
         LaunchApp.Moonlight => "Moonlight",
         LaunchApp.ChiakiNg => "chiaki-ng",
         LaunchApp.PxPlay => "PXPlay",
+        LaunchApp.OrbitPlay => "Orbit Play",
         LaunchApp.PsRemotePlay => "PS Remote Play",
         _ => "Play",
     };
@@ -92,7 +93,7 @@ public sealed partial class SitesViewModel : ObservableObject
         LaunchApp[] candidates = kind switch
         {
             SiteKind.PC => [LaunchApp.Moonlight],
-            SiteKind.PS5 => [LaunchApp.ChiakiNg, LaunchApp.PxPlay, LaunchApp.PsRemotePlay],
+            SiteKind.PS5 => [LaunchApp.ChiakiNg, LaunchApp.OrbitPlay, LaunchApp.PxPlay, LaunchApp.PsRemotePlay],
             _ => [],
         };
         foreach (var app in candidates)

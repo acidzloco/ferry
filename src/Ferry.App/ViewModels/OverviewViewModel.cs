@@ -42,13 +42,15 @@ public sealed class ThisPcViewModel(MainViewModel main, MachineInfo machine) : O
 /// <summary>One saved site as a device card.</summary>
 public sealed partial class DeviceCardViewModel : ObservableObject
 {
-    internal DeviceCardViewModel(Site site, bool canViewScreen, LaunchApp? play, string? playPath, bool online, string? rustDeskPath = null)
+    internal DeviceCardViewModel(Site site, bool canViewScreen, LaunchApp? play, string? playPath, bool online, string? rustDeskPath = null,
+        IReadOnlyList<PlayOptionViewModel>? playOptions = null)
     {
         Site = site;
         CanViewScreen = canViewScreen;
         PlayApp = play;
         PlayPath = playPath;
         RustDeskPath = rustDeskPath;
+        PlayOptions = playOptions ?? [];
         IsOnline = online;
     }
 
@@ -87,6 +89,10 @@ public sealed partial class DeviceCardViewModel : ObservableObject
     public bool HasRustDesk => RustDeskPath != null;
     public bool HasPlay => PlayApp != null;
     public bool CanPlay => PlayPath != null;
+    /// <summary>The installed PS5 remote-play apps to choose from; empty when there is nothing to choose (0 or 1
+    /// installed), so the card shows the plain Play button only.</summary>
+    public IReadOnlyList<PlayOptionViewModel> PlayOptions { get; }
+    public bool HasPlayMenu => PlayOptions.Count > 1;
     // ---------------------------------------------------------------- PS5 push
 
     private bool _settingPush;
@@ -128,11 +134,34 @@ public sealed partial class DeviceCardViewModel : ObservableObject
         (null, _) => "",
         (LaunchApp.Moonlight, null) => "Moonlight is not installed",
         (LaunchApp.Moonlight, _) => "Play with Moonlight",
-        (_, null) => "chiaki-ng, PXPlay or PS Remote Play is not installed",
+        (_, null) => "chiaki-ng, Orbit Play, PXPlay or PS Remote Play is not installed",
         (LaunchApp.ChiakiNg, _) => "Play with chiaki-ng",
+        (LaunchApp.OrbitPlay, _) => "Play with Orbit Play",
         (LaunchApp.PxPlay, _) => "Play with PXPlay",
         _ => "Play with PS Remote Play",
     };
+}
+
+/// <summary>One entry of a PS5 card's launcher menu: picking it saves the choice and starts nothing (Play starts it).</summary>
+public sealed partial class PlayOptionViewModel(LaunchApp app, string path, bool isCurrent, Action<LaunchApp> choose)
+{
+    public LaunchApp App { get; } = app;
+    public string Path { get; } = path;
+    public bool IsCurrent { get; } = isCurrent;
+    /// <summary>"chiaki-ng", "Orbit Play", … with a check mark on the current one.</summary>
+    public string Text => (IsCurrent ? "✓ " : "") + Label;
+    public string Label => App switch
+    {
+        LaunchApp.ChiakiNg => "chiaki-ng",
+        LaunchApp.OrbitPlay => "Orbit Play",
+        LaunchApp.PxPlay => "PXPlay",
+        LaunchApp.Moonlight => "Moonlight",
+        LaunchApp.RustDesk => "RustDesk",
+        _ => "PS Remote Play",
+    };
+
+    [RelayCommand]
+    private void Choose() => choose(App);
 }
 
 /// <summary>A staged file held back because its upload to Ferry's server stopped part-way.</summary>
@@ -148,12 +177,22 @@ public sealed partial class OverviewViewModel : ObservableObject
     private readonly MainViewModel _main;
     private readonly IAppLauncher _launcher;
     private readonly IUiDispatcher? _ui;
+    private readonly Func<AppSettings> _settings;
+    private readonly Action<AppSettings> _save;
 
-    public OverviewViewModel(MainViewModel main, IAppLauncher launcher, MachineInfo machine, IUiDispatcher? ui = null)
+    // The menu lists these (Orbit Play next to chiaki-ng); Auto picks in Ps5AutoOrder, where Orbit Play is last:
+    // it is a beta client, so it is opt-in only and used automatically just when nothing else is installed.
+    private static readonly LaunchApp[] Ps5LauncherOrder = [LaunchApp.ChiakiNg, LaunchApp.OrbitPlay, LaunchApp.PxPlay, LaunchApp.PsRemotePlay];
+    private static readonly LaunchApp[] Ps5AutoOrder = [LaunchApp.ChiakiNg, LaunchApp.PxPlay, LaunchApp.PsRemotePlay, LaunchApp.OrbitPlay];
+
+    public OverviewViewModel(MainViewModel main, IAppLauncher launcher, MachineInfo machine, IUiDispatcher? ui = null,
+        Func<AppSettings>? settings = null, Action<AppSettings>? save = null)
     {
         _main = main;
         _launcher = launcher;
         _ui = ui;
+        _settings = settings ?? (() => new AppSettings());
+        _save = save ?? (_ => { });
         if (main.Push != null) main.Push.Changed += OnPushChanged; // any thread
         ThisPc = new ThisPcViewModel(main, machine);
         if (main.Server != null) main.Server.PropertyChanged += (_, _) => ThisPc.Changed();
@@ -199,17 +238,27 @@ public sealed partial class OverviewViewModel : ObservableObject
         Devices.Clear();
         foreach (var row in _main.Sites?.Sites ?? [])
         {
-            var play = row.Site.Kind switch
+            LaunchApp? play;
+            string? playPath;
+            IReadOnlyList<PlayOptionViewModel> playOptions = [];
+            if (row.Site.Kind == SiteKind.PC)
             {
-                SiteKind.PC => LaunchApp.Moonlight,
-                SiteKind.PS5 => _launcher.Find(LaunchApp.ChiakiNg) != null ? LaunchApp.ChiakiNg
-                    : _launcher.Find(LaunchApp.PxPlay) != null ? LaunchApp.PxPlay
-                    : LaunchApp.PsRemotePlay,
-                _ => (LaunchApp?)null,
-            };
+                play = LaunchApp.Moonlight;
+                playPath = _launcher.Find(LaunchApp.Moonlight);
+            }
+            else if (row.Site.Kind == SiteKind.PS5)
+            {
+                (play, playPath) = ResolvePs5Play();
+                playOptions = Ps5Options(play ?? LaunchApp.PsRemotePlay);
+            }
+            else
+            {
+                play = null;
+                playPath = null;
+            }
             var rustDesk = row.Site.Kind == SiteKind.PC ? _launcher.Find(LaunchApp.RustDesk) : null;
-            var card = new DeviceCardViewModel(row.Site, row.CanViewScreen, play, play is { } app ? _launcher.Find(app) : null,
-                IsConnectedTo(row.Site), rustDesk);
+            var card = new DeviceCardViewModel(row.Site, row.CanViewScreen, play, playPath,
+                IsConnectedTo(row.Site), rustDesk, playOptions);
             if (card.IsPs5)
             {
                 var id = card.Site.Id;
@@ -219,6 +268,50 @@ public sealed partial class OverviewViewModel : ObservableObject
             Devices.Add(card);
         }
         OnPropertyChanged(nameof(HasDevices));
+    }
+
+    /// <summary>What a PS5 card's Play starts: the saved choice when that app is installed, else the Auto order;
+    /// nothing installed keeps the button visible but disabled (tooltip names the apps).</summary>
+    private (LaunchApp? App, string? Path) ResolvePs5Play()
+    {
+        var wanted = _settings().Ps5PlayApp;
+        if (wanted != Ps5Launcher.Auto)
+        {
+            var chosen = wanted switch
+            {
+                Ps5Launcher.ChiakiNg => LaunchApp.ChiakiNg,
+                Ps5Launcher.OrbitPlay => LaunchApp.OrbitPlay,
+                Ps5Launcher.PxPlay => LaunchApp.PxPlay,
+                _ => LaunchApp.PsRemotePlay,
+            };
+            if (_launcher.Find(chosen) is { } chosenPath) return (chosen, chosenPath);
+        }
+        foreach (var app in Ps5AutoOrder)
+            if (_launcher.Find(app) is { } path) return (app, path);
+        return (LaunchApp.PsRemotePlay, null);
+    }
+
+    /// <summary>The launcher menu: only installed apps, and only when there is a choice (2 or more).</summary>
+    private IReadOnlyList<PlayOptionViewModel> Ps5Options(LaunchApp current)
+    {
+        var installed = Ps5LauncherOrder.Where(a => _launcher.Find(a) != null).ToList();
+        if (installed.Count < 2) return [];
+        return [.. installed.Select(a => new PlayOptionViewModel(a, _launcher.Find(a)!, a == current, ChoosePs5Launcher))];
+    }
+
+    /// <summary>Picking from the menu: save the choice, rebuild the card (current marked); nothing is started.</summary>
+    private void ChoosePs5Launcher(LaunchApp app)
+    {
+        var s = _settings();
+        s.Ps5PlayApp = app switch
+        {
+            LaunchApp.ChiakiNg => Ps5Launcher.ChiakiNg,
+            LaunchApp.OrbitPlay => Ps5Launcher.OrbitPlay,
+            LaunchApp.PxPlay => Ps5Launcher.PxPlay,
+            _ => Ps5Launcher.PsRemotePlay,
+        };
+        _save(s);
+        Refresh();
     }
 
     private void OnPushChanged()

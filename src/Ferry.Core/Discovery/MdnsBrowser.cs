@@ -205,7 +205,7 @@ public sealed class MdnsBrowser : IDisposable
             {
                 case "id": if (val.Length > 0) s.DeviceId = val; break;
                 case "name": if (val.Length > 0) s.Name = val; break;
-                case "ftp": if (ushort.TryParse(val, out var fp) && fp > 0) s.TxtFtpPort = fp; break;
+                case "ftp": if (ushort.TryParse(val, out var fp)) s.TxtFtpPort = fp; break;
                 case "screen": if (ushort.TryParse(val, out var sp)) s.ScreenPort = sp; break;
             }
         }

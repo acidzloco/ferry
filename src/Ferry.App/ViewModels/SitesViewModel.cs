@@ -13,7 +13,8 @@ public sealed class FoundHostViewModel(DiscoveredHost host)
 {
     public DiscoveredHost Host { get; } = host;
     public string Name => Host.Name;
-    public string Address => $"{Host.Addresses[0]}:{Host.FtpPort}";
+    public string Address => Host.FtpPort > 0 ? $"{Host.Addresses[0]}:{Host.FtpPort}"
+        : Host.ScreenPort > 0 ? $"{Host.Addresses[0]} · screen only" : Host.Addresses[0].ToString();
     public string Detail => Host.HostName;
 }
 
@@ -125,8 +126,12 @@ public sealed partial class SitesViewModel : ObservableObject
         var e = SiteEditorViewModel.New();
         e.Name = h.Name;
         e.Host = h.Addresses[0].ToString();
-        e.Port = h.FtpPort;
-        if (h.ScreenPort > 0) e.ScreenPort = h.ScreenPort;
+        if (h.FtpPort > 0) e.Port = h.FtpPort;
+        if (h.ScreenPort > 0)
+        {
+            e.ScreenPort = h.ScreenPort;
+            if (h.FtpPort == 0) e.Kind = SiteKind.Other; // a phone that only shares its screen: viewable like a PC
+        }
         return CreateAsync(Editor(e));
     }
 

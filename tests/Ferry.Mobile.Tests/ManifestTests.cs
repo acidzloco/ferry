@@ -13,6 +13,7 @@ public class ManifestTests
         "android.permission.FOREGROUND_SERVICE", "android.permission.FOREGROUND_SERVICE_DATA_SYNC",
         "android.permission.POST_NOTIFICATIONS", "android.permission.WAKE_LOCK",
         "android.permission.CHANGE_WIFI_MULTICAST_STATE", // mDNS LAN discovery (multicast lock)
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION", // screen host Phase 1: only while the owner shares the screen
     ];
 
     private static string RepoFile(string relative)
@@ -25,12 +26,12 @@ public class ManifestTests
     private static XDocument Manifest() => XDocument.Load(RepoFile("src/Ferry.Android/AndroidManifest.xml"));
 
     [Fact]
-    public void The_manifest_never_asks_for_the_microphone_camera_or_screen_capture()
+    public void The_manifest_never_asks_for_the_microphone_or_camera()
     {
         var perms = Manifest().Descendants("uses-permission").Select(e => (string)e.Attribute(AndroidNs + "name")!).ToList();
         Assert.NotEmpty(perms);
         Assert.DoesNotContain(perms, p => p is "android.permission.RECORD_AUDIO" or "android.permission.CAMERA"
-            or "android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" or "android.permission.FOREGROUND_SERVICE_MICROPHONE");
+            or "android.permission.FOREGROUND_SERVICE_MICROPHONE");
         Assert.All(perms, p => Assert.Contains(p, Allowed));
     }
 
@@ -50,10 +51,10 @@ public class ManifestTests
     }
 
     [Fact]
-    public void The_transfer_service_is_data_sync_only()
+    public void The_transfer_service_is_data_sync_and_media_projection_only()
     {
         var service = Manifest().Descendants("service").Single();
-        Assert.Equal("dataSync", (string?)service.Attribute(AndroidNs + "foregroundServiceType"));
+        Assert.Equal("dataSync|mediaProjection", (string?)service.Attribute(AndroidNs + "foregroundServiceType"));
         Assert.Equal("false", (string?)service.Attribute(AndroidNs + "exported"));
     }
 }

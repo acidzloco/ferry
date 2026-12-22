@@ -1,0 +1,211 @@
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using Ferry.App.Services;
+using Ferry.Core.Server;
+using Ferry.Screen.Auth;
+using Ferry.Screen.Host;
+
+namespace Ferry.Mobile.Services;
+
+/// <summary>
+/// Shares this phone's SCREEN with a PC running Ferry (Phase 1: view only — no sound, no control). Reuses the Ferry
+/// remote-screen server and protocol unchanged (docs/superpowers/specs/2026-12-22-phone-screen-host-design.md): TLS with
+/// the phone's certificate, the phone-host account for password sign-in, allowed devices by key, an approval sheet on the
+/// phone for every viewer, and a screen source from the system's MediaProjection consent (which the owner must accept
+/// each time). Off by default; nothing captures before Start.
+/// </summary>
+public sealed class PhoneScreenHost
+{
+    public const int DefaultPort = 2122;
+
+    private readonly IPlatform _platform;
+    private readonly AppPaths _paths;
+    private readonly ILog _log;
+    private readonly IUiDispatcher _ui;
+    private readonly MobileDialogService _dialogs;
+    private readonly TimeProvider _time;
+    private readonly int _port;
+    private readonly Lock _gate = new();
+    private ScreenServer? _server;
+    private X509Certificate2? _certificate;
+    private SystemAdapterLookup? _adapters;
+    private NetworkTrust? _trust;
+    private AllowedDevices? _allowed;
+
+    public PhoneScreenHost(IPlatform platform, AppPaths paths, ILog log, IUiDispatcher ui, MobileDialogService dialogs,
+        TimeProvider? time = null, int port = DefaultPort)
+    {
+        _platform = platform;
+        _paths = paths;
+        _log = log;
+        _ui = ui;
+        _dialogs = dialogs;
+        _time = time ?? TimeProvider.System;
+        _port = port;
+    }
+
+    public bool IsRunning
+    {
+        get { lock (_gate) return _server != null; }
+    }
+
+    /// <summary>Why the last start failed, or null.</summary>
+    public string? Error { get; private set; }
+
+    public int Port { get; private set; }
+
+    /// <summary>The viewer name while someone watches, or null.</summary>
+    public string? Viewer { get; private set; }
+
+    /// <summary>Started, stopped, a viewer came or went, or an error was set (any thread).</summary>
+    public event Action? Changed;
+
+    /// <summary>Starts sharing: asks the system for capture consent, then serves the existing remote-screen protocol.</summary>
+    public async Task<bool> StartAsync()
+    {
+        lock (_gate)
+        {
+            if (_server != null) return true;
+        }
+        Error = null;
+        if (!_platform.CanShareScreen)
+        {
+            Fail("This phone can't share its screen.");
+            return false;
+        }
+        var users = new UserStore(_paths.Users);
+        if (users.Users.Count == 0)
+        {
+            Fail("Make the share account first: Settings > Share from this phone (user + password), then start sharing the screen.");
+            return false;
+        }
+        Func<IScreenSource>? source;
+        try
+        {
+            source = await _platform.RequestScreenCaptureAsync();
+        }
+        catch (Exception e) when (e is InvalidOperationException or NotSupportedException or UnauthorizedAccessException
+                                       or CryptographicException or IOException)
+        {
+            Fail("Screen capture could not start: " + e.Message);
+            return false;
+        }
+        if (source == null)
+        {
+            Fail("Screen sharing needs the phone's \"Start recording or casting\" prompt — accept it to share.");
+            return false;
+        }
+        try
+        {
+            _certificate ??= CertificateProvider.LoadOrCreate(_paths.Certificate);
+        }
+        catch (Exception e) when (e is CryptographicException or IOException or UnauthorizedAccessException)
+        {
+            Fail("Could not load the phone's certificate: " + e.Message);
+            return false;
+        }
+        _allowed ??= new AllowedDevices(Path.Combine(_paths.Root, "screen-devices.json"));
+        _trust ??= new NetworkTrust(_adapters ??= new SystemAdapterLookup(null));
+        var options = new ScreenServerOptions
+        {
+            Port = _port,
+            Mode = ScreenMode.AskEveryTime,
+            Trust = _trust,
+            SendAudio = false,
+            ShareSound = false,
+            SendMonitors = false,
+            SendPaused = true,
+        };
+        // One viewer at a time on a phone: the newest request replaces nothing — ScreenServer refuses a second session.
+        var server = new ScreenServer(options, users, _certificate, _allowed, new ShareCodes(_time), source,
+            new SheetApprover(_ui, _dialogs), throttle: null, time: _time, audioFactory: null, monitors: null,
+            inputFactory: null, guard: null);
+        server.Activity += m => _log.Info("screen: " + m);
+        server.ActiveChanged += () => _ui.Post(RefreshViewer);
+        try
+        {
+            await server.StartAsync(CancellationToken.None);
+        }
+        catch (SocketException e)
+        {
+            try { await server.StopAsync(); } catch (Exception x) when (x is SocketException or ObjectDisposedException) { }
+            _platform.EndScreenCapture();
+            Fail(e.SocketErrorCode == SocketError.AddressAlreadyInUse
+                ? $"Port {_port} is in use on the phone by another app."
+                : "The screen server could not start (" + e.SocketErrorCode + ").");
+            return false;
+        }
+        lock (_gate) _server = server;
+        Port = server.Port;
+        Viewer = server.Active?.Device;
+        Error = null;
+        Changed?.Invoke();
+        return true;
+    }
+
+    public async Task StopAsync()
+    {
+        ScreenServer? server;
+        lock (_gate)
+        {
+            server = _server;
+            _server = null;
+        }
+        if (server == null) return;
+        try { await server.StopAsync(); }
+        catch (Exception e) when (e is SocketException or ObjectDisposedException) { }
+        _platform.EndScreenCapture(); // the projection + its foreground service end with the sharing
+        Viewer = null;
+        Changed?.Invoke();
+    }
+
+    private void RefreshViewer()
+    {
+        ScreenServer? server;
+        lock (_gate) server = _server;
+        Viewer = server?.Active?.Device;
+        Changed?.Invoke();
+    }
+
+    private void Fail(string why)
+    {
+        Error = why;
+        _log.Info("screen host: " + why);
+        Changed?.Invoke();
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        return new ValueTask(StopAsync());
+    }
+
+    /// <summary>The approval sheet: a viewer that gets no answer (timeout, sheet closed) is denied.</summary>
+    private sealed class SheetApprover(IUiDispatcher ui, MobileDialogService dialogs) : IScreenApprover
+    {
+        public Task<Approval> AskAsync(ScreenApprovalRequest request, CancellationToken ct)
+        {
+            var answer = new TaskCompletionSource<Approval>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var registration = ct.Register(() => answer.TrySetResult(Approval.Deny));
+            ui.Post(async () =>
+            {
+                try
+                {
+                    if (answer.Task.IsCompleted) return; // timed out or the host stopped before the sheet opened
+                    var shown = dialogs.ShowSheetAsync(new ViewModels.ScreenApprovalSheet(request));
+                    using var cancel = ct.Register(() => dialogs.CancelTop());
+                    answer.TrySetResult(await shown);
+                }
+                catch (Exception)
+                {
+                    answer.TrySetResult(Approval.Deny);
+                }
+                finally
+                {
+                    registration.Dispose();
+                }
+            });
+            return answer.Task;
+        }
+    }
+}

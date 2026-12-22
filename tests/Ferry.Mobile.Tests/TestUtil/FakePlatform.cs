@@ -102,6 +102,15 @@ public sealed class FakePlatform : IPlatform, IDisposable
     public AppPaths Paths { get; }
     public string DefaultDeviceName => "Pixel test";
     public IReadOnlyList<string> DeclaredPermissions { get; set; } = ["android.permission.INTERNET"];
+    // ---- phone screen host (Phase 1) ----
+    public bool CanShareScreen { get; set; }
+    public Func<IScreenSource>? ScreenSourceFactory { get; set; }
+    public int ScreenCaptureRequests;
+    public Task<Func<IScreenSource>?> RequestScreenCaptureAsync()
+    {
+        ScreenCaptureRequests++;
+        return Task.FromResult(CanShareScreen ? ScreenSourceFactory : null);
+    }
     public List<string> Calls { get; } = [];
     public void SetOrientation(Orientation o) => Calls.Add("orientation:" + o);
     public void SetFullScreen(bool on) => Calls.Add("fullscreen:" + on);

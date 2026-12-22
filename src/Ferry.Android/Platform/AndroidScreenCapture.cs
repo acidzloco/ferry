@@ -1,0 +1,215 @@
+using System.Threading.Channels;
+using Android.Content;
+using Android.Hardware.Display;
+using Android.Media;
+using Android.Views;
+using Ferry.Screen.Host;
+using Ferry.Screen.Protocol;
+using MediaProjection = Android.Media.Projection.MediaProjection;
+
+namespace Ferry.Android.Platform;
+
+/// <summary>
+/// One MediaProjection consent (the "Start recording or casting" prompt): makes a fresh screen source per viewer session.
+/// The projection itself ends when the phone stops sharing (<see cref="Dispose"/>).
+/// </summary>
+public sealed class AndroidScreenCapture(Context context, MediaProjection projection) : IDisposable
+{
+    private readonly Lock _gate = new();
+    private AndroidScreenSource? _current;
+
+    public IScreenSource CreateSource()
+    {
+        lock (_gate)
+        {
+            _current?.Stop();
+            _current = new AndroidScreenSource(context, projection);
+            return _current;
+        }
+    }
+
+    public void Dispose()
+    {
+        lock (_gate)
+        {
+            _current?.Stop();
+            _current = null;
+        }
+        try { projection.Stop(); } catch (Java.Lang.IllegalStateException) { }
+    }
+}
+
+/// <summary>
+/// Phone screen → H.264 by the hardware encoder: a VirtualDisplay mirrors the screen onto the MediaCodec input surface;
+/// the encoder's output frames go out as <see cref="EncodedFrame"/> (pts in ms from the first frame, key flag kept).
+/// </summary>
+public sealed class AndroidScreenSource : IScreenSource
+{
+    public const int Fps = 30;
+    private const int ColorFormatSurface = 0x7F000789; // MediaFormat COLOR_FormatSurface
+    private const string Mime = "video/avc";
+
+    private readonly Context _context;
+    private readonly MediaProjection _projection;
+    private readonly Channel<EncodedFrame> _frames = Channel.CreateBounded<EncodedFrame>(new BoundedChannelOptions(8)
+    {
+        SingleReader = true, SingleWriter = true, FullMode = BoundedChannelFullMode.DropOldest,
+    });
+    private readonly Lock _gate = new();
+    private MediaCodec? _codec;
+    private VirtualDisplay? _display;
+    private global::Android.Views.Surface? _inputSurface;
+    private CancellationTokenSource? _loop;
+    private long _baseUs = -1;
+    private int _width, _height, _bitrate;
+    private bool _stopped;
+
+    public AndroidScreenSource(Context context, MediaProjection projection)
+    {
+        _context = context;
+        _projection = projection;
+    }
+
+    public VideoConfig Start(ScreenScope scope, int maxBitrate)
+    {
+        var dm = _context.Resources!.DisplayMetrics!;
+        _width = Math.Max(16, dm.WidthPixels / 16 * 16);
+        _height = Math.Max(16, dm.HeightPixels / 16 * 16);
+        _bitrate = maxBitrate;
+        var format = MediaFormat.CreateVideoFormat(Mime, _width, _height)!;
+        format.SetInteger(MediaFormat.KeyColorFormat, ColorFormatSurface);
+        format.SetInteger(MediaFormat.KeyBitRate, _bitrate);
+        format.SetInteger(MediaFormat.KeyFrameRate, Fps);
+        format.SetInteger(MediaFormat.KeyIFrameInterval, 1);
+        var codec = MediaCodec.CreateEncoderByType(Mime)!;
+        codec.Configure(format, null, null, MediaCodecConfigFlags.Encode);
+        var input = codec.CreateInputSurface()!;
+        codec.Start();
+        var density = (int)dm.DensityDpi;
+        var display = _projection.CreateVirtualDisplay("Ferry", _width, _height, density, (DisplayFlags)16 /* AUTO_MIRROR */, input, null, null);
+        lock (_gate)
+        {
+            _codec = codec;
+            _inputSurface = input;
+            _display = display;
+            _loop = new CancellationTokenSource();
+            _loop.Token.Register(() => { });
+            _ = Task.Run(() => PumpAsync(codec, _loop.Token));
+        }
+        return new VideoConfig("h264", _width, _height, Fps, _bitrate);
+    }
+
+    private async Task PumpAsync(MediaCodec codec, CancellationToken ct)
+    {
+        var info = new MediaCodec.BufferInfo();
+        while (!ct.IsCancellationRequested)
+        {
+            int index;
+            try { index = codec.DequeueOutputBuffer(info, 10_000); }
+            catch (Java.Lang.IllegalStateException) { break; }
+            if (index >= 0)
+            {
+                try
+                {
+                    if (info.Size > 0 && (info.Flags & MediaCodecBufferFlags.CodecConfig) == 0)
+                    {
+                        var data = new byte[info.Size];
+                        if (codec.GetOutputBuffer(index) is { } bb)
+                        {
+                            bb.Position(info.Offset);
+                            bb.Get(data, 0, info.Size);
+                        }
+                        var ptsUs = info.PresentationTimeUs;
+                        if (_baseUs < 0) _baseUs = ptsUs;
+                        var ptsMs = Math.Max(0, (ptsUs - _baseUs) / 1000);
+                        var key = (info.Flags & MediaCodecBufferFlags.KeyFrame) != 0;
+                        _frames.Writer.TryWrite(new EncodedFrame(ptsMs, key, data));
+                    }
+                }
+                finally
+                {
+                    try { codec.ReleaseOutputBuffer(index, false); } catch (Java.Lang.IllegalStateException) { /* codec gone */ }
+                }
+            }
+            else if (index == (int)MediaCodecInfoState.TryAgainLater)
+            {
+                await Task.Delay(1, ct).ConfigureAwait(false);
+            }
+        }
+    }
+
+    public ValueTask<EncodedFrame?> NextAsync(CancellationToken ct) => ReadAsync(ct);
+
+    private async ValueTask<EncodedFrame?> ReadAsync(CancellationToken ct)
+    {
+        try
+        {
+            if (!await _frames.Reader.WaitToReadAsync(ct).ConfigureAwait(false)) return null;
+            return _frames.Reader.TryRead(out var f) ? f : null;
+        }
+        catch (OperationCanceledException)
+        {
+            return null;
+        }
+    }
+
+    public void RequestKeyframe()
+    {
+        MediaCodec? codec;
+        lock (_gate) codec = _codec;
+        if (codec == null) return;
+        try
+        {
+            var b = new global::Android.OS.Bundle();
+            b.PutInt("request-sync", 1);
+            codec.SetParameters(b);
+        }
+        catch (Java.Lang.IllegalStateException) { }
+    }
+
+    public void SetBitrate(int bps)
+    {
+        MediaCodec? codec;
+        lock (_gate) codec = _codec;
+        if (codec == null) return;
+        try
+        {
+            var b = new global::Android.OS.Bundle();
+            b.PutInt("video-bitrate", bps);
+            codec.SetParameters(b);
+        }
+        catch (Java.Lang.IllegalStateException) { }
+    }
+
+    public void Stop()
+    {
+        MediaCodec? codec;
+        VirtualDisplay? display;
+        global::Android.Views.Surface? input;
+        CancellationTokenSource? loop;
+        lock (_gate)
+        {
+            if (_stopped) return;
+            _stopped = true;
+            codec = _codec;
+            display = _display;
+            input = _inputSurface;
+            loop = _loop;
+            _codec = null;
+            _display = null;
+            _inputSurface = null;
+            _loop = null;
+        }
+        _frames.Writer.TryComplete();
+        try { loop?.Cancel(); } catch (ObjectDisposedException) { }
+        try { display?.Release(); } catch (Java.Lang.IllegalStateException) { }
+        try
+        {
+            codec?.Stop();
+            codec?.Release();
+        }
+        catch (Java.Lang.IllegalStateException) { }
+        try { input?.Release(); } catch (Java.Lang.IllegalStateException) { }
+        loop?.Dispose();
+    }
+}

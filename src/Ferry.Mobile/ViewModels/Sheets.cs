@@ -2,6 +2,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Ferry.App.ViewModels;
 using Ferry.Core.Transfer;
+using Ferry.Screen.Host;
 using Ferry.Screen.Viewer;
 
 namespace Ferry.Mobile.ViewModels;
@@ -37,6 +38,25 @@ public sealed partial class ConfirmSheet(string title, string message) : SheetVi
 {
     public string Message { get; } = message;
     [RelayCommand] private void Yes() => Complete(true);
+}
+
+/// <summary>A PC (or another viewer) wants to view this phone's screen: Allow once / Always allow / Deny.</summary>
+public sealed partial class ScreenApprovalSheet(ScreenApprovalRequest request) : SheetViewModel<Approval>("View your screen?", Approval.Deny)
+{
+    public ScreenApprovalRequest Request { get; } = request;
+    public string Device => Request.StoredName ?? Request.DeviceName;
+    public string Detail => Request.StoredName is not null
+        ? $"{Request.DeviceName} ({Request.Ip}) — a device you allowed before, signing in with its paired key"
+        : $"{Request.DeviceName} ({Request.Ip}) — {SignIn}";
+    private string SignIn => Request.SignIn switch
+    {
+        "key" => "signing in with its paired device key" + (Request.User is { Length: > 0 } u ? " as " + u : ""),
+        "password" => "signing in as Ferry user " + Request.User,
+        _ => "with a one-time share code",
+    };
+    [RelayCommand] private void AllowOnce() => Complete(Approval.AllowOnce);
+    [RelayCommand] private void AlwaysAllow() => Complete(Approval.AlwaysAllow);
+    [RelayCommand] private void DenyNow() => Complete(Approval.Deny);
 }
 
 /// <summary>Settings → Notices: the third-party licences shipped in the app, one line per row (the list virtualises).</summary>

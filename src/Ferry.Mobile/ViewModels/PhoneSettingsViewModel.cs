@@ -25,6 +25,7 @@ public sealed partial class PhoneSettingsViewModel : ObservableObject
         _clip = clip;
         app.PhoneStorage.Changed += () => app.Ui.Post(Refresh);
         app.Host.Changed += () => app.Ui.Post(RefreshHost);
+        app.ScreenHost.Changed += () => app.Ui.Post(RefreshScreenHost);
         Refresh();
     }
 
@@ -49,6 +50,12 @@ public sealed partial class PhoneSettingsViewModel : ObservableObject
     [ObservableProperty, NotifyPropertyChangedFor(nameof(HostButtonText))] public partial bool HostRunning { get; private set; }
     [ObservableProperty] public partial string HostStatus { get; private set; } = "";
     public string HostButtonText => HostRunning ? "Stop sharing" : "Start sharing";
+
+    // ---- Share this phone's screen (Phase 1: view only) ----
+    [ObservableProperty] public partial bool ScreenAvailable { get; private set; }
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ScreenButtonText))] public partial bool ScreenSharing { get; private set; }
+    [ObservableProperty] public partial string ScreenStatus { get; private set; } = "";
+    public string ScreenButtonText => ScreenSharing ? "Stop sharing screen" : "Start sharing screen";
 
     public string Version { get; } = "Ferry " + (typeof(PhoneSettingsViewModel).Assembly
         .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "?");
@@ -89,10 +96,35 @@ public sealed partial class PhoneSettingsViewModel : ObservableObject
             HostUser = _app.Settings.HostUser ?? HostUser;
             HostPassword = _app.Platform.Secrets.Get(PhoneHost.PasswordSecretKey) ?? "";
             RefreshHost();
+            ScreenAvailable = _app.Platform.CanShareScreen;
+            RefreshScreenHost();
         }
         finally
         {
             _loading = false;
+        }
+    }
+
+    [RelayCommand]
+    private async Task ToggleScreenAsync()
+    {
+        if (_app.ScreenHost.IsRunning) await _app.ScreenHost.StopAsync();
+        else await _app.ScreenHost.StartAsync();
+        RefreshScreenHost();
+    }
+
+    private void RefreshScreenHost()
+    {
+        ScreenSharing = _app.ScreenHost.IsRunning;
+        if (ScreenSharing)
+        {
+            var (_, lan) = Ferry.App.Services.MachineInfo.CurrentAddresses();
+            var viewer = _app.ScreenHost.Viewer is { } v ? $"{v} is viewing your screen." : "Waiting for a PC to connect.";
+            ScreenStatus = $"Sharing this phone's screen on {lan ?? "Wi-Fi"}:{_app.ScreenHost.Port} — {viewer} A PC running Ferry lists this phone under \"Found on your network\" (View screen).";
+        }
+        else
+        {
+            ScreenStatus = _app.ScreenHost.Error ?? "";
         }
     }
 

@@ -1,13 +1,10 @@
-using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Ferry.App.Services;
-using Ferry.Core.Discovery;
 using Ferry.Core.Server;
 using Ferry.Core.Sites;
 using Ferry.Core.Storage;
-using Ferry.Screen.Auth;
 
 namespace Ferry.Mobile.Services;
 
@@ -192,19 +189,6 @@ public sealed class PhoneHost : IAsyncDisposable
         try { await server.DisposeAsync(); }
         catch (Exception e) when (e is SocketException or ObjectDisposedException) { }
         Changed?.Invoke();
-    }
-
-    /// <summary>The mDNS announcement of a running host (null when it isn't running). DeviceId = ADR 0001 over the
-    /// phone's Keystore public key.</summary>
-    public MdnsAdvertisement? Advertisement()
-    {
-        if (!IsRunning) return null;
-        var name = _deviceName();
-        var (_, lan) = MachineInfo.CurrentAddresses();
-        IPAddress[] addresses = lan != null && IPAddress.TryParse(lan, out var a) ? [a] : [];
-        var label = FerryService.SanitizeLabel(name);
-        var id = DeviceId.Of(_platform.DeviceKey.PublicKey);
-        return new MdnsAdvertisement(label, label.ToLowerInvariant(), addresses, (ushort)Port, 0, id, name);
     }
 
     private void Fail(string why)

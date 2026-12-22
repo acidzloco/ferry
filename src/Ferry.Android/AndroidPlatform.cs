@@ -81,6 +81,59 @@ public sealed class AndroidPlatform(Context context) : IPlatform
         }
     }
 
+    // ---- phone screen host (Phase 1: view only) ----
+    private Platform.AndroidScreenCapture? _screenCapture;
+    private bool _screenServiceStarted;
+
+    public bool CanShareScreen => true;
+
+    /// <summary>Android's own "Start recording or casting" prompt; then the mediaProjection foreground service, then the
+    /// projection. One projection per consent; the factory makes a source per viewer session.</summary>
+    public async Task<Func<Ferry.Screen.Host.IScreenSource>?> RequestScreenCaptureAsync()
+    {
+        EndScreenCapture();
+        if (context.GetSystemService(Context.MediaProjectionService) is not global::Android.Media.Projection.MediaProjectionManager mgr) return null;
+        if (mgr.CreateScreenCaptureIntent() is not { } prompt) return null;
+        var (result, data) = await MainActivity.StartForResultAsync(prompt);
+        if (result != Result.Ok || data == null) return null;
+        // Android 14+: a foreground service of type mediaProjection must be running before getMediaProjection().
+        var svc = new Intent(context, typeof(Platform.TransferService));
+        svc.PutExtra(Platform.TransferService.TextExtra, "Ferry · sharing your screen");
+        svc.PutExtra(Platform.TransferService.ScreenExtra, true);
+        try
+        {
+            context.StartForegroundService(svc);
+            _screenServiceStarted = true;
+        }
+        catch (Java.Lang.IllegalStateException) { /* not allowed to start now: getMediaProjection will refuse on 14+ */ }
+        global::Android.Media.Projection.MediaProjection? projection;
+        try { projection = mgr.GetMediaProjection((int)result, data); }
+        catch (Java.Lang.IllegalStateException) { projection = null; }
+        if (projection == null)
+        {
+            EndScreenCapture();
+            return null;
+        }
+        var capture = new Platform.AndroidScreenCapture(context.ApplicationContext!, projection);
+        _screenCapture = capture;
+        return capture.CreateSource;
+    }
+
+    public void EndScreenCapture()
+    {
+        var capture = Interlocked.Exchange(ref _screenCapture, null);
+        if (capture != null)
+        {
+            try { capture.Dispose(); } catch (Java.Lang.IllegalStateException) { }
+        }
+        if (_screenServiceStarted)
+        {
+            _screenServiceStarted = false;
+            try { context.StopService(new Intent(context, typeof(Platform.TransferService))); }
+            catch (Java.Lang.IllegalStateException) { }
+        }
+    }
+
     public void SetFullScreen(bool on) => OnActivity(a =>
     {
         if (OperatingSystem.IsAndroidVersionAtLeast(30))

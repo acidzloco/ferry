@@ -34,6 +34,18 @@ public interface IPlatform
     IAppLauncher Launcher => NoAppLauncher.Instance;
     /// <summary>Android needs a Wi-Fi multicast lock to hear mDNS; desktop platforms return null.</summary>
     IDisposable? HoldMulticast() => null;
+
+    /// <summary>True when this phone can share its screen (MediaProjection + a hardware H.264 encoder).</summary>
+    bool CanShareScreen => false;
+
+    /// <summary>Asks the system for screen-capture consent (the "Start recording or casting" prompt) and returns a factory
+    /// of screen sources — one per viewer session — or null when the owner declined or the phone can't. UI thread.</summary>
+    Task<Func<Ferry.Screen.Host.IScreenSource>?> RequestScreenCaptureAsync() =>
+        Task.FromResult<Func<Ferry.Screen.Host.IScreenSource>?>(null);
+
+    /// <summary>Releases a screen capture granted by <see cref="RequestScreenCaptureAsync"/> (projection + its foreground
+    /// service). Safe to call when there is none.</summary>
+    void EndScreenCapture() { }
 }
 
 /// <summary>A folder the user granted through the system picker. <see cref="Key"/> names it in paths ("saf:&lt;key&gt;/…").</summary>

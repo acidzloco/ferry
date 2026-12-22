@@ -22,9 +22,10 @@ public sealed class MobileComposition
     /// <see cref="ScreenClient"/> signed with the phone's Keystore key, asking for sound.</param>
     /// <param name="discoveryTransport">mDNS transport for LAN discovery (tests pass an in-memory one).</param>
     /// <param name="hostPort">Port for "Share from this phone" (tests pass 0 for any free port).</param>
+    /// <param name="screenPort">Port for "Share this phone's screen" (tests pass 0 for any free port).</param>
     public MobileComposition(IPlatform platform, IUiDispatcher? ui = null, TimeProvider? time = null,
         Func<string, int, string?, IScreenConnection>? connect = null, ITicker? ticker = null,
-        Func<IMdnsTransport>? discoveryTransport = null, int? hostPort = null)
+        Func<IMdnsTransport>? discoveryTransport = null, int? hostPort = null, int? screenPort = null)
     {
         Platform = platform;
         Directory.CreateDirectory(platform.Paths.Root);
@@ -37,9 +38,11 @@ public sealed class MobileComposition
         _settingsPath = Path.Combine(platform.Paths.Root, MobileSettings.FileName);
         Settings = MobileSettings.Load(_settingsPath);
         _connect = connect ?? ((host, port, pin) => CreateScreenClient(platform, Dialogs, DeviceName, host, port, pin, Settings.TouchControl));
-        Discovery = new LanDiscovery(null, Time, discoveryTransport, ownDeviceId: OwnDeviceId(platform)); // browse only until the host runs
+        Discovery = new LanDiscovery(null, Time, discoveryTransport, ownDeviceId: _ownDeviceId = OwnDeviceId(platform)); // browse only until the phone hosts
         Host = new PhoneHost(platform, platform.Paths, Log, () => DeviceName, Time, hostPort ?? PhoneHost.DefaultPort);
-        Host.Changed += AnnounceHost;
+        ScreenHost = new PhoneScreenHost(platform, platform.Paths, Log, Ui, Dialogs, Time, screenPort ?? PhoneScreenHost.DefaultPort);
+        Host.Changed += AnnouncePhone;
+        ScreenHost.Changed += AnnouncePhone;
         PhoneStorage = new PhoneStorage(platform.Storage, () => Settings);
         PhoneStorage.Changed += () => UpdateSettings(PhoneStorage.Pruned);
         SitesPage = new SitesViewModel(Sites, Dialogs, ViewScreen, pushAvailable: false, launcher: platform.Launcher,
@@ -79,7 +82,11 @@ public sealed class MobileComposition
     /// <summary>"Share from this phone": the FTP server over one granted folder. Off until the owner starts it.</summary>
     public PhoneHost Host { get; }
 
+    /// <summary>"Share this phone's screen" (Phase 1 view only). Off until the owner starts it and accepts the system prompt.</summary>
+    public PhoneScreenHost ScreenHost { get; }
+
     private IDisposable? _multicast;
+    private string? _ownDeviceId;
 
     private static string? OwnDeviceId(IPlatform platform)
     {
@@ -90,11 +97,25 @@ public sealed class MobileComposition
         }
     }
 
-    private void AnnounceHost()
+    /// <summary>One announcement for this phone: while the FTP host and/or the screen host runs, with the port(s) that are on
+    /// (0 = off); withdrawn (goodbye) when neither is running.</summary>
+    private void AnnouncePhone()
     {
         try
         {
-            Discovery.Announce(Host.IsRunning ? Host.Advertisement() : null);
+            var ftp = Host.IsRunning;
+            var screen = ScreenHost.IsRunning;
+            MdnsAdvertisement? ad = null;
+            if ((ftp || screen) && _ownDeviceId is { } id)
+            {
+                var name = DeviceName;
+                var label = Ferry.Core.Discovery.FerryService.SanitizeLabel(name);
+                var (_, lan) = Ferry.App.Services.MachineInfo.CurrentAddresses();
+                System.Net.IPAddress[] addrs = lan != null && System.Net.IPAddress.TryParse(lan, out var a) ? [a] : [];
+                ad = new MdnsAdvertisement(label, label.ToLowerInvariant(), addrs, (ushort)(ftp ? Host.Port : 0),
+                    (ushort)(screen ? ScreenHost.Port : 0), id, name);
+            }
+            Discovery.Announce(ad);
         }
         catch (Exception e) when (e is System.Security.Cryptography.CryptographicException or InvalidOperationException or NotSupportedException
                                        or System.Net.Sockets.SocketException)

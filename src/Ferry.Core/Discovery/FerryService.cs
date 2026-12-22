@@ -53,6 +53,10 @@ public sealed record MdnsAdvertisement(
     public string InstanceName => FerryService.InstanceName(InstanceLabel);
     public string HostName => HostLabel + "." + FerryService.Root;
 
+    /// <summary>Port in the SRV record: the FTP port when the host shares files, else the screen port (a phone that only
+    /// shares its screen); the TXT records always carry the real per-service ports (<c>ftp=</c>, <c>screen=</c>).</summary>
+    public ushort SrvPort => FtpPort > 0 ? FtpPort : ScreenPort;
+
     /// <summary>Every record of the advertisement: PTR, SRV, TXT and one A per IPv4 address.</summary>
     public IReadOnlyList<DnsRecord> Records(uint ttl = FerryService.DefaultTtl)
     {
@@ -63,7 +67,7 @@ public sealed record MdnsAdvertisement(
         var list = new List<DnsRecord>
         {
             new PtrRecord(FerryService.Type, InstanceName, ttl),
-            new SrvRecord(InstanceName, 0, 0, FtpPort, HostName, ttl),
+            new SrvRecord(InstanceName, 0, 0, SrvPort, HostName, ttl),
             new TxtRecord(InstanceName, txt, ttl),
         };
         foreach (var a in Addresses)

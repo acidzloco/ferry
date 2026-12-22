@@ -18,6 +18,8 @@ public sealed class TransferService : Service
     public const string ChannelId = "transfers";
     public const string TextExtra = "ferry.text";
     public const string TabExtra = "ferry.tab";
+    /// <summary>Set when the service is also keeping screen sharing alive (foregroundServiceType mediaProjection).</summary>
+    public const string ScreenExtra = "ferry.screen";
     private const int NotificationId = 4601;
     private WifiManager.WifiLock? _wifi;
     private PowerManager.WakeLock? _wake;
@@ -30,9 +32,15 @@ public sealed class TransferService : Service
     public override StartCommandResult OnStartCommand(Intent? intent, StartCommandFlags flags, int startId)
     {
         var notification = Build(this, intent?.GetStringExtra(TextExtra) ?? "Ferry · transfers");
+        var screen = intent?.GetBooleanExtra(ScreenExtra, false) == true;
         try
         {
-            if (OperatingSystem.IsAndroidVersionAtLeast(29)) StartForeground(NotificationId, notification, ForegroundService.TypeDataSync);
+            if (OperatingSystem.IsAndroidVersionAtLeast(29))
+            {
+                var types = ForegroundService.TypeDataSync;
+                if (screen) types |= ForegroundService.TypeMediaProjection;
+                StartForeground(NotificationId, notification, types);
+            }
             else StartForeground(NotificationId, notification);
         }
         catch (Java.Lang.IllegalStateException)

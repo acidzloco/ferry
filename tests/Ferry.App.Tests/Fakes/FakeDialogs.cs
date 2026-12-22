@@ -31,9 +31,12 @@ public sealed class FakeDialogs : IDialogService
     public List<(string Device, string Ip)> Approvals { get; } = [];
     /// <summary>Each question's device and whether it said "with sound".</summary>
     public List<(string Device, bool WithSound)> ApprovalSound { get; } = [];
-    public Task<Ferry.Screen.Host.Approval> ApproveScreenAsync(string device, string ip, bool withSound, CancellationToken ct)
+    /// <summary>Every question in full (stored name, sign-in method, address, sound).</summary>
+    public List<Ferry.Screen.Host.ScreenApprovalRequest> ApprovalRequests { get; } = [];
+    public Task<Ferry.Screen.Host.Approval> ApproveScreenAsync(Ferry.Screen.Host.ScreenApprovalRequest request, CancellationToken ct)
     {
-        lock (this) { Approvals.Add((device, ip)); ApprovalSound.Add((device, withSound)); }
+        var device = request.StoredName ?? request.DeviceName;
+        lock (this) { Approvals.Add((device, request.Ip.ToString())); ApprovalSound.Add((device, request.WithSound)); ApprovalRequests.Add(request); }
         return Task.FromResult(ApprovalAnswer);
     }
     public Ferry.Screen.Viewer.ScreenCredentials? ScreenCredentialsAnswer { get; set; }

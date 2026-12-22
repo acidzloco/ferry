@@ -121,6 +121,35 @@ public class ScreenHandshakeTests
     }
 
     [Fact]
+    public async Task The_approval_question_carries_the_saved_name_and_the_sign_in_method()
+    {
+        await using var h = await ScreenHost.StartAsync();
+        var identity = DeviceIdentity.LoadOrCreate(new InMemorySecretStore());
+        h.Approver.Answer = _ => Task.FromResult(Approval.AlwaysAllow);
+        await using (var v = await RawViewer.ConnectAsync(h.Server.Port, identity))
+            await v.ExpectStreamingAsync(await v.LoginAsync("password", ScreenHost.User, ScreenHost.Pass, name: "Ali's phone"));
+        var sw = Stopwatch.StartNew();
+        while (h.Server.Active != null && sw.ElapsedMilliseconds < 5000) await Task.Delay(20);
+
+        var first = Assert.Single(h.Approver.Requests);
+        Assert.Equal("Ali's phone", first.DeviceName);
+        Assert.Null(first.StoredName); // not paired yet: only its own word for it
+        Assert.Equal("password", first.SignIn);
+        Assert.Equal(ScreenHost.User, first.User);
+
+        // Back again with the same key: the host knows the saved name, even when it calls itself something else now,
+        // and it signs in with that key.
+        h.Approver.Answer = _ => Task.FromResult(Approval.AllowOnce);
+        await using (var v = await RawViewer.ConnectAsync(h.Server.Port, identity))
+            await v.ExpectStreamingAsync(await v.LoginAsync("key", name: "Totally different"));
+        var second = h.Approver.Requests.Last();
+        Assert.Equal("Totally different", second.DeviceName);
+        Assert.Equal("Ali's phone", second.StoredName);
+        Assert.Equal("key", second.SignIn);
+        Assert.Null(second.User);
+    }
+
+    [Fact]
     public async Task A_cancelled_connect_still_reports_cancelled_not_a_timeout()
     {
         using var stop = new CancellationTokenSource(TimeSpan.FromMilliseconds(300));

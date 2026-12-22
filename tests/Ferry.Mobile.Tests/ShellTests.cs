@@ -121,7 +121,7 @@ public class ShellTests
     {
         var dialogs = new MobileDialogService(new ImmediateDispatcher());
         var ct = TestContext.Current.CancellationToken;
-        Assert.Equal(Approval.Deny, await dialogs.ApproveScreenAsync("tablet", "10.0.0.2", false, ct));
+        Assert.Equal(Approval.Deny, await dialogs.ApproveScreenAsync(new Ferry.Screen.Host.ScreenApprovalRequest("tablet", null, "password", null, System.Net.IPAddress.Parse("10.0.0.2"), false), ct));
         var client = new AiClientIdentity("claude", "Claude", null, null, "claude", false);
         Assert.Equal(AiDecision.Deny, await dialogs.ApproveAiClientAsync(client, ct));
         Assert.Equal(AiDecision.Deny, await dialogs.ApproveAiWriteAsync(new AiWriteRequest(client, "upload", "a", "b", 1, null, 0, 0, null), ct));

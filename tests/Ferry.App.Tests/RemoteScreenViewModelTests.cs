@@ -263,7 +263,7 @@ public class RemoteScreenViewModelTests
     [Fact]
     public void The_approval_prompt_counts_down_and_a_timeout_is_deny()
     {
-        var prompt = new ApprovalPromptViewModel("Ali's phone", "192.168.1.20", withSound: false);
+        var prompt = new ApprovalPromptViewModel(new ScreenApprovalRequest("Ali's phone", "Ali's phone", "password", "ali", IPAddress.Parse("192.168.1.20"), false));
         var expired = 0;
         prompt.Expired += () => expired++;
         Assert.Equal(30, prompt.SecondsLeft);
@@ -274,7 +274,32 @@ public class RemoteScreenViewModelTests
         prompt.Tick();
         Assert.Equal(0, prompt.SecondsLeft);
         Assert.Equal(1, expired);
-        Assert.Contains("30", new ApprovalPromptViewModel("x", "y", withSound: false).CountdownText);
+        Assert.Contains("30", new ApprovalPromptViewModel(new ScreenApprovalRequest("x", "x", "password", null, IPAddress.Parse("127.0.0.1"), false)).CountdownText);
+    }
+
+    [Fact]
+    public void The_approval_prompt_shows_the_saved_name_and_how_it_signed_in()
+    {
+        var ip = IPAddress.Parse("192.168.1.20");
+        // A paired device: the host's own saved name leads, and its key is the sign-in.
+        var paired = new ApprovalPromptViewModel(new ScreenApprovalRequest("Attacker's laptop", "Ali's phone", "key", null, ip, false));
+        Assert.Equal("Ali's phone", paired.Device);
+        Assert.Equal("Signed in with its paired device key.", paired.SignInText);
+        Assert.Equal("It calls itself \u201cAttacker's laptop\u201d.", paired.Note);
+
+        // The same name as saved: no note.
+        var same = new ApprovalPromptViewModel(new ScreenApprovalRequest("Ali's phone", "Ali's phone", "key", null, ip, false));
+        Assert.False(same.HasNote);
+
+        // An unknown device signing in with a Ferry user.
+        var password = new ApprovalPromptViewModel(new ScreenApprovalRequest("Front desk PC", null, "password", "ali", ip, false));
+        Assert.Equal("Front desk PC", password.Device);
+        Assert.Equal("Signed in with the Ferry user \u201cali\u201d and its password.", password.SignInText);
+        Assert.StartsWith("Not a paired device", password.Note);
+
+        // A share code.
+        var code = new ApprovalPromptViewModel(new ScreenApprovalRequest("Guest", null, "code", null, ip, false));
+        Assert.Equal("Signed in with a one-time share code.", code.SignInText);
     }
 
     [Theory]

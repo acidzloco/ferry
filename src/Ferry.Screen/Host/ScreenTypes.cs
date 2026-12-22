@@ -54,11 +54,19 @@ public interface IAudioSource
 
 public enum Approval { AllowOnce, AlwaysAllow, Deny }
 
+/// <summary>Who is asking to view the screen, as far as the host can verify it (never just what the viewer says).</summary>
+/// <param name="DeviceName">The name the viewer sent (self-reported, already cleaned).</param>
+/// <param name="StoredName">The name saved for this device's key when the owner chose "Always allow" before;
+/// null = not a paired device (then <paramref name="DeviceName"/> is all there is).</param>
+/// <param name="SignIn">How it signed in: "key" (its paired device key), "password" (a Ferry user) or "code" (a
+/// one-time share code).</param>
+/// <param name="User">The Ferry user name, for a password sign-in.</param>
+public sealed record ScreenApprovalRequest(string DeviceName, string? StoredName, string SignIn, string? User, IPAddress Ip, bool WithSound);
+
 public interface IScreenApprover
 {
     /// <summary>Ask the host user. Cancellation (timeout, host switched off) counts as Deny.</summary>
-    /// <param name="withSound">The viewer would also hear this PC's sound (switch on and the viewer plays sound).</param>
-    Task<Approval> AskAsync(string deviceName, IPAddress ip, bool withSound, CancellationToken ct);
+    Task<Approval> AskAsync(ScreenApprovalRequest request, CancellationToken ct);
 }
 
 /// <param name="Sent">Frames sent.</param><param name="Acked">Frames the viewer confirmed.</param>

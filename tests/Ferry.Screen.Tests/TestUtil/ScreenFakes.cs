@@ -76,16 +76,21 @@ public sealed class FakeSourceLog
 
 public sealed class FakeApprover : IScreenApprover
 {
-    public Func<string, Task<Approval>> Answer { get; set; } = _ => Task.FromResult(Approval.AllowOnce);
+    public Func<ScreenApprovalRequest, Task<Approval>> Answer { get; set; } = _ => Task.FromResult(Approval.AllowOnce);
+    /// <summary>The self-reported device names asked about, in order.</summary>
     public ConcurrentQueue<string> Asked { get; } = new();
+
+    /// <summary>Every question in full (stored name, sign-in method, address, sound).</summary>
+    public ConcurrentQueue<ScreenApprovalRequest> Requests { get; } = new();
 
     public ConcurrentQueue<bool> WithSound { get; } = new();
 
-    public async Task<Approval> AskAsync(string deviceName, IPAddress ip, bool withSound, CancellationToken ct)
+    public async Task<Approval> AskAsync(ScreenApprovalRequest request, CancellationToken ct)
     {
-        Asked.Enqueue(deviceName);
-        WithSound.Enqueue(withSound);
-        return await Answer(deviceName).WaitAsync(ct);
+        Asked.Enqueue(request.DeviceName);
+        Requests.Enqueue(request);
+        WithSound.Enqueue(request.WithSound);
+        return await Answer(request).WaitAsync(ct);
     }
 }
 

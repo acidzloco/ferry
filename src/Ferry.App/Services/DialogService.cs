@@ -169,9 +169,9 @@ public sealed class DialogService(Func<TopLevel?> topLevel, TimeProvider? time =
         return picked.FirstOrDefault()?.TryGetLocalPath();
     }
 
-    public async Task<Approval> ApproveScreenAsync(string device, string ip, bool withSound, CancellationToken ct)
+    public async Task<Approval> ApproveScreenAsync(ScreenApprovalRequest request, CancellationToken ct)
     {
-        var prompt = new ApprovalPromptViewModel(device, ip, withSound);
+        var prompt = new ApprovalPromptViewModel(request);
         var dialog = new FAContentDialog
         {
             Title = "Someone wants to view your screen",

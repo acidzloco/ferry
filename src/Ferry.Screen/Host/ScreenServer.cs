@@ -554,7 +554,7 @@ public sealed class ScreenServer
                 using (var ask = CancellationTokenSource.CreateLinkedTokenSource(ct))
                 {
                     ask.CancelAfter(o.ApprovalTimeout);
-                    try { answer = await server._approver.AskAsync(name, ip, SoundOffered, ask.Token); }
+                    try { answer = await server._approver.AskAsync(new ScreenApprovalRequest(name, paired?.Name, response.Method ?? "password", response.User, ip, SoundOffered), ask.Token); }
                     catch (OperationCanceledException) when (!ct.IsCancellationRequested) { answer = Approval.Deny; }
                     finally { AwaitingHost = false; Touch(); }
                 }

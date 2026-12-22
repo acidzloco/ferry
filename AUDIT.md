@@ -155,6 +155,9 @@ Every line has tests; the 0.8.0 audit added the ones marked ★.
   viewer never asks for control.
 - **AI helpers / MCP:** never get input-control or command-execution tools; file access only through the same jail,
   read-only flag and write log as an FTP user, and only after the owner turns it on.
+- **Every reparse point is a link (v0.13 ruling):** symlinks, junctions and the ones with no link target at all
+  (OneDrive/cloud placeholders, app-execution aliases) are never followed, refused by name unless their resolved target
+  is inside the root, and never listed by the AI jail (`LocalDiskFileSystem.ToEntry`; `ReparsePointTests`).
 - **Recommended share:** an empty folder made for sharing (e.g. `C:\FerryShare`), not the Desktop, Startup or profile.
 
 ## Accepted risks (by design — don't re-report unless you think the grade is wrong)
@@ -201,8 +204,6 @@ Every line has tests; the 0.8.0 audit added the ones marked ★.
 ## Deferred findings (known, not yet fixed)
 
 Security-relevant:
-- Non-link reparse points (OneDrive placeholders etc.) are treated as ordinary items by the jail (`IsLink` = has a link
-  target). Needs a ruling and a contract test.
 - A renamed/removed user's live sessions keep their old folder and rights until they disconnect (consider kicking).
 - Each refused untrusted connection writes an activity line (no rate limit) — noisy if a port-forward is left open.
 - `ScreenClient` has no connect/handshake timeout; a remote-screen protocol version mismatch closes without a Bye.

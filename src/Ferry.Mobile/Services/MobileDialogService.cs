@@ -75,7 +75,7 @@ public sealed partial class MobileDialogService(IUiDispatcher ui) : ObservableOb
 
     // Not on the phone: it hosts no screen, no FTP users and no AI helpers.
     public Task<UserEdit?> EditUserAsync(UserEdit? existing) => Task.FromResult<UserEdit?>(null);
-    public Task<Approval> ApproveScreenAsync(string device, string ip, bool withSound, CancellationToken ct) => Task.FromResult(Approval.Deny);
+    public Task<Approval> ApproveScreenAsync(ScreenApprovalRequest request, CancellationToken ct) => Task.FromResult(Approval.Deny);
     public Task<AiDecision> ApproveAiClientAsync(AiClientIdentity client, CancellationToken ct) => Task.FromResult(AiDecision.Deny);
     public Task<AiDecision> ApproveAiWriteAsync(AiWriteRequest request, CancellationToken ct) => Task.FromResult(AiDecision.Deny);
 }

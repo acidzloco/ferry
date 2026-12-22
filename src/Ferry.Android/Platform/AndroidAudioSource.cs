@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Threading.Channels;
 using Android.Content;
 using Android.Media;
@@ -111,6 +112,7 @@ public sealed class AndroidAudioSource : IAudioSource
         try { global::Android.OS.Process.SetThreadPriority(global::Android.OS.ThreadPriority.UrgentAudio); }
         catch (Exception) { /* not fatal: the deep buffer still covers a normal wakeup */ }
         long frames = 0, sent = 0, skipped = 0, bytes = 0;
+        var began = Stopwatch.GetTimestamp();
         try
         {
             while (!ct.IsCancellationRequested)
@@ -141,6 +143,12 @@ public sealed class AndroidAudioSource : IAudioSource
                 // show up as pts jitter on the wire).
                 var pts = frames * SoundFormat.FrameMs;
                 frames++;
+                // Every 150 frames (3 s): the capture clock against real time (a phone that loses samples shows here).
+                if (frames % 150 == 0)
+                {
+                    var ms = (long)Stopwatch.GetElapsedTime(began).TotalMilliseconds;
+                    _log?.Invoke($"tick: frames={frames} audioMs={frames * SoundFormat.FrameMs} elapsedMs={ms}");
+                }
                 if (!_frame.AsSpan().ContainsAnyExcept((short)0))
                 {
                     skipped++;
@@ -161,7 +169,8 @@ public sealed class AndroidAudioSource : IAudioSource
         }
         finally
         {
-            _log?.Invoke($"stopped: frames={frames} sent={sent} skipped={skipped} opusBytes={bytes}");
+            var ms = (long)Stopwatch.GetElapsedTime(began).TotalMilliseconds;
+            _log?.Invoke($"stopped: frames={frames} audioMs={frames * SoundFormat.FrameMs} elapsedMs={ms} sent={sent} skipped={skipped} opusBytes={bytes}");
         }
     }
 

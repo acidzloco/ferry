@@ -79,6 +79,7 @@ public sealed class AndroidScreenSource : IScreenSource
     private global::Android.Views.Surface? _inputSurface;
     private CancellationTokenSource? _loop;
     private long _baseUs = -1;
+    private byte[]? _config;
     private int _width, _height, _bitrate;
     private bool _stopped;
 
@@ -129,7 +130,7 @@ public sealed class AndroidScreenSource : IScreenSource
             {
                 try
                 {
-                    if (info.Size > 0 && (info.Flags & MediaCodecBufferFlags.CodecConfig) == 0)
+                    if (info.Size > 0)
                     {
                         var data = new byte[info.Size];
                         if (codec.GetOutputBuffer(index) is { } bb)
@@ -137,11 +138,21 @@ public sealed class AndroidScreenSource : IScreenSource
                             bb.Position(info.Offset);
                             bb.Get(data, 0, info.Size);
                         }
-                        var ptsUs = info.PresentationTimeUs;
-                        if (_baseUs < 0) _baseUs = ptsUs;
-                        var ptsMs = Math.Max(0, (ptsUs - _baseUs) / 1000);
-                        var key = (info.Flags & MediaCodecBufferFlags.KeyFrame) != 0;
-                        _frames.Writer.TryWrite(new EncodedFrame(ptsMs, key, data));
+                        if ((info.Flags & MediaCodecBufferFlags.CodecConfig) != 0)
+                        {
+                            // SPS/PPS are not in-band on every encoder (prepend-sps-pps-to-idr-frames = 0 seen on Honor):
+                            // keep them and put them in front of each key frame so the PC decoder can start.
+                            _config = _config == null ? data : [.. _config, .. data];
+                        }
+                        else
+                        {
+                            var ptsUs = info.PresentationTimeUs;
+                            if (_baseUs < 0) _baseUs = ptsUs;
+                            var ptsMs = Math.Max(0, (ptsUs - _baseUs) / 1000);
+                            var key = (info.Flags & MediaCodecBufferFlags.KeyFrame) != 0;
+                            var payload = key && _config != null ? [.. _config, .. data] : data;
+                            _frames.Writer.TryWrite(new EncodedFrame(ptsMs, key, payload));
+                        }
                     }
                 }
                 finally

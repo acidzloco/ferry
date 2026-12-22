@@ -23,7 +23,10 @@ public static class ShareRoot
     }
 
     /// <summary>Null when <paramref name="root"/> may be shared, otherwise why not (one sentence, with advice).</summary>
-    public static string? Problem(string root)
+    public static string? Problem(string root) => Problem(root, PathDirs());
+
+    /// <param name="pathDirs">Directories searched for commands by bare name (the real PATH; a test supplies its own).</param>
+    internal static string? Problem(string root, IEnumerable<string> pathDirs)
     {
         if (string.IsNullOrWhiteSpace(root)) return "No folder chosen.";
         string real;
@@ -33,7 +36,7 @@ public static class ShareRoot
             return "That folder path isn't valid.";
         }
         if (IsDriveRoot(real)) return $"{root} is a whole drive. {Advice}";
-        foreach (var (place, what, rule) in Places())
+        foreach (var (place, what, rule) in Places(pathDirs))
         {
             string p;
             try { p = RealPath(place); }
@@ -44,7 +47,22 @@ public static class ShareRoot
         return null;
     }
 
-    private static IEnumerable<(string Path, string What, Rule Rule)> Places()
+    /// <summary>The directories this process's PATH searches for a command by bare name (machine and user merged), quotes
+    /// stripped, relative entries skipped.</summary>
+    internal static IReadOnlyList<string> PathDirs()
+    {
+        var raw = Environment.GetEnvironmentVariable("PATH") ?? "";
+        var list = new List<string>();
+        foreach (var part in raw.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var d = part.Trim('"').TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (d.Length == 0 || !Path.IsPathFullyQualified(d)) continue;
+            list.Add(d);
+        }
+        return list;
+    }
+
+    private static IEnumerable<(string Path, string What, Rule Rule)> Places(IEnumerable<string> pathDirs)
     {
         string F(Environment.SpecialFolder f) => Environment.GetFolderPath(f, Environment.SpecialFolderOption.DoNotVerify);
         var profile = F(Environment.SpecialFolder.UserProfile);
@@ -83,6 +101,10 @@ public static class ShareRoot
         }
         if (Path.GetDirectoryName(profile) is { Length: > 0 } users)
             list.Add((users, "every user's files", Rule.NotThisOrAbove));
+        // Directories on PATH: a file dropped there is found by bare name from Win+R, a shell or a script
+        // (git.bat, python.exe) — and a folder that *holds* a PATH directory lets the writer plant one there.
+        foreach (var dir in pathDirs)
+            if (dir.Length > 0) list.Add((dir, "a folder on PATH (a file dropped there runs by name from Win+R)", Rule.NotThisAboveOrInside));
         return list.Where(p => p.Item1.Length > 0);
     }
 

@@ -89,6 +89,46 @@ public class ShareRootTests
     }
 
     [Fact]
+    public void A_folder_on_PATH_is_refused_and_so_is_anything_holding_it()
+    {
+        using var dir = new TempDir();
+        var onPath = dir.Combine("bin");
+        Directory.CreateDirectory(onPath);
+        var share = dir.Combine("share");
+        Directory.CreateDirectory(share);
+
+        Assert.NotNull(ShareRoot.Problem(onPath, [onPath]));
+        Assert.NotNull(ShareRoot.Problem(dir.Path, [onPath]));     // holds a PATH folder: the writer can plant a command there
+        Assert.Null(ShareRoot.Problem(share, [onPath]));           // a sibling is fine
+        Assert.Null(ShareRoot.Problem(onPath, []));                // not on PATH, no rule
+        if (OperatingSystem.IsWindows()) Assert.NotNull(ShareRoot.Problem(onPath.ToLowerInvariant() + @"\", [onPath]));
+        Assert.Contains("PATH", ShareRoot.Problem(onPath, [onPath]));
+    }
+
+    [Fact]
+    public void The_process_PATH_directories_are_read_without_quotes_or_relative_entries()
+    {
+        var real = ShareRoot.PathDirs();
+        Assert.All(real, d => Assert.True(Path.IsPathFullyQualified(d) && !d.Contains('"')));
+        Assert.All(real, d => Assert.False(d.EndsWith('\\') || d.EndsWith('/'), "no trailing separator kept: " + d));
+
+        using var dir = new TempDir();
+        if (OperatingSystem.IsWindows())
+        {
+            var old = Environment.GetEnvironmentVariable("PATH");
+            try
+            {
+                Environment.SetEnvironmentVariable("PATH", $"\"{dir.Path}\";relative\\dir;;{Path.GetTempPath()}");
+                var dirs = ShareRoot.PathDirs();
+                Assert.Contains(dir.Path, dirs);
+                Assert.DoesNotContain("relative\\dir", dirs);
+                Assert.NotNull(ShareRoot.Problem(dir.Path)); // now on the real PATH: refused
+            }
+            finally { Environment.SetEnvironmentVariable("PATH", old); }
+        }
+    }
+
+    [Fact]
     public void The_user_store_refuses_an_unsafe_folder_and_says_why()
     {
         if (!OperatingSystem.IsWindows()) return;

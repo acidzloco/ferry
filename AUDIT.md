@@ -50,8 +50,9 @@ Every line has tests; the 0.8.0 audit added the ones marked ★.
    listings ★.
 3. A shared folder can't expose the PC or a place Windows runs things from: no drive root, Windows, Program Files,
    ProgramData, C:\Users, a whole profile, AppData, Startup (user + all users), the Desktop itself, WindowsApps /
-   AppData\Local\Programs, Ferry's own folder — compared by where the path really leads. Refused when saved and again at
-   login (hand-edited users.json) ★.
+   AppData\Local\Programs, Ferry's own folder, and no directory on PATH (a file dropped there runs by bare name from
+   Win+R) — nor any folder that holds one of those — compared by where the path really leads. Refused when saved and
+   again at login (hand-edited users.json) ★.
 4. A read-only user changes nothing by any command (STOR/APPE/STOU/DELE/RNFR/RNTO/MKD/XMKD/RMD/XRMD/SITE…/MFMT/MFCT,
    also after REST/ALLO) ★. No command makes the server run anything (there is no SITE EXEC/CHMOD) ★.
 5. Every completed change is recorded in `logs\server-writes.log` (UTC time, user, address, verb, the user's own path —

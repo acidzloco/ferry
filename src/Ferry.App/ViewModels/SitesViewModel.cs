@@ -2,10 +2,20 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Ferry.App.Services;
+using Ferry.Core.Discovery;
 using Ferry.Core.Remote;
 using Ferry.Core.Sites;
 
 namespace Ferry.App.ViewModels;
+
+/// <summary>A Ferry host found on the LAN by mDNS (a hint for the site editor, never a saved site by itself).</summary>
+public sealed class FoundHostViewModel(DiscoveredHost host)
+{
+    public DiscoveredHost Host { get; } = host;
+    public string Name => Host.Name;
+    public string Address => $"{Host.Addresses[0]}:{Host.FtpPort}";
+    public string Detail => Host.HostName;
+}
 
 public sealed class SiteRowViewModel(Site site, bool screenViewer = false, LaunchApp? playApp = null,
     string? playPath = null, string? rustDeskPath = null)
@@ -55,13 +65,18 @@ public sealed partial class SitesViewModel : ObservableObject
     private readonly Func<Guid, Task>? _dropAiSite;
     private readonly bool _pushAvailable;
     private readonly IAppLauncher _launcher;
+    private readonly LanDiscovery? _discovery;
+    private readonly IUiDispatcher? _ui;
 
     /// <param name="viewScreen">Opens a remote-screen viewer (target, save-the-pin, save-the-mute); null where viewing isn't available.</param>
     /// <param name="dropAiSite">An AI site was unticked, moved to another folder or deleted: close its AI connection and
     /// cancel its queued AI transfers.</param>
     /// <param name="pushAvailable">False on the phone: the editor hides Push / staging / AI and saving leaves them as they are.</param>
+    /// <param name="discovery">LAN discovery: other Ferry hosts appear under "Found on your network" as hints for the
+    /// site editor; nothing is saved until the owner adds it.</param>
     public SitesViewModel(SiteStore store, IDialogService dialogs, Action<ScreenViewerTarget, Action<string>, Action<bool>, Action<int>>? viewScreen = null,
-        Func<Guid, Task>? dropAiSite = null, bool pushAvailable = true, IAppLauncher? launcher = null)
+        Func<Guid, Task>? dropAiSite = null, bool pushAvailable = true, IAppLauncher? launcher = null,
+        LanDiscovery? discovery = null, IUiDispatcher? ui = null)
     {
         _pushAvailable = pushAvailable;
         _store = store;
@@ -69,10 +84,51 @@ public sealed partial class SitesViewModel : ObservableObject
         _viewScreen = viewScreen;
         _dropAiSite = dropAiSite;
         _launcher = launcher ?? NoAppLauncher.Instance;
+        _discovery = discovery;
+        _ui = ui;
         Reload();
+        if (_discovery != null)
+        {
+            _discovery.Changed += OnDiscoveryChanged;
+            RefreshFound();
+        }
     }
 
     public ObservableCollection<SiteRowViewModel> Sites { get; } = [];
+
+    /// <summary>Hosts found on the LAN (mDNS), shown above the saved sites.</summary>
+    public ObservableCollection<FoundHostViewModel> Found { get; } = [];
+
+    public bool HasFound => Found.Count > 0;
+
+    private void OnDiscoveryChanged()
+    {
+        if (_ui != null) _ui.Post(RefreshFound);
+        else RefreshFound();
+    }
+
+    /// <summary>Rebuilds the "found" list from the browser's snapshot (UI thread).</summary>
+    public void RefreshFound()
+    {
+        var hosts = _discovery?.Hosts ?? [];
+        Found.Clear();
+        foreach (var h in hosts) Found.Add(new FoundHostViewModel(h));
+        OnPropertyChanged(nameof(HasFound));
+    }
+
+    /// <summary>Opens the site editor pre-filled from a found host; a site is saved only when the owner confirms.</summary>
+    [RelayCommand]
+    private Task AddFoundAsync(FoundHostViewModel? row)
+    {
+        if (row == null) return Task.CompletedTask;
+        var h = row.Host;
+        var e = SiteEditorViewModel.New();
+        e.Name = h.Name;
+        e.Host = h.Addresses[0].ToString();
+        e.Port = h.FtpPort;
+        if (h.ScreenPort > 0) e.ScreenPort = h.ScreenPort;
+        return CreateAsync(Editor(e));
+    }
 
     public event Action<Site>? ConnectRequested;
 

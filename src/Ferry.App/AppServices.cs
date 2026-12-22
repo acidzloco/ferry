@@ -26,6 +26,10 @@ public sealed class AppServices
     public MainViewModel Main { get; }
     public ILog Log { get; }
 
+    /// <summary>LAN discovery (mDNS <c>_ferry._tcp</c>): announces this PC and lists other Ferry hosts. Null in tests that
+    /// build view models directly.</summary>
+    public LanDiscovery? Discovery { get; private set; }
+
     /// <summary>Test hook: an extra step run during shutdown.</summary>
     internal Func<Task>? ExtraShutdownStep { get; set; }
 
@@ -40,7 +44,8 @@ public sealed class AppServices
         Func<Func<Stream, int, CancellationToken, Task>, IAsyncDisposable>? createMcpPipe = null,
         Ferry.Core.Ai.IProcessInfo? processes = null, TimeProvider? time = null, string? mcpShimPath = null,
         Func<IReadOnlyList<Ferry.Screen.Protocol.MonitorEntry>>? monitorEntries = null,
-        Func<Ferry.Screen.Host.IInputInjector>? inputInjector = null, Ferry.Screen.Host.IHostInputGuard? inputGuard = null)
+        Func<Ferry.Screen.Host.IInputInjector>? inputInjector = null, Ferry.Screen.Host.IHostInputGuard? inputGuard = null,
+        Func<Ferry.Core.Discovery.IMdnsTransport>? discoveryTransport = null)
     {
         time ??= TimeProvider.System;
         log ??= new FileLog(paths.Logs);
@@ -69,6 +74,14 @@ public sealed class AppServices
             () => browse?.Queue.ActiveCount ?? 0, ui, time, writeLog, mcpShimPath);
         browse = new BrowseViewModel(sites, dialogs, ticker, () => settings, leases, ui, push, locks, ai.Connections);
         serverVm.ServerChanged += push.AttachServer;
+        // LAN discovery: this PC announces itself as _ferry._tcp and watches the LAN for other Ferry hosts.
+        var machineInfo = machine ?? MachineInfo.Detect();
+        var screenShared = settings.Screen.Mode != Ferry.Screen.Host.ScreenMode.Off;
+        var discovery = new LanDiscovery(
+            LanDiscovery.Advertisement(machineInfo.Name,
+                machineInfo.LanIp is { } lan && System.Net.IPAddress.TryParse(lan, out var lanAddr) ? [lanAddr] : [],
+                settings.Server.Port, screenShared ? settings.Screen.Port : 0, identity.Value.Id),
+            time, discoveryTransport);
         var main = new MainViewModel(
             browse,
             serverVm,
@@ -79,13 +92,13 @@ public sealed class AppServices
                     pin => new Ferry.Screen.Viewer.ScreenClient(target.Host, target.Port, pin, trust, identity.Value, Environment.MachineName,
                         wantAudio: audioOutput != null, wantMonitors: true, wantControl: true),
                     decoder, dialogs, ui, savePin, saveMuted: saveMuted, createAudio: audioOutput, log: log, saveVolume: saveVolume));
-            }, ai.Connections.DropSiteAsync),
+            }, ai.Connections.DropSiteAsync, discovery: discovery, ui: ui),
             new SettingsViewModel(() => settings, Save, applyTheme, ai.IsAvailable ? ai : null, dialogs, path => OpenLog(launcher, path)),
             new RemoteScreenViewModel(paths, () => settings, Save, users, ui, dialogs, log, screenSource, monitors, trust, ticker,
                 audioSource: audioSource, monitorEntries: monitorEntries, inputInjector: inputInjector, inputGuard: inputGuard),
             m => new OverviewViewModel(m, launcher ?? NoAppLauncher.Instance, machine ?? MachineInfo.Detect(), ui, () => settings, Save),
             push, ai.IsAvailable ? ai : null);
-        self = new AppServices(paths, settings, store, main, log) { _startup = startup };
+        self = new AppServices(paths, settings, store, main, log) { _startup = startup, Discovery = discovery };
         return self;
     }
 
@@ -133,6 +146,14 @@ public sealed class AppServices
         else await server.AutoStartAsync();
         await Main.Screen!.StartAsync(); // listens again only if the saved mode is not Off
         if (Main.Ai is { } ai) await ai.StartAsync(); // the pipe comes back only if AI helpers were on
+        try
+        {
+            Discovery?.Start(); // best effort: no multicast on this network just means no discovery
+        }
+        catch (Exception e) when (e is System.Net.Sockets.SocketException or InvalidOperationException or PlatformNotSupportedException)
+        {
+            Log.Error("LAN discovery could not start (the app runs without it)", e);
+        }
         Log.Info(trayLaunch ? $"Ferry started in the tray (server {(server.IsRunning ? "on" : "off")})" : "Ferry started");
         if (trayLaunch && !server.IsRunning)
         {
@@ -153,6 +174,7 @@ public sealed class AppServices
             await Bounded.RunAsync("disconnect", () => browse.DisconnectCommand.ExecuteAsync(null), Left(), Log);
         if (ExtraShutdownStep is { } extra) await Bounded.RunAsync("extra step", extra, Left(), Log);
         // Push pauses its file (resumed with APPE next start) and lets go of each PS5.
+        if (Discovery != null) await Bounded.RunAsync("stop discovery", () => { Discovery.Dispose(); return Task.CompletedTask; }, Left(), Log);
         if (Main.Ai is { } ai) await Bounded.RunAsync("stop AI helpers", () => ai.DisposeAsync().AsTask(), Left(), Log);
         if (Main.Push is { } push) await Bounded.RunAsync("stop push", () => push.DisposeAsync().AsTask(), Left(), Log);
         await Bounded.RunAsync("stop server", () => Main.Server!.DisposeAsync().AsTask(), Left(), Log);
@@ -165,6 +187,8 @@ public sealed class AppServices
     {
         try { SaveSettings(); }
         catch (Exception e) { Log.Error("save settings (session end) failed", e); }
+        try { Discovery?.Dispose(); }
+        catch (Exception e) { Log.Error("stop discovery (session end) failed", e); }
         try { Main.Server!.StopNow(TimeSpan.FromSeconds(2)); }
         catch (Exception e) { Log.Error("stop server (session end) failed", e); }
         try { Main.Screen!.StopNow(TimeSpan.FromSeconds(1)); }

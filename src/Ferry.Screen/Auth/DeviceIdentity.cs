@@ -37,6 +37,9 @@ public sealed class DeviceIdentity : IDeviceSigner
     /// <summary>SubjectPublicKeyInfo (DER).</summary>
     public byte[] PublicKey { get; }
 
+    /// <summary>This device's DeviceId (ADR 0001): BASE32(SHA-256(SPKI DER)).</summary>
+    public string Id => DeviceId.Of(PublicKey);
+
     public static DeviceIdentity LoadOrCreate(ISecretStore store)
     {
         var saved = store.Get(SecretKey);

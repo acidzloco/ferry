@@ -15,6 +15,25 @@
         </StackPanel>
       </Button>
     </Grid>
+    <StackPanel DockPanel.Dock="Top" IsVisible="{Binding HasFound}" Margin="0,0,0,12">
+      <TextBlock Classes="meta" Text="Found on your network" Margin="4,0,0,6" />
+      <ItemsControl ItemsSource="{Binding Found}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:FoundHostViewModel">
+            <Grid ColumnDefinitions="Auto,*,Auto" Margin="4" ColumnSpacing="10">
+              <ui:FASymbolIcon Symbol="Globe" Foreground="{DynamicResource Ferry.Mint}" FontSize="18" VerticalAlignment="Center" />
+              <StackPanel Grid.Column="1">
+                <TextBlock Classes="cardTitle" Text="{Binding Name}" />
+                <TextBlock Classes="meta mono" Text="{Binding Address}" FontSize="12" />
+              </StackPanel>
+              <Button Grid.Column="2" Content="Add" CommandParameter="{Binding}" VerticalAlignment="Center"
+                      ToolTip.Tip="Add this host as a site (you still confirm the details and the password)"
+                      Command="{Binding $parent[UserControl].((vm:SitesViewModel)DataContext).AddFoundCommand}" />
+            </Grid>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </StackPanel>
     <Panel>
       <TextBlock Classes="meta" Text="No saved sites yet. Add your PC, rig or PS5." HorizontalAlignment="Center" VerticalAlignment="Center"
                  IsVisible="{Binding !Sites.Count}" />

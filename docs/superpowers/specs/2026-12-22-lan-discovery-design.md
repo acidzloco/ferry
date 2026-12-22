@@ -1,6 +1,7 @@
 # LAN discovery (mDNS `_ferry._tcp`) — design (v0.13)
 
-Status: draft for implementation · 2026-12-22 · scope: IPv4 first, no external packages
+Status: PC side implemented (v0.13): `Ferry.Core/Discovery` + `LanDiscovery` in AppServices + "Found on your network"
+strip on the Sites page. Phone side (Ferry.Mobile) pending. · 2026-12-22 · scope: IPv4 first, no external packages
 
 ## What it is for
 

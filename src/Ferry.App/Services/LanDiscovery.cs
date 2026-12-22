@@ -1,0 +1,99 @@
+using System.Net;
+using Ferry.Core.Discovery;
+using Ferry.Screen.Auth;
+
+namespace Ferry.App.Services;
+
+/// <summary>
+/// Publishes this PC as <c>_ferry._tcp</c> and watches the LAN for other Ferry hosts (design:
+/// docs/superpowers/specs/2026-12-22-lan-discovery-design.md). Discovery is a hint only: a discovered host still
+/// goes through the site editor and the first connect still pins the host's certificate.
+/// </summary>
+public sealed class LanDiscovery : IDisposable
+{
+    private readonly MdnsAdvertisement _ad;
+    private readonly Func<IMdnsTransport> _transportFactory;
+    private readonly TimeProvider _time;
+    private readonly Lock _gate = new();
+    private IMdnsTransport? _transport;
+    private MdnsResponder? _responder;
+    private MdnsBrowser? _browser;
+    private bool _started;
+    private bool _disposed;
+
+    public LanDiscovery(MdnsAdvertisement advertisement, TimeProvider? time = null, Func<IMdnsTransport>? transport = null)
+    {
+        _ad = advertisement;
+        _time = time ?? TimeProvider.System;
+        _transportFactory = transport ?? (() => new UdpMdnsTransport());
+    }
+
+    /// <summary>Other Ferry hosts seen on the LAN (this PC left out). Empty until <see cref="Start"/>.</summary>
+    public IReadOnlyList<DiscoveredHost> Hosts
+    {
+        get { lock (_gate) return _browser?.Hosts ?? []; }
+    }
+
+    public event Action? Changed;
+
+    /// <summary>What this PC announces: the machine name, one LAN address, the FTP and screen ports (0 = screen off).</summary>
+    public static MdnsAdvertisement Advertisement(string machineName, IEnumerable<IPAddress> addresses, int ftpPort, int screenPort,
+        string deviceId)
+    {
+        var label = FerryService.SanitizeLabel(machineName);
+        return new MdnsAdvertisement(label, label.ToLowerInvariant(), [.. addresses], (ushort)Math.Clamp(ftpPort, 0, 65535),
+            (ushort)Math.Clamp(screenPort, 0, 65535), deviceId, machineName);
+    }
+
+    /// <summary>Opens the mDNS socket, announces this PC and starts browsing. Throws when the socket cannot be opened;
+    /// the caller logs it and the app runs without discovery.</summary>
+    public void Start()
+    {
+        lock (_gate)
+        {
+            if (_started || _disposed) return;
+            _started = true;
+        }
+        var transport = _transportFactory();
+        var browser = new MdnsBrowser(transport, _time, _ad.DeviceId);
+        browser.Changed += () => Changed?.Invoke();
+        var responder = new MdnsResponder(transport, _ad, _time);
+        lock (_gate)
+        {
+            _transport = transport;
+            _browser = browser;
+            _responder = responder;
+        }
+        responder.Start();
+        browser.Start();
+    }
+
+    /// <summary>Asks again right now (tests, or a user action later).</summary>
+    public void Query()
+    {
+        MdnsBrowser? b;
+        lock (_gate) b = _browser;
+        b?.Query();
+    }
+
+    public void Dispose()
+    {
+        MdnsResponder? responder;
+        MdnsBrowser? browser;
+        IMdnsTransport? transport;
+        lock (_gate)
+        {
+            if (_disposed) return;
+            _disposed = true;
+            responder = _responder;
+            browser = _browser;
+            transport = _transport;
+            _responder = null;
+            _browser = null;
+            _transport = null;
+        }
+        try { responder?.Dispose(); } catch (Exception e) when (e is ObjectDisposedException or System.Net.Sockets.SocketException) { }
+        try { browser?.Dispose(); } catch (Exception e) when (e is ObjectDisposedException or System.Net.Sockets.SocketException) { }
+        try { transport?.Dispose(); } catch (Exception e) when (e is ObjectDisposedException or System.Net.Sockets.SocketException) { }
+    }
+}

@@ -54,7 +54,7 @@
       <Border Classes="card" IsVisible="{Binding ScreenAvailable}">
         <StackPanel Spacing="8">
           <TextBlock Text="Share this phone's screen" FontWeight="SemiBold" Foreground="{DynamicResource Ferry.Ink}" />
-          <TextBlock Classes="body" Text="View only (no sound, no control). Off by default. Starting asks for Android's own &quot;Start recording or casting&quot; prompt, and a PC running Ferry must be approved on this phone before it can see the screen." />
+          <TextBlock Classes="body" Text="View only (no control); viewers also hear what apps on this phone play (Android's audio prompt). Off by default. Uses the user + password from the card above (no folder needed). Starting asks for Android's own &quot;Start recording or casting&quot; prompt, and a PC running Ferry must be approved on this phone before it can see the screen." />
           <Button Classes="accent" Content="{Binding ScreenButtonText}" HorizontalAlignment="Stretch" Command="{Binding ToggleScreenCommand}" />
           <TextBlock Classes="body" Text="{Binding ScreenStatus}" IsVisible="{Binding ScreenStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
         </StackPanel>

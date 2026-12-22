@@ -2,6 +2,8 @@ using System.Collections.ObjectModel;
 using System.Reflection;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Ferry.Core.Server;
+using Ferry.Core.Storage;
 using Ferry.Mobile.Services;
 
 namespace Ferry.Mobile.ViewModels;
@@ -110,8 +112,15 @@ public sealed partial class PhoneSettingsViewModel : ObservableObject
     {
         try
         {
-            if (_app.ScreenHost.IsRunning) await _app.ScreenHost.StopAsync();
-            else await _app.ScreenHost.StartAsync();
+            if (_app.ScreenHost.IsRunning)
+            {
+                await _app.ScreenHost.StopAsync();
+            }
+            else
+            {
+                EnsureScreenAccount();
+                await _app.ScreenHost.StartAsync();
+            }
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
@@ -120,6 +129,28 @@ public sealed partial class PhoneSettingsViewModel : ObservableObject
             return;
         }
         RefreshScreenHost();
+    }
+
+    /// <summary>
+    /// Screen viewers sign in with the phone-host account. When there is none yet, make it here from the user +
+    /// password typed in the "Share from this phone" card above — screen sharing needs no FTP folder, only the account
+    /// (a password of at least 6 characters; otherwise the Start gives its "make the account" text).
+    /// </summary>
+    private void EnsureScreenAccount()
+    {
+        try
+        {
+            var store = new UserStore(_app.Platform.Paths.Users);
+            if (store.Users.Count > 0) return;
+            if (HostPassword.Length < 6) return;
+            var user = string.IsNullOrWhiteSpace(HostUser) ? "ferry" : HostUser.Trim();
+            HostUser = user;
+            store.AddOrUpdate(user, HostPassword, PhonePaths.SafScheme + "k1", readOnly: false);
+        }
+        catch (ArgumentException)
+        {
+            // left to StartAsync: it shows the "make the share account" message
+        }
     }
 
     private void RefreshScreenHost()

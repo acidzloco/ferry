@@ -298,9 +298,17 @@ public sealed class TransferQueue : IAsyncDisposable
             {
                 for (var item = first; item != null;)
                 {
-                    if (item.State != TransferState.Queued)
+                    // One worker takes the item: pausing a queued item and resuming it leaves the old copy in the
+                    // channel, and with two connections or more both copies would start the same file.
+                    bool claimed;
+                    lock (item)
                     {
-                        if (held != null) await LetGoAsync(); // handed on to an item paused or cancelled meanwhile
+                        claimed = item.State == TransferState.Queued && !item.Claimed;
+                        if (claimed) item.Claimed = true;
+                    }
+                    if (!claimed)
+                    {
+                        if (held != null) await LetGoAsync(); // handed on to an item paused, cancelled or taken meanwhile
                         break;
                     }
                     (remote, held) = await RunItemAsync(item, remote, held);
@@ -478,6 +486,7 @@ public sealed class TransferQueue : IAsyncDisposable
         finally
         {
             _running.TryRemove(item.Id, out _);
+            lock (item) item.Claimed = false;
             if (lease != null && !keep)
             {
                 // Every path (done, failed, paused, cancelled, shutdown) — unless the caller may hand the gate on to the

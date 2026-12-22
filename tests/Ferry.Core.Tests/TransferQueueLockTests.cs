@@ -191,6 +191,42 @@ public class TransferQueueLockTests
     }
 
     [Fact]
+    public async Task Pause_then_resume_of_a_queued_item_with_two_connections_starts_the_file_once()
+    {
+        // Pausing a queued item and resuming it writes a second copy into the workers' channel; with two workers
+        // both copies could start the same file (the old deferred finding).
+        using var dir = new TempDir();
+        var server = new MemoryServer { Gate = new SemaphoreSlim(0) };
+        server.Files["/a.bin"] = new byte[1000];
+        server.Files["/b.bin"] = new byte[1000];
+        server.Files["/x.bin"] = [1, 2, 3, 4, 5];
+        var locks = new DestinationLocks();
+        var held = locks.TryTake(DestinationKey.Local(dir.Combine("x.bin")), new DestinationHolder("Claude", () => { }))!;
+        await using var q = new TransferQueue(server.Connect, 2, ConflictAction.Ask, locks: locks,
+            keyOf: i => DestinationKey.Local(i.LocalPath), owner: new DestinationHolder("you", () => { }));
+        var a = q.EnqueueDownload("/a.bin", dir.Combine("a.bin"));
+        var b = q.EnqueueDownload("/b.bin", dir.Combine("b.bin"));
+        await WaitUntilAsync(() => a.State == TransferState.Running && b.State == TransferState.Running); // both workers busy
+        var x = q.EnqueueDownload("/x.bin", dir.Combine("x.bin"));
+        await Task.Delay(50);
+        Assert.Equal(TransferState.Queued, x.State);
+
+        q.Pause(x.Id);  // still queued: no worker has it yet
+        Assert.Equal(TransferState.Paused, x.State);
+        q.Resume(x.Id); // a second channel entry for the same item
+        Assert.Equal(TransferState.Queued, x.State);
+
+        server.Gate.Release(100);
+        await WaitUntilAsync(() => x.WaitingFor != null); // a worker is on it, waiting for Claude's lock
+        held.Dispose();
+        await q.WhenIdleAsync(Ct);
+
+        Assert.Equal(TransferState.Completed, x.State);
+        Assert.Equal(3, server.ReadOffsets.Count(o => o == 0)); // a, b and x once each — x not twice
+        Assert.Equal([1, 2, 3, 4, 5], File.ReadAllBytes(dir.Combine("x.bin")));
+    }
+
+    [Fact]
     public async Task Approved_upload_whose_source_changed_fails_and_sends_nothing()
     {
         using var dir = new TempDir();

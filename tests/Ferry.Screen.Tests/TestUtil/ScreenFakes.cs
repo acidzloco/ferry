@@ -36,6 +36,7 @@ public sealed class FakeScreenSource(FakeSourceLog log) : IScreenSource
     public async ValueTask<EncodedFrame?> NextAsync(CancellationToken ct)
     {
         await Task.Delay(20, ct);
+        while (log.Stall) await Task.Delay(20, ct); // the capture hangs: the video loop waits here
         if (log.Unavailable) return null; // locked / monitor gone
         if (Volatile.Read(ref log.Hiccups) > 0 && Interlocked.Decrement(ref log.Hiccups) >= 0) return null; // encoder lag
         var key = _key;
@@ -65,6 +66,8 @@ public sealed class FakeSourceLog
     public volatile bool FailStart;
     /// <summary>The desktop isn't showing (lock/UAC). Set together with <see cref="Unavailable"/> for a real lock.</summary>
     public volatile bool Locked;
+    /// <summary>The next frame never comes: the video loop hangs in capture, as when the viewer stops reading.</summary>
+    public volatile bool Stall;
     /// <summary>When set, frames are stamped from this clock (ms since this source's Start), like the real source.</summary>
     public Microsoft.Extensions.Time.Testing.FakeTimeProvider? Clock;
     /// <summary>How far a restart (second and later Start) moves <see cref="Clock"/> on.</summary>

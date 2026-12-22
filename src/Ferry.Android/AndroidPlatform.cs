@@ -155,11 +155,11 @@ public sealed class AndroidPlatform(Context context) : IPlatform
         }
     }
 
-    public Func<Ferry.Screen.Host.IAudioSource>? AudioSourceFactory()
+    public Func<Ferry.Screen.Host.IAudioSource>? AudioSourceFactory(Action<string>? log = null)
     {
         if (!_audioAllowed) return null;
         var capture = _screenCapture;
-        return capture == null ? null : capture.CreateAudioSource;
+        return capture == null ? null : () => capture.CreateAudioSource(log);
     }
 
     /// <summary>Calls <paramref name="onStopped"/> when the system ends the screen capture behind our back (rotation on

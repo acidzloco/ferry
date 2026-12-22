@@ -111,7 +111,7 @@ public sealed class PhoneScreenHost
         _trust ??= new NetworkTrust(_adapters ??= new SystemAdapterLookup(null));
         // Phase 2 sound: the phone's app audio (AudioPlaybackCapture, never the microphone) in the existing wire
         // format; offered only when the platform has a source (audio permission granted on this capture).
-        var audioFactory = _platform.AudioSourceFactory();
+        var audioFactory = _platform.AudioSourceFactory(m => _log.Info("screen audio: " + m));
         var options = new ScreenServerOptions
         {
             Port = _port,

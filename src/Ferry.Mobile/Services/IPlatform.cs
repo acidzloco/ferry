@@ -56,8 +56,9 @@ public interface IPlatform
     IDisposable? WatchScreenCaptureStopped(Action onStopped) => null;
 
     /// <summary>Makes a sound source for the current screen capture (phone app audio, never the microphone), or null
-    /// when sound can't be captured (no capture, or the audio permission was refused). A new source per use.</summary>
-    Func<Ferry.Screen.Host.IAudioSource>? AudioSourceFactory() => null;
+    /// when sound can't be captured (no capture, or the audio permission was refused). A new source per use; log gets
+    /// short level/format lines for the app log (never samples).</summary>
+    Func<Ferry.Screen.Host.IAudioSource>? AudioSourceFactory(Action<string>? log = null) => null;
 
     /// <summary>The app log for this platform (the Android head mirrors it to the app's external files folder so
     /// `adb` can read it); null = the ordinary log in the private folder.</summary>

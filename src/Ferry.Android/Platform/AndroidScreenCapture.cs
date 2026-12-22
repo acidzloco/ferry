@@ -38,7 +38,7 @@ public sealed class AndroidScreenCapture : IDisposable
     }
 
     /// <summary>Sound for a viewer session: AudioPlaybackCapture on the same projection (see AndroidAudioSource).</summary>
-    public Ferry.Screen.Host.IAudioSource CreateAudioSource() => new AndroidAudioSource(_context, _projection);
+    public Ferry.Screen.Host.IAudioSource CreateAudioSource(Action<string>? log = null) => new AndroidAudioSource(_context, _projection, log);
 
     public IScreenSource CreateSource()
     {

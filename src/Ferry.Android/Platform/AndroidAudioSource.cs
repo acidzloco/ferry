@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Threading.Channels;
 using Android.Content;
 using Android.Media;
@@ -23,6 +22,7 @@ public sealed class AndroidAudioSource : IAudioSource
 {
     private readonly Context _context;
     private readonly MediaProjection _projection;
+    private readonly Action<string>? _log;
     private readonly Channel<EncodedAudio> _packets = Channel.CreateBounded<EncodedAudio>(
         new BoundedChannelOptions(50) { SingleReader = true, SingleWriter = true, FullMode = BoundedChannelFullMode.DropOldest });
     private readonly OpusFrameEncoder _encoder = new();
@@ -31,14 +31,14 @@ public sealed class AndroidAudioSource : IAudioSource
     private readonly Lock _gate = new();
     private AudioRecord? _record;
     private CancellationTokenSource? _loop;
-    private Task? _pump;
-    private long _started;
+    private Thread? _thread;
     private bool _stopped;
 
-    public AndroidAudioSource(Context context, MediaProjection projection)
+    public AndroidAudioSource(Context context, MediaProjection projection, Action<string>? log = null)
     {
         _context = context;
         _projection = projection;
+        _log = log;
     }
 
     public event Action<string>? DeviceChanged { add { } remove { } }
@@ -49,7 +49,6 @@ public sealed class AndroidAudioSource : IAudioSource
 
     public void Start()
     {
-        _started = Stopwatch.GetTimestamp();
         AudioRecord record;
         try
         {
@@ -64,7 +63,8 @@ public sealed class AndroidAudioSource : IAudioSource
             formatBuilder.SetSampleRate(SoundFormat.SampleRate);
             formatBuilder.SetChannelMask(ChannelOut.Stereo);
             var format = formatBuilder.Build()!;
-            var buffer = SoundFormat.FrameSamples * SoundFormat.Channels * sizeof(short) * 4; // four 20 ms frames
+            // Deep buffer (about 240 ms): a late wakeup must never lose samples (an overrun drops samples mid-stream).
+            var buffer = SoundFormat.FrameSamples * SoundFormat.Channels * sizeof(short) * 12;
             var builder = new AudioRecord.Builder();
             builder.SetAudioPlaybackCaptureConfig(config);
             builder.SetAudioFormat(format);
@@ -89,6 +89,7 @@ public sealed class AndroidAudioSource : IAudioSource
             try { record.Release(); } catch (Java.Lang.Exception) { }
             throw new InvalidOperationException("audio capture could not start: " + e.Message, e);
         }
+        _log?.Invoke($"start: state={record.State} rate={record.SampleRate} ch={record.ChannelCount} encoding={record.AudioFormat} bufferBytes={record.BufferSizeInFrames * SoundFormat.Channels * sizeof(short)}");
         lock (_gate)
         {
             if (_stopped)
@@ -99,12 +100,17 @@ public sealed class AndroidAudioSource : IAudioSource
             _record = record;
             _loop = new CancellationTokenSource();
             var ct = _loop.Token;
-            _pump = Task.Run(() => PumpAsync(record, ct), CancellationToken.None);
+            _thread = new Thread(() => Pump(record, ct)) { IsBackground = true, Name = "FerryAudio" };
+            _thread.Start();
         }
     }
 
-    private async Task PumpAsync(AudioRecord record, CancellationToken ct)
+    private void Pump(AudioRecord record, CancellationToken ct)
     {
+        // Audio capture must not lose the race against the screen encoder or the UI thread.
+        try { global::Android.OS.Process.SetThreadPriority(global::Android.OS.ThreadPriority.UrgentAudio); }
+        catch (Exception) { /* not fatal: the deep buffer still covers a normal wakeup */ }
+        long frames = 0, sent = 0, skipped = 0, bytes = 0;
         try
         {
             while (!ct.IsCancellationRequested)
@@ -119,30 +125,43 @@ public sealed class AndroidAudioSource : IAudioSource
                     catch (Java.Lang.IllegalStateException) { return; }
                     if (n < 0)
                     {
+                        _log?.Invoke($"capture failed: read={n} after {frames} frames");
                         Unavailable?.Invoke("audio capture failed");
                         return;
                     }
                     if (n == 0)
                     {
-                        await Task.Delay(5, ct).ConfigureAwait(false);
+                        Thread.Sleep(5);
                         continue;
                     }
                     filled += n;
                 }
                 if (filled < _frame.Length) break;
-                if (!_frame.AsSpan().ContainsAnyExcept((short)0)) continue; // a silent 20 ms frame: nothing is sent
+                // Fixed timeline: every frame is 20 ms, whether it is sent or skipped as silent (a late wakeup must not
+                // show up as pts jitter on the wire).
+                var pts = frames * SoundFormat.FrameMs;
+                frames++;
+                if (!_frame.AsSpan().ContainsAnyExcept((short)0))
+                {
+                    skipped++;
+                    continue;
+                }
                 var len = _encoder.Encode(_frame, _packet);
-                var now = (long)Stopwatch.GetElapsedTime(_started).TotalMilliseconds;
-                // Like the PC's loopback: this frame ended just now, so its first sample is 20 ms earlier.
-                var pts = Math.Max(0, now - SoundFormat.FrameMs);
                 _packets.Writer.TryWrite(new EncodedAudio(pts, _packet.AsSpan(0, len).ToArray()));
+                sent++;
+                bytes += len;
             }
         }
         catch (System.OperationCanceledException) { }
         catch (ObjectDisposedException) { }
         catch (Exception e)
         {
+            _log?.Invoke($"capture failed after {frames} frames: {e.GetType().Name}: {e.Message}");
             Unavailable?.Invoke("audio capture failed: " + e.Message);
+        }
+        finally
+        {
+            _log?.Invoke($"stopped: frames={frames} sent={sent} skipped={skipped} opusBytes={bytes}");
         }
     }
 
@@ -152,24 +171,24 @@ public sealed class AndroidAudioSource : IAudioSource
     {
         AudioRecord? record;
         CancellationTokenSource? loop;
-        Task? pump;
+        Thread? thread;
         lock (_gate)
         {
             if (_stopped) return;
             _stopped = true;
             record = _record;
             loop = _loop;
-            pump = _pump;
+            thread = _thread;
             _record = null;
             _loop = null;
-            _pump = null;
+            _thread = null;
         }
         try { loop?.Cancel(); } catch (ObjectDisposedException) { }
-        // Stop unblocks the reader before the record is released (its pump may be waiting inside Read).
+        // Stop unblocks the reader before the record is released (the thread may be waiting inside Read).
         try { record?.Stop(); } catch (Java.Lang.IllegalStateException) { }
-        if (pump != null)
+        if (thread != null)
         {
-            try { pump.Wait(TimeSpan.FromSeconds(1)); } catch (AggregateException) { }
+            try { thread.Join(TimeSpan.FromSeconds(1)); } catch (Exception) { }
         }
         try { record?.Release(); } catch (Java.Lang.Exception) { }
         loop?.Dispose();

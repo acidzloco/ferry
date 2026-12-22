@@ -72,12 +72,16 @@ public sealed partial class SiteEditorViewModel : ObservableObject
         if (!value && !_stagingTyped) SetStaging(""); // no PC folder is suggested (or created) on the phone
     }
 
-    public static SiteEditorViewModel New() => new();
+    /// <summary>An editor opened for a NEW site (Add / Add PS5 / a host found on the LAN): the phone sheet says
+    /// "Add site" even when the fields come prefilled.</summary>
+    public bool IsNew { get; init; }
+
+    public static SiteEditorViewModel New() => new() { IsNew = true };
 
     /// <summary>PS5 running an FTP payload (nexHEN ftpsrv): plain FTP on 2121, one connection at a time.</summary>
     public static SiteEditorViewModel Ps5()
     {
-        var e = new SiteEditorViewModel { Name = "PS5", User = "anonymous", MaxConnections = 1, Kind = SiteKind.PS5 };
+        var e = new SiteEditorViewModel { IsNew = true, Name = "PS5", User = "anonymous", MaxConnections = 1, Kind = SiteKind.PS5 };
         e.Port = 2121;
         e.SetStaging(StagingPaths.DefaultFor(e.Name));
         e.AiRemoteFolder = e.PushTarget;

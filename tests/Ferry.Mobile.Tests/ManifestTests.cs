@@ -12,6 +12,7 @@ public class ManifestTests
         "android.permission.INTERNET", "android.permission.ACCESS_NETWORK_STATE", "android.permission.MANAGE_EXTERNAL_STORAGE",
         "android.permission.FOREGROUND_SERVICE", "android.permission.FOREGROUND_SERVICE_DATA_SYNC",
         "android.permission.POST_NOTIFICATIONS", "android.permission.WAKE_LOCK",
+        "android.permission.CHANGE_WIFI_MULTICAST_STATE", // mDNS LAN discovery (multicast lock)
     ];
 
     private static string RepoFile(string relative)

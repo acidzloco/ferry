@@ -100,7 +100,7 @@ public sealed partial class ScreenCredentialsSheet : SheetViewModel<ScreenCreden
 }
 
 /// <summary>The site editor as a full-screen sheet. Save only when the editor's values are valid.</summary>
-public sealed partial class SiteEditorSheet(SiteEditorViewModel editor) : SheetViewModel<bool>(string.IsNullOrEmpty(editor.Host) ? "Add site" : "Edit site", false) // templates (PS5) carry a name, never a host
+public sealed partial class SiteEditorSheet(SiteEditorViewModel editor) : SheetViewModel<bool>(editor.IsNew ? "Add site" : "Edit site", false) // a new site says Add even when prefilled (PS5 template, found host)
 {
     public SiteEditorViewModel Editor { get; } = editor;
     [RelayCommand] private void Save() { if (Editor.IsValid) Complete(true); }

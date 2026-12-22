@@ -55,6 +55,32 @@ public sealed class AndroidPlatform(Context context) : IPlatform
     public void SetOrientation(Orientation o) => OnActivity(a =>
         a.RequestedOrientation = o == Orientation.Sensor ? ScreenOrientation.FullSensor : ScreenOrientation.Portrait);
 
+    /// <summary>Android drops multicast packets unless a MulticastLock is held (mDNS discovery).</summary>
+    public IDisposable? HoldMulticast()
+    {
+        try
+        {
+            var wifi = context.ApplicationContext?.GetSystemService(Context.WifiService) as global::Android.Net.Wifi.WifiManager;
+            var held = wifi?.CreateMulticastLock("ferry-mdns");
+            if (held == null) return null;
+            held.SetReferenceCounted(true);
+            held.Acquire();
+            return new MulticastHold(held);
+        }
+        catch (Exception e) when (e is Java.Lang.SecurityException or InvalidOperationException or NotSupportedException or NullReferenceException)
+        {
+            return null;
+        }
+    }
+
+    private sealed class MulticastHold(global::Android.Net.Wifi.WifiManager.MulticastLock held) : IDisposable
+    {
+        public void Dispose()
+        {
+            try { held.Release(); } catch (Java.Lang.IllegalStateException) { }
+        }
+    }
+
     public void SetFullScreen(bool on) => OnActivity(a =>
     {
         if (OperatingSystem.IsAndroidVersionAtLeast(30))

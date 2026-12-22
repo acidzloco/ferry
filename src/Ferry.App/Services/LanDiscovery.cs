@@ -8,10 +8,12 @@ namespace Ferry.App.Services;
 /// Publishes this PC as <c>_ferry._tcp</c> and watches the LAN for other Ferry hosts (design:
 /// docs/superpowers/specs/2026-12-22-lan-discovery-design.md). Discovery is a hint only: a discovered host still
 /// goes through the site editor and the first connect still pins the host's certificate.
+/// With a null advertisement it only browses (the phone before it hosts anything).
 /// </summary>
 public sealed class LanDiscovery : IDisposable
 {
-    private readonly MdnsAdvertisement _ad;
+    private readonly MdnsAdvertisement? _ad;
+    private readonly string? _ownDeviceId;
     private readonly Func<IMdnsTransport> _transportFactory;
     private readonly TimeProvider _time;
     private readonly Lock _gate = new();
@@ -21,9 +23,13 @@ public sealed class LanDiscovery : IDisposable
     private bool _started;
     private bool _disposed;
 
-    public LanDiscovery(MdnsAdvertisement advertisement, TimeProvider? time = null, Func<IMdnsTransport>? transport = null)
+    /// <param name="advertisement">What to announce; null = browse only.</param>
+    /// <param name="ownDeviceId">DeviceId to hide from the list (defaults to the advertisement's).</param>
+    public LanDiscovery(MdnsAdvertisement? advertisement, TimeProvider? time = null, Func<IMdnsTransport>? transport = null,
+        string? ownDeviceId = null)
     {
         _ad = advertisement;
+        _ownDeviceId = ownDeviceId ?? advertisement?.DeviceId;
         _time = time ?? TimeProvider.System;
         _transportFactory = transport ?? (() => new UdpMdnsTransport());
     }
@@ -55,16 +61,16 @@ public sealed class LanDiscovery : IDisposable
             _started = true;
         }
         var transport = _transportFactory();
-        var browser = new MdnsBrowser(transport, _time, _ad.DeviceId);
+        var browser = new MdnsBrowser(transport, _time, _ownDeviceId);
         browser.Changed += () => Changed?.Invoke();
-        var responder = new MdnsResponder(transport, _ad, _time);
+        var responder = _ad != null ? new MdnsResponder(transport, _ad, _time) : null;
         lock (_gate)
         {
             _transport = transport;
             _browser = browser;
             _responder = responder;
         }
-        responder.Start();
+        responder?.Start();
         browser.Start();
     }
 

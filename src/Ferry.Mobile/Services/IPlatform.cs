@@ -32,6 +32,8 @@ public interface IPlatform
     void ShareFile(string path);
     /// <summary>Finds and launches companion apps (chiaki-ng, PXPlay, PS Remote Play, Moonlight, RustDesk).</summary>
     IAppLauncher Launcher => NoAppLauncher.Instance;
+    /// <summary>Android needs a Wi-Fi multicast lock to hear mDNS; desktop platforms return null.</summary>
+    IDisposable? HoldMulticast() => null;
 }
 
 /// <summary>A folder the user granted through the system picker. <see cref="Key"/> names it in paths ("saf:&lt;key&gt;/…").</summary>

@@ -56,6 +56,6 @@ public static class Ui
         [.. Buttons(root).Select(b => b.Content as string ?? (b.Content as TextBlock)?.Text ?? "")];
 
     public static MobileComposition Compose(FakePlatform platform, Func<string, int, string?, Ferry.Screen.Viewer.IScreenConnection>? connect = null,
-        TimeProvider? time = null) =>
-        new(platform, new ImmediateDispatcher(), time, connect, new ManualTicker());
+        TimeProvider? time = null, Func<Ferry.Core.Discovery.IMdnsTransport>? discoveryTransport = null) =>
+        new(platform, new ImmediateDispatcher(), time, connect, new ManualTicker(), discoveryTransport);
 }

@@ -1,5 +1,6 @@
 using Ferry.App.Services;
 using Ferry.App.ViewModels;
+using Ferry.Core.Discovery;
 using Ferry.Core.Sites;
 using Ferry.Core.Storage;
 using Ferry.Mobile.ViewModels;
@@ -19,8 +20,10 @@ public sealed class MobileComposition
 
     /// <param name="connect">Opens a remote-screen connection (host, port, pin); tests pass a fake. Default: a real
     /// <see cref="ScreenClient"/> signed with the phone's Keystore key, asking for sound.</param>
+    /// <param name="discoveryTransport">mDNS transport for LAN discovery (tests pass an in-memory one).</param>
     public MobileComposition(IPlatform platform, IUiDispatcher? ui = null, TimeProvider? time = null,
-        Func<string, int, string?, IScreenConnection>? connect = null, ITicker? ticker = null)
+        Func<string, int, string?, IScreenConnection>? connect = null, ITicker? ticker = null,
+        Func<IMdnsTransport>? discoveryTransport = null)
     {
         Platform = platform;
         Directory.CreateDirectory(platform.Paths.Root);
@@ -33,9 +36,11 @@ public sealed class MobileComposition
         _settingsPath = Path.Combine(platform.Paths.Root, MobileSettings.FileName);
         Settings = MobileSettings.Load(_settingsPath);
         _connect = connect ?? ((host, port, pin) => CreateScreenClient(platform, Dialogs, DeviceName, host, port, pin, Settings.TouchControl));
+        Discovery = new LanDiscovery(null, Time, discoveryTransport); // browse only; the phone announces when it hosts
         PhoneStorage = new PhoneStorage(platform.Storage, () => Settings);
         PhoneStorage.Changed += () => UpdateSettings(PhoneStorage.Pruned);
-        SitesPage = new SitesViewModel(Sites, Dialogs, ViewScreen, pushAvailable: false, launcher: platform.Launcher);
+        SitesPage = new SitesViewModel(Sites, Dialogs, ViewScreen, pushAvailable: false, launcher: platform.Launcher,
+            discovery: Discovery, ui: Ui);
         Ticker = ticker ?? new AvaloniaTicker();
         FilesPage = new FilesViewModel(Sites, Dialogs, Ticker, () => new AppSettings(), PhoneFiles, platform.Storage,
             () => Settings.DefaultDownloadRoot, Ui);
@@ -62,6 +67,26 @@ public sealed class MobileComposition
         Shell.FilesBack = FilesPage;
         Shell.QueuePage = FilesPage.Queue;
         Shell.SettingsPage = SettingsPage;
+        StartDiscovery();
+    }
+
+    /// <summary>LAN discovery: the phone browses for Ferry hosts (it announces itself only when it hosts — v1 browses).</summary>
+    public LanDiscovery Discovery { get; }
+
+    private IDisposable? _multicast;
+
+    /// <summary>Best effort: no multicast on this network just means the found list stays empty.</summary>
+    private void StartDiscovery()
+    {
+        try
+        {
+            _multicast = Platform.HoldMulticast();
+            Discovery.Start();
+        }
+        catch (Exception e) when (e is System.Net.Sockets.SocketException or InvalidOperationException or PlatformNotSupportedException)
+        {
+            Log.Error("LAN discovery could not start (the app runs without it)", e);
+        }
     }
 
     /// <summary>Phone storage now: granted folders, plus disk roots while All-files access is on.</summary>

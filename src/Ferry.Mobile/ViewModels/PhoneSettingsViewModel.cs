@@ -108,8 +108,17 @@ public sealed partial class PhoneSettingsViewModel : ObservableObject
     [RelayCommand]
     private async Task ToggleScreenAsync()
     {
-        if (_app.ScreenHost.IsRunning) await _app.ScreenHost.StopAsync();
-        else await _app.ScreenHost.StartAsync();
+        try
+        {
+            if (_app.ScreenHost.IsRunning) await _app.ScreenHost.StopAsync();
+            else await _app.ScreenHost.StartAsync();
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            _app.Log.Error("screen host: toggle failed", e);
+            ScreenStatus = "Screen sharing failed: " + e.Message;
+            return;
+        }
         RefreshScreenHost();
     }
 

@@ -58,6 +58,10 @@ public interface IPlatform
     /// <summary>Makes a sound source for the current screen capture (phone app audio, never the microphone), or null
     /// when sound can't be captured (no capture, or the audio permission was refused). A new source per use.</summary>
     Func<Ferry.Screen.Host.IAudioSource>? AudioSourceFactory() => null;
+
+    /// <summary>The app log for this platform (the Android head mirrors it to the app's external files folder so
+    /// `adb` can read it); null = the ordinary log in the private folder.</summary>
+    ILog? CreateLog() => null;
 }
 
 /// <summary>A folder the user granted through the system picker. <see cref="Key"/> names it in paths ("saf:&lt;key&gt;/…").</summary>

@@ -88,8 +88,7 @@ public sealed class PhoneScreenHost
         {
             source = await _platform.RequestScreenCaptureAsync();
         }
-        catch (Exception e) when (e is InvalidOperationException or NotSupportedException or UnauthorizedAccessException
-                                       or CryptographicException or IOException)
+        catch (Exception e) when (e is not OperationCanceledException)
         {
             Fail("Screen capture could not start: " + e.Message);
             return false;
@@ -140,6 +139,14 @@ public sealed class PhoneScreenHost
             Fail(e.SocketErrorCode == SocketError.AddressAlreadyInUse
                 ? $"Port {_port} is in use on the phone by another app."
                 : "The screen server could not start (" + e.SocketErrorCode + ").");
+            return false;
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            _log.Error("screen host: server start failed", e);
+            try { await server.StopAsync(); } catch (Exception x) when (x is SocketException or ObjectDisposedException) { }
+            _platform.EndScreenCapture();
+            Fail("The screen server could not start: " + e.Message);
             return false;
         }
         lock (_gate) _server = server;

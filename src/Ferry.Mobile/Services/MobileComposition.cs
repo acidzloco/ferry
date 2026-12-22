@@ -29,7 +29,7 @@ public sealed class MobileComposition
     {
         Platform = platform;
         Directory.CreateDirectory(platform.Paths.Root);
-        Log = new FileLog(platform.Paths.Logs);
+        Log = platform.CreateLog() ?? new FileLog(platform.Paths.Logs);
         Sites = new SiteStore(platform.Paths.Sites, platform.Secrets);
         Ui = ui ?? new AvaloniaUiDispatcher();
         Time = time ?? TimeProvider.System;

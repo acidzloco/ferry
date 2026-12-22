@@ -129,6 +129,32 @@ public sealed class AndroidPlatform(Context context) : IPlatform
 
     /// <summary>Sound for the current screen capture (AudioPlaybackCapture); null when the audio permission was
     /// refused or nothing is capturing.</summary>
+    /// <summary>The same log in the private folder, mirrored to the app's external files folder
+    /// (/sdcard/Android/data/io.github.acidzloco.ferry/files/logs) so `adb` can read the phone's log.</summary>
+    public ILog CreateLog()
+    {
+        var inner = new FileLog(Paths.Logs);
+        var ext = context.GetExternalFilesDir(null)?.AbsolutePath;
+        if (string.IsNullOrEmpty(ext)) return inner;
+        try { return new MirrorLog(inner, new FileLog(Path.Combine(ext, "logs"))); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or Java.Lang.Exception) { return inner; }
+    }
+
+    private sealed class MirrorLog(ILog first, ILog second) : ILog
+    {
+        public void Info(string message)
+        {
+            first.Info(message);
+            second.Info(message);
+        }
+
+        public void Error(string message, Exception? error = null)
+        {
+            first.Error(message, error);
+            second.Error(message, error);
+        }
+    }
+
     public Func<Ferry.Screen.Host.IAudioSource>? AudioSourceFactory()
     {
         if (!_audioAllowed) return null;

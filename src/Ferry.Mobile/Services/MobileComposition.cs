@@ -61,7 +61,7 @@ public sealed class MobileComposition
         Ticker.Tick += () =>
         {
             var (running, done, total) = FilesPage.Activity();
-            KeepAlive.Update(running, done, total, Host.IsRunning && running == 0 ? "Ferry · sharing files from this phone" : null);
+            KeepAlive.Update(running, done, total, Host.IsRunning && !ScreenHost.IsRunning && running == 0 ? "Ferry · sharing files from this phone" : null);
         };
         SitesPage.ConnectRequested += site =>
         {

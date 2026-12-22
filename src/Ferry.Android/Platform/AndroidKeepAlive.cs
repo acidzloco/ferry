@@ -36,7 +36,11 @@ public sealed class AndroidKeepAlive : ITransferKeepAlive
 
     public void Update(string text) => TransferService.Update(_context, text);
 
-    public void Stop() => _context.StopService(new Intent(_context, typeof(TransferService)));
+    public void Stop()
+    {
+        if (TransferService.ScreenActive) return; // the screen host still needs the mediaProjection foreground service
+        _context.StopService(new Intent(_context, typeof(TransferService)));
+    }
 
     private void AskForNotifications()
     {

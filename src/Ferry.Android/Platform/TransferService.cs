@@ -20,6 +20,12 @@ public sealed class TransferService : Service
     public const string TabExtra = "ferry.tab";
     /// <summary>Set when the service is also keeping screen sharing alive (foregroundServiceType mediaProjection).</summary>
     public const string ScreenExtra = "ferry.screen";
+    private static volatile bool _wantScreen;
+
+    /// <summary>True while the screen host runs: the service keeps the mediaProjection type on every start (a plain
+    /// dataSync start while sharing must never drop it - Android would stop the projection), and the transfer keep-alive
+    /// does not stop the service.</summary>
+    public static bool ScreenActive => _wantScreen;
     private const int NotificationId = 4601;
     private WifiManager.WifiLock? _wifi;
     private PowerManager.WakeLock? _wake;
@@ -43,13 +49,13 @@ public sealed class TransferService : Service
     public override StartCommandResult OnStartCommand(Intent? intent, StartCommandFlags flags, int startId)
     {
         var notification = Build(this, intent?.GetStringExtra(TextExtra) ?? "Ferry · transfers");
-        var screen = intent?.GetBooleanExtra(ScreenExtra, false) == true;
+        if (intent?.GetBooleanExtra(ScreenExtra, false) == true) _wantScreen = true;
         try
         {
             if (OperatingSystem.IsAndroidVersionAtLeast(29))
             {
                 var types = ForegroundService.TypeDataSync;
-                if (screen) types |= ForegroundService.TypeMediaProjection;
+                if (_wantScreen) types |= ForegroundService.TypeMediaProjection;
                 StartForeground(NotificationId, notification, types);
             }
             else StartForeground(NotificationId, notification);
@@ -89,6 +95,7 @@ public sealed class TransferService : Service
 
     public override void OnDestroy()
     {
+        _wantScreen = false;
         if (_wifi is { IsHeld: true } w) w.Release();
         if (_wake is { IsHeld: true } k) k.Release();
         _wifi = null;

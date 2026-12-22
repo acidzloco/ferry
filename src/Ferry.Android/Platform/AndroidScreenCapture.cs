@@ -13,17 +13,34 @@ namespace Ferry.Android.Platform;
 /// One MediaProjection consent (the "Start recording or casting" prompt): makes a fresh screen source per viewer session.
 /// The projection itself ends when the phone stops sharing (<see cref="Dispose"/>).
 /// </summary>
-public sealed class AndroidScreenCapture(Context context, MediaProjection projection) : IDisposable
+public sealed class AndroidScreenCapture : IDisposable
 {
+    private readonly Context _context;
+    private readonly MediaProjection _projection;
+    private readonly ProjectionCallback _callback = new();
     private readonly Lock _gate = new();
     private AndroidScreenSource? _current;
+
+    public AndroidScreenCapture(Context context, MediaProjection projection)
+    {
+        _context = context;
+        _projection = projection;
+        // Android 14+: the projection refuses createVirtualDisplay without a registered callback.
+        try { projection.RegisterCallback(_callback, new global::Android.OS.Handler(global::Android.OS.Looper.MainLooper!)); }
+        catch (Java.Lang.IllegalStateException) { }
+    }
+
+    private sealed class ProjectionCallback : MediaProjection.Callback
+    {
+        public override void OnStop() { }
+    }
 
     public IScreenSource CreateSource()
     {
         lock (_gate)
         {
             _current?.Stop();
-            _current = new AndroidScreenSource(context, projection);
+            _current = new AndroidScreenSource(_context, _projection);
             return _current;
         }
     }
@@ -35,7 +52,8 @@ public sealed class AndroidScreenCapture(Context context, MediaProjection projec
             _current?.Stop();
             _current = null;
         }
-        try { projection.Stop(); } catch (Java.Lang.IllegalStateException) { }
+        try { _projection.Stop(); } catch (Java.Lang.IllegalStateException) { }
+        try { _projection.UnregisterCallback(_callback); } catch (Java.Lang.IllegalStateException) { }
     }
 }
 

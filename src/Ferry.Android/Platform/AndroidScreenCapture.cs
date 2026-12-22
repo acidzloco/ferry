@@ -207,11 +207,10 @@ public sealed class AndroidScreenSource : IScreenSource
                             if (_baseUs < 0) _baseUs = ptsUs;
                             var ptsMs = Math.Max(0, (ptsUs - _baseUs) / 1000);
                             var key = (info.Flags & MediaCodecBufferFlags.KeyFrame) != 0;
-                            // Some phones (Honor) hand the virtual display every refresh (~50-60 fps on moving video)
-                            // although the encoder was told 30 fps: keep at most Fps on the wire (key frames always), or
-                            // the picture crowds the sound on the link and both stutter.
-                            // A fixed 30 fps schedule (not "last sent + 33 ms", which at a 50 fps source sends every 40 ms =
-                            // 25 fps and looks choppy): each frame nearest to the next due time goes out, key frames always.
+                            // Honor hands the virtual display every refresh (~50 fps on moving video) although the encoder
+                            // is told 30 fps; at 50 fps the picture piled up in flight (lag 200-260 ms) and starved the
+                            // link. A fixed 30 fps schedule sends the frame nearest each 33.3 ms slot (a "last sent + 33"
+                            // gate turned 50 fps into 25 fps choppy). Key frames always go.
                             if (key || _nextDueMs < 0 || ptsMs >= _nextDueMs)
                             {
                                 if (key || _nextDueMs < 0) _nextDueMs = ptsMs + 1000.0 / Fps;

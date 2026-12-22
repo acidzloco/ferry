@@ -383,7 +383,7 @@ public sealed class ScreenServer
         private readonly SemaphoreSlim _room = new(0);
         private readonly Lock _flow = new();
         private readonly Queue<(long Pts, long Ticks)> _inFlight = new();
-        private readonly AdaptiveRate _rate = new(1_000_000, server._options.MaxBitrate);
+        private readonly AdaptiveRate _rate = new(Math.Min(server._options.MinBitrate, server._options.MaxBitrate), server._options.MaxBitrate);
         private long _sent, _acked, _dropped, _ptsBase, _lastPts;
         private long _clockStart;
 

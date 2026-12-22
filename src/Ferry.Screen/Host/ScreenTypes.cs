@@ -88,6 +88,9 @@ public sealed class ScreenServerOptions
     public TimeSpan HandshakeTimeout { get; set; } = TimeSpan.FromSeconds(10);
     public ScreenScope Scope { get; set; } = ScreenScope.AllMonitors;
     public int MaxBitrate { get; set; } = 4_000_000;
+    /// <summary>The adaptive rate never goes below this (a phone on Wi-Fi: at the old 1 Mbit/s floor its encoder
+    /// dropped to a few fps and the picture froze blocky).</summary>
+    public int MinBitrate { get; set; } = 1_000_000;
     /// <summary>Connections from one address that have not signed in yet (the rest are closed at once).</summary>
     public int MaxPendingPerAddress { get; set; } = 3;
     /// <summary>Connections from all addresses that have not signed in yet.</summary>

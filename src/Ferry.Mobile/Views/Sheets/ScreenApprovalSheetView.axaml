@@ -1,0 +1,16 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Ferry.Mobile.ViewModels"
+             x:Class="Ferry.Mobile.Views.Sheets.ScreenApprovalSheetView"
+             x:DataType="vm:ScreenApprovalSheet">
+  <StackPanel Spacing="14">
+    <TextBlock Classes="sheetTitle" Text="{Binding Title}" />
+    <TextBlock Classes="body" Text="{Binding Device}" FontWeight="SemiBold" />
+    <TextBlock Classes="body" Text="{Binding Detail}" />
+    <Button Content="Allow once" Classes="accent" HorizontalAlignment="Stretch" Command="{Binding AllowOnceCommand}" />
+    <UniformGrid Columns="2" ColumnSpacing="8">
+      <Button Content="Always allow" HorizontalAlignment="Stretch" Command="{Binding AlwaysAllowCommand}" />
+      <Button Content="Deny" HorizontalAlignment="Stretch" Command="{Binding DenyNowCommand}" />
+    </UniformGrid>
+  </StackPanel>
+</UserControl>

@@ -14,6 +14,7 @@
     <DataTemplate DataType="vm:TrustSheet"><sheets:TrustSheetView /></DataTemplate>
     <DataTemplate DataType="vm:ConflictSheet"><sheets:ConflictSheetView /></DataTemplate>
     <DataTemplate DataType="vm:ScreenCredentialsSheet"><sheets:ScreenCredentialsSheetView /></DataTemplate>
+    <DataTemplate DataType="vm:ScreenApprovalSheet"><sheets:ScreenApprovalSheetView /></DataTemplate>
     <DataTemplate DataType="vm:SiteEditorSheet"><sheets:SiteEditorSheetView /></DataTemplate>
     <DataTemplate DataType="app:SitesViewModel"><views:SitesView /></DataTemplate>
     <DataTemplate DataType="vm:FilesViewModel"><views:FilesView /></DataTemplate>

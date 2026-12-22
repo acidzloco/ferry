@@ -86,6 +86,7 @@ public sealed class UserStore
     /// <summary>Throws ArgumentException (with the reason) for a folder that may not be shared: see <see cref="ShareRoot"/>.</summary>
     private static void CheckRoot(string rootPath)
     {
+        if (Storage.PhonePaths.IsSaf(rootPath)) return; // a granted phone folder: its tree is the jail (SafFileSystem)
         if (ShareRoot.Problem(rootPath) is { } why) throw new ArgumentException(why); // no parameter name: the message is shown as is
     }
 

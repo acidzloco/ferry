@@ -232,10 +232,15 @@ internal sealed class FtpSession
             return true;
         }
         _server.Throttle.RecordSuccess(_remote.Address);
-        if (ShareRoot.Problem(user.RootPath) is { } why)
+        // A granted Android storage tree ("saf:key") can only be served by the phone storage file system; every other
+        // folder is checked by ShareRoot (a planted saf: root in users.json on a PC lands here and is refused).
+        var whyNot = PhonePaths.IsSaf(user.RootPath)
+            ? Fs is SafFileSystem or CompositeFileSystem ? null : "a saf: folder needs the phone storage file system"
+            : ShareRoot.Problem(user.RootPath);
+        if (whyNot is not null)
         {
             // users.json edited by hand, or saved by an older Ferry: refuse rather than expose the folder.
-            _server.Log($"{user.Name}: login refused, shared folder not allowed — {why}");
+            _server.Log($"{user.Name}: login refused, shared folder not allowed — {whyNot}");
             _pendingUser = null;
             await ReplyAsync(530, "This account's shared folder is not allowed; the server owner must change it.", ct);
             return true;
@@ -404,7 +409,7 @@ internal sealed class FtpSession
     private void Record(string verb, string arg) => _server.Options.WriteLog?.Record(_user!.Name, _remote.Address, verb, Virtual(arg));
 
     /// <summary>The user's root folder itself: never removed or renamed over FTP.</summary>
-    private bool IsRoot(string physical) => string.Equals(Path.GetFullPath(physical), _vfs!.RootPath, StringComparison.OrdinalIgnoreCase);
+    private bool IsRoot(string physical) => _vfs!.IsRoot(physical);
 
     private async Task RnfrAsync(string arg, CancellationToken ct)
     {

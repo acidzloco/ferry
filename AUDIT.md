@@ -19,7 +19,7 @@ Tailscale, PC → PS5 running nexHEN's `ftpsrv` (plain FTP, port 2121, one conne
 | Where | What to read |
 |---|---|
 | `src/Ferry.Core/Server/FtpSession.cs` | Command loop, AUTH TLS, PROT, PASV/EPSV/PORT, transfers, login limits, write log. **Highest risk.** |
-| `src/Ferry.Core/Server/VirtualFileSystem.cs` | Path jail: `..`, drives, `:` streams, device names, trailing dot/space, protected items, links out of the root. |
+| `src/Ferry.Core/Server/VirtualFileSystem.cs` | Path jail: `..`, drives, `:` streams, device names, trailing dot/space, protected items, links out of the root. Works over a SAF tree too (`saf:<key>` root: the file system's own `Combine`, no System.IO paths; a `saf:` root is refused unless the server's file system is the phone storage one). |
 | `src/Ferry.Core/Server/ShareRoot.cs` | Which folders may be shared at all (no drive, system, Startup, AppData, Ferry's own folder). |
 | `src/Ferry.Core/Server/{UserStore,PasswordHasher,LoginThrottle,NetworkTrust}.cs` | Accounts, PBKDF2, brute-force limits, what counts as trusted (TLS required otherwise). |
 | `src/Ferry.Core/Server/{WriteLog,FolderUsage}.cs` | Record of changes (who/when/path), shared-folder size. |

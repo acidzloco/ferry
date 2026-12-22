@@ -21,13 +21,26 @@ public sealed class VirtualFileSystem
     private readonly string _root;
     private readonly string _rootWithSeparator;
     private readonly IFileSystem _fs;
+    private readonly bool _saf;
 
     public VirtualFileSystem(string rootPath, IFileSystem? fileSystem = null)
     {
         _fs = fileSystem ?? LocalDiskFileSystem.Instance;
-        _root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(rootPath));
-        // A drive root ("E:\") keeps its separator after trimming, so don't add a second one.
-        _rootWithSeparator = Path.EndsInDirectorySeparator(_root) ? _root : _root + Path.DirectorySeparatorChar;
+        _saf = PhonePaths.IsSaf(rootPath);
+        if (_saf)
+        {
+            // A granted Android storage tree: paths are "saf:<key>/a/b" and the file system owns the '/' separator.
+            if (_fs is not (SafFileSystem or CompositeFileSystem))
+                throw new ArgumentException("A saf: folder can only be served by the phone storage file system.");
+            _root = rootPath.Length > 1 ? rootPath.TrimEnd('/') : rootPath;
+            _rootWithSeparator = _root + "/";
+        }
+        else
+        {
+            _root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(rootPath));
+            // A drive root ("E:\") keeps its separator after trimming, so don't add a second one.
+            _rootWithSeparator = Path.EndsInDirectorySeparator(_root) ? _root : _root + Path.DirectorySeparatorChar;
+        }
     }
 
     /// <summary>Current directory as a virtual path; always starts with "/".</summary>
@@ -57,17 +70,39 @@ public sealed class VirtualFileSystem
             }
             if (seg.Trim('.', ' ').Length == 0) return false; // "...", " " etc. — Windows normalises these oddly
             if (seg.EndsWith('.') || seg.EndsWith(' ') || IsDeviceName(seg) || seg.AsSpan().ContainsAny(ForbiddenInName)) return false;
+            if (!PhonePaths.IsValidName(seg)) return false; // SAF rules too: no control characters, no ':', no '\\'
             segments.Add(seg);
         }
 
-        var physical = segments.Count == 0 ? _root : Path.Combine([_root, .. segments]);
-        physical = Path.GetFullPath(physical);
+        string physical;
+        try
+        {
+            physical = Combine(segments);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return false; // the file system refused (a name its provider can't take)
+        }
+        if (!_saf) physical = Path.GetFullPath(physical);
         if (!IsInsideRoot(physical) || !SegmentsAllowed(segments)) return false;
 
         physicalPath = physical;
         virtualPath = "/" + string.Join('/', segments);
         return true;
     }
+
+    /// <summary>The physical path of <paramref name="segments"/> under the root: "saf:key/a/b" through the file system's
+    /// own <see cref="IFileSystem.Combine"/> for a SAF tree, a joined path (then normalised by Path.GetFullPath) otherwise.</summary>
+    private string Combine(List<string> segments)
+    {
+        if (!_saf) return segments.Count == 0 ? _root : Path.Combine([_root, .. segments]);
+        var p = _root;
+        foreach (var s in segments) p = _fs.Combine(p, s);
+        return p;
+    }
+
+    /// <summary>True when <paramref name="physicalPath"/> is the root itself (FtpSession: DELE/RMD on the root is refused).</summary>
+    public bool IsRoot(string physicalPath) => string.Equals(physicalPath, _root, PathComparison);
 
     public bool TryChangeDirectory(string ftpPath)
     {
@@ -97,12 +132,14 @@ public sealed class VirtualFileSystem
         var current = _root;
         foreach (var seg in segments)
         {
-            current = Path.Combine(current, seg);
+            current = _fs.Combine(current, seg);
             if (_fs.Stat(current) is not { } entry) return true; // nothing further exists, so nothing further can be a link
             if (entry.IsProtected) return false;
             if (!entry.IsLink) continue;
             var target = _fs.ResolveLink(current);
-            if (target == null || !IsInsideRoot(Path.GetFullPath(target))) return false;
+            if (target == null) return false;
+            if (!_saf) target = Path.GetFullPath(target);
+            if (!IsInsideRoot(target)) return false;
         }
         return true;
     }

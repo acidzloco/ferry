@@ -6,6 +6,9 @@ public static class PhonePaths
 {
     public const string SafScheme = "saf:";
 
+    /// <summary>True for a path inside a granted SAF tree ("saf:&lt;key&gt;/…" — see <see cref="SafFileSystem"/>).</summary>
+    public static bool IsSaf(string? path) => path != null && path.StartsWith(SafScheme, StringComparison.Ordinal);
+
     /// <summary>One path segment: not empty, not "." or "..", no '/', '\', ':', NUL/control characters (C0, DEL, C1).</summary>
     public static bool IsValidName(string name)
     {

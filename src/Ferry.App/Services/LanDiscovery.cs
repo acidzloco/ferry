@@ -12,12 +12,12 @@ namespace Ferry.App.Services;
 /// </summary>
 public sealed class LanDiscovery : IDisposable
 {
-    private readonly MdnsAdvertisement? _ad;
-    private readonly string? _ownDeviceId;
     private readonly Func<IMdnsTransport> _transportFactory;
     private readonly TimeProvider _time;
+    private readonly string? _ownDeviceId;
     private readonly Lock _gate = new();
     private IMdnsTransport? _transport;
+    private MdnsAdvertisement? _ad;
     private MdnsResponder? _responder;
     private MdnsBrowser? _browser;
     private bool _started;
@@ -80,6 +80,23 @@ public sealed class LanDiscovery : IDisposable
         MdnsBrowser? b;
         lock (_gate) b = _browser;
         b?.Query();
+    }
+
+    /// <summary>Starts, replaces or withdraws (null) the announcement on the running transport. Withdrawing says goodbye
+    /// (TTL 0) so other hosts drop this one at once.</summary>
+    public void Announce(MdnsAdvertisement? advertisement)
+    {
+        MdnsResponder? old = null, fresh = null;
+        lock (_gate)
+        {
+            if (_disposed || !_started) return;
+            old = _responder;
+            _responder = null;
+            _ad = advertisement;
+            if (advertisement != null && _transport != null) _responder = fresh = new MdnsResponder(_transport, advertisement, _time);
+        }
+        try { old?.Dispose(); } catch (Exception e) when (e is ObjectDisposedException or System.Net.Sockets.SocketException) { }
+        fresh?.Start();
     }
 
     public void Dispose()

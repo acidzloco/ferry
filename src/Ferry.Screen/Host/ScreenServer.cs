@@ -246,7 +246,19 @@ public sealed class ScreenServer
                 }, hs.Token);
             }
 
-            var hello = await ReadAsync<Hello>(ssl, MessageType.Hello, _options.HandshakeTimeout, serverCt);
+            Hello hello;
+            try
+            {
+                hello = await ReadAsync<Hello>(ssl, MessageType.Hello, _options.HandshakeTimeout, serverCt);
+            }
+            catch (ScreenProtocolException e) when (e.Message.StartsWith("Unsupported protocol version", StringComparison.Ordinal))
+            {
+                // A viewer from another Ferry version is told why (Bye) instead of seeing the connection drop.
+                Log($"Remote screen: refused a viewer speaking another protocol version ({ip})");
+                try { await ScreenCodec.WriteAsync(ssl, new Bye(e.Message), CancellationToken.None).AsTask().WaitAsync(TimeSpan.FromSeconds(2)); }
+                catch (Exception) { /* the viewer may already be gone */ }
+                return;
+            }
             var name = DeviceName.Clean(hello.DeviceName);
             if (SlotTaken())
             {

@@ -35,10 +35,18 @@ public sealed class ScreenEndedException(string reason) : IOException($"Screen s
 /// first when the host offers it; acks every frame after the consumer has taken it, plus a heartbeat every 2 s.
 /// </summary>
 public sealed class ScreenClient(string host, int port, string? pinnedFingerprint, ICertificateTrust trust,
-    IDeviceSigner identity, string deviceName, bool wantAudio = false, bool wantMonitors = false, bool wantControl = false)
+    IDeviceSigner identity, string deviceName, bool wantAudio = false, bool wantMonitors = false, bool wantControl = false,
+    TimeSpan? connectTimeout = null, TimeSpan? handshakeTimeout = null)
     : IScreenConnection
 {
+    /// <summary>TCP + TLS + Hello until the host's first answer (challenge, AuthResult or Bye).</summary>
+    public static readonly TimeSpan DefaultConnectTimeout = TimeSpan.FromSeconds(15);
+    /// <summary>Longest silence from the host while it checks the login and waits for the owner to allow the viewer
+    /// (the host's own approval dialog runs 30 s; this leaves room for it).</summary>
+    public static readonly TimeSpan DefaultHandshakeTimeout = TimeSpan.FromSeconds(45);
     private static readonly TimeSpan Heartbeat = TimeSpan.FromSeconds(2);
+    private readonly TimeSpan _connectTimeout = connectTimeout ?? DefaultConnectTimeout;
+    private readonly TimeSpan _handshakeTimeout = handshakeTimeout ?? DefaultHandshakeTimeout;
     private readonly SemaphoreSlim _write = new(1, 1);
     private readonly CancellationTokenSource _life = new();
     private TcpClient? _tcp;
@@ -83,37 +91,52 @@ public sealed class ScreenClient(string host, int port, string? pinnedFingerprin
     public async Task<VideoConfig> ConnectAsync(ScreenCredentials credentials, IProgress<string>? status, CancellationToken ct)
     {
         status?.Report("Connecting…");
-        _tcp = new TcpClient();
-        await _tcp.ConnectAsync(host, port, ct);
+        // TCP, TLS, Hello and the host's first answer: a host that accepts the socket and then says nothing must not
+        // leave the viewer on "Connecting…" for ever. The owner's certificate question and the approval wait have
+        // their own rules (ct, and _handshakeTimeout below).
+        using var phase = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        phase.CancelAfter(_connectTimeout);
+        var pt = phase.Token;
         string? seen = null;
-        _ssl = new SslStream(_tcp.GetStream(), false);
+        ScreenMessage first;
+        _tcp = new TcpClient();
         try
         {
-            await _ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
+            await _tcp.ConnectAsync(host, port, pt);
+            _ssl = new SslStream(_tcp.GetStream(), false);
+            try
             {
-                TargetHost = host,
-                EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13,
-                RemoteCertificateValidationCallback = (_, cert, _, _) =>
+                await _ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
                 {
-                    if (cert == null) return false;
-                    seen = ChannelBinding.HostFingerprint(cert);
-                    return pinnedFingerprint == null || string.Equals(seen, pinnedFingerprint, StringComparison.OrdinalIgnoreCase);
-                },
-            }, ct);
-        }
-        catch (AuthenticationException) when (pinnedFingerprint != null && seen != null)
-        {
-            throw new FingerprintMismatchException(host, pinnedFingerprint, seen);
-        }
-        if (seen == null) throw new AuthenticationException($"{host} sent no certificate.");
-        if (pinnedFingerprint == null)
-        {
-            if (!await trust.ConfirmUnknownAsync(host, seen)) throw new AuthenticationException($"Certificate of {host} was not trusted.");
-            AcceptedFingerprint = seen;
-        }
+                    TargetHost = host,
+                    EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13,
+                    RemoteCertificateValidationCallback = (_, cert, _, _) =>
+                    {
+                        if (cert == null) return false;
+                        seen = ChannelBinding.HostFingerprint(cert);
+                        return pinnedFingerprint == null || string.Equals(seen, pinnedFingerprint, StringComparison.OrdinalIgnoreCase);
+                    },
+                }, pt);
+            }
+            catch (AuthenticationException) when (pinnedFingerprint != null && seen != null)
+            {
+                throw new FingerprintMismatchException(host, pinnedFingerprint, seen);
+            }
+            if (seen == null) throw new AuthenticationException($"{host} sent no certificate.");
+            if (pinnedFingerprint == null)
+            {
+                if (!await trust.ConfirmUnknownAsync(host, seen)) throw new AuthenticationException($"Certificate of {host} was not trusted.");
+                AcceptedFingerprint = seen;
+            }
 
-        await SendAsync(new Hello(ScreenProtocol.Version, deviceName, identity.PublicKey) { Features = [.. Features] }, ct);
-        var first = await ScreenCodec.ReadAsync(_ssl, ct);
+            await SendAsync(new Hello(ScreenProtocol.Version, deviceName, identity.PublicKey) { Features = [.. Features] }, pt);
+            first = await ScreenCodec.ReadAsync(_ssl, pt);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            TryDisposeSsl();
+            throw new TimeoutException($"No answer from {host}:{port} within {_connectTimeout.TotalSeconds:0.#} s.");
+        }
         var challenge = first switch
         {
             AuthChallenge c => c,
@@ -133,7 +156,16 @@ public sealed class ScreenClient(string host, int port, string? pinnedFingerprin
 
         while (true)
         {
-            var m = await ScreenCodec.ReadAsync(_ssl, ct);
+            ScreenMessage m;
+            try
+            {
+                m = await ScreenCodec.ReadAsync(_ssl, ct).AsTask().WaitAsync(_handshakeTimeout, ct);
+            }
+            catch (TimeoutException)
+            {
+                TryDisposeSsl(); // ends the read left waiting on the wire
+                throw new TimeoutException($"The host stopped answering the handshake ({_handshakeTimeout.TotalSeconds:0.#} s) — try again.");
+            }
             switch (m)
             {
                 case Waiting:
@@ -260,6 +292,11 @@ public sealed class ScreenClient(string host, int port, string? pinnedFingerprin
             }
         }
         catch (Exception) { /* connection gone; the reader reports it */ }
+    }
+
+    private void TryDisposeSsl()
+    {
+        try { _ssl?.Dispose(); } catch { /* already gone */ }
     }
 
     private async Task SendAsync(ScreenMessage m, CancellationToken ct)

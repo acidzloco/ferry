@@ -84,6 +84,7 @@ public sealed class AndroidPlatform(Context context) : IPlatform
     // ---- phone screen host (Phase 1: view only) ----
     private Platform.AndroidScreenCapture? _screenCapture;
     private bool _screenServiceStarted;
+    private Action? _screenStopped;
 
     public bool CanShareScreen => true;
 
@@ -117,9 +118,22 @@ public sealed class AndroidPlatform(Context context) : IPlatform
             EndScreenCapture();
             return null;
         }
-        var capture = new Platform.AndroidScreenCapture(context.ApplicationContext!, projection);
+        var capture = new Platform.AndroidScreenCapture(context.ApplicationContext!, projection, () => _screenStopped?.Invoke());
         _screenCapture = capture;
         return capture.CreateSource;
+    }
+
+    /// <summary>Calls <paramref name="onStopped"/> when the system ends the screen capture behind our back (rotation on
+    /// some phones, screen lock, the system stop button).</summary>
+    public IDisposable? WatchScreenCaptureStopped(Action onStopped)
+    {
+        _screenStopped = onStopped;
+        return new ClearStopped(this);
+    }
+
+    private sealed class ClearStopped(AndroidPlatform owner) : IDisposable
+    {
+        void IDisposable.Dispose() => owner._screenStopped = null;
     }
 
     /// <summary>Rotation / size changes: the screen source restarts so the viewer gets the new dimensions.</summary>

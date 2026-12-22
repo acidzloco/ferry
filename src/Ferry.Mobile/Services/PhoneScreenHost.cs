@@ -56,6 +56,7 @@ public sealed class PhoneScreenHost
     public int Port { get; private set; }
 
     private IDisposable? _rotation;
+    private IDisposable? _stoppedWatch;
 
     /// <summary>The viewer name while someone watches, or null.</summary>
     public string? Viewer { get; private set; }
@@ -148,6 +149,10 @@ public sealed class PhoneScreenHost
             try { server.SetScope(ScreenScope.AllMonitors); }
             catch (Exception e) when (e is ObjectDisposedException or InvalidOperationException) { }
         });
+        _stoppedWatch = _platform.WatchScreenCaptureStopped(() => _ui.Post(() =>
+        {
+            if (IsRunning) _ = StopAfterSystemStopAsync();
+        }));
         Changed?.Invoke();
         return true;
     }
@@ -162,11 +167,20 @@ public sealed class PhoneScreenHost
         }
         _rotation?.Dispose();
         _rotation = null;
+        _stoppedWatch?.Dispose();
+        _stoppedWatch = null;
         if (server == null) return;
         try { await server.StopAsync(); }
         catch (Exception e) when (e is SocketException or ObjectDisposedException) { }
         _platform.EndScreenCapture(); // the projection + its foreground service end with the sharing
         Viewer = null;
+        Changed?.Invoke();
+    }
+
+    private async Task StopAfterSystemStopAsync()
+    {
+        await StopAsync();
+        Error = "The phone's screen capture ended (the system stopped it - rotation on this phone, a screen lock, or the stop button). Start sharing again.";
         Changed?.Invoke();
     }
 

@@ -17,22 +17,23 @@ public sealed class AndroidScreenCapture : IDisposable
 {
     private readonly Context _context;
     private readonly MediaProjection _projection;
-    private readonly ProjectionCallback _callback = new();
+    private readonly ProjectionCallback _callback;
     private readonly Lock _gate = new();
     private AndroidScreenSource? _current;
 
-    public AndroidScreenCapture(Context context, MediaProjection projection)
+    public AndroidScreenCapture(Context context, MediaProjection projection, Action? onStopped = null)
     {
         _context = context;
         _projection = projection;
+        _callback = new ProjectionCallback(onStopped);
         // Android 14+: the projection refuses createVirtualDisplay without a registered callback.
         try { projection.RegisterCallback(_callback, new global::Android.OS.Handler(global::Android.OS.Looper.MainLooper!)); }
         catch (Java.Lang.IllegalStateException) { }
     }
 
-    private sealed class ProjectionCallback : MediaProjection.Callback
+    private sealed class ProjectionCallback(Action? onStopped) : MediaProjection.Callback
     {
-        public override void OnStop() { }
+        public override void OnStop() => onStopped?.Invoke(); // the system ended capture (rotation on some phones, lock, user stop)
     }
 
     public IScreenSource CreateSource()
@@ -91,9 +92,18 @@ public sealed class AndroidScreenSource : IScreenSource
 
     public VideoConfig Start(ScreenScope scope, int maxBitrate)
     {
+        // The real display size follows the rotation (an app-locked portrait activity's Resources stay portrait).
+        var size = new global::Android.Graphics.Point();
+        var dmgr = _context.GetSystemService(Context.DisplayService) as global::Android.Hardware.Display.DisplayManager;
+        var phy = dmgr?.GetDisplay(global::Android.Views.Display.DefaultDisplay);
+#pragma warning disable CA1422 // GetRealSize: still honoured; follows the current rotation on older and newer builds
+        phy?.GetRealSize(size);
+#pragma warning restore CA1422
         var dm = _context.Resources!.DisplayMetrics!;
-        _width = Math.Max(16, dm.WidthPixels / 16 * 16);
-        _height = Math.Max(16, dm.HeightPixels / 16 * 16);
+        var w = size.X > 0 && size.Y > 0 ? size.X : dm.WidthPixels;
+        var h = size.X > 0 && size.Y > 0 ? size.Y : dm.HeightPixels;
+        _width = Math.Max(16, w / 16 * 16);
+        _height = Math.Max(16, h / 16 * 16);
         _bitrate = maxBitrate;
         var format = MediaFormat.CreateVideoFormat(Mime, _width, _height)!;
         format.SetInteger(MediaFormat.KeyColorFormat, ColorFormatSurface);

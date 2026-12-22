@@ -123,6 +123,7 @@ public sealed class AndroidScreenSource : IScreenSource
     private global::Android.Views.Surface? _inputSurface;
     private CancellationTokenSource? _loop;
     private long _baseUs = -1;
+    private long _lastSentPts = -1000;
     private byte[]? _config;
     private int _width, _height, _bitrate;
     private bool _stopped;
@@ -156,6 +157,7 @@ public sealed class AndroidScreenSource : IScreenSource
         format.SetInteger(MediaFormat.KeyBitRate, _bitrate);
         format.SetInteger(MediaFormat.KeyFrameRate, Fps);
         format.SetInteger(MediaFormat.KeyIFrameInterval, 1);
+        try { format.SetFloat("operating-rate", Fps); } catch (Java.Lang.Exception) { /* a hint only */ }
         var codec = MediaCodec.CreateEncoderByType(Mime)!;
         codec.Configure(format, null, null, MediaCodecConfigFlags.Encode);
         var input = codec.CreateInputSurface()!;
@@ -205,8 +207,15 @@ public sealed class AndroidScreenSource : IScreenSource
                             if (_baseUs < 0) _baseUs = ptsUs;
                             var ptsMs = Math.Max(0, (ptsUs - _baseUs) / 1000);
                             var key = (info.Flags & MediaCodecBufferFlags.KeyFrame) != 0;
-                            var payload = key && _config != null ? [.. _config, .. data] : data;
-                            _frames.Writer.TryWrite(new EncodedFrame(ptsMs, key, payload));
+                            // Some phones (Honor) hand the virtual display every refresh (~50-60 fps on moving video)
+                            // although the encoder was told 30 fps: keep at most Fps on the wire (key frames always), or
+                            // the picture crowds the sound on the link and both stutter.
+                            if (key || ptsMs - _lastSentPts >= 1000 / Fps - 3)
+                            {
+                                _lastSentPts = ptsMs;
+                                var payload = key && _config != null ? [.. _config, .. data] : data;
+                                _frames.Writer.TryWrite(new EncodedFrame(ptsMs, key, payload));
+                            }
                         }
                     }
                 }

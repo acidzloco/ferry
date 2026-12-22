@@ -121,6 +121,7 @@ public sealed class PhoneScreenHost
             ShareSound = audioFactory != null,
             SendMonitors = false,
             SendPaused = true,
+            MaxBitrate = 6_000_000, // a phone screen (2450x1120) at 30 fps stays soft at the 4 Mbit/s PC default
         };
         // One viewer at a time on a phone: the newest request replaces nothing — ScreenServer refuses a second session.
         var server = new ScreenServer(options, users, _certificate, _allowed, new ShareCodes(_time), source,

@@ -461,6 +461,11 @@ host mouse priority, lock, old 0.11 peers both ways, phone picker without contro
 
 Built with **3bros** (Claude, Gemini, DeepSeek).
 
+The PS5 **Play** buttons only start a client you already installed — credit to their makers:
+[chiaki-ng](https://github.com/chiaki-ng/chiaki-ng), [PXPlay / PSPlay](https://github.com/streamingdv/PSPlay-Application-Hosting),
+[Orbit Play](https://github.com/saawant12/orbit-play-ps5) and Sony's PS Remote Play. Ferry bundles no code, binaries or
+logos from them (see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
+
 ## License
 
 MIT — see [LICENSE](LICENSE). Third-party components keep their own licences; see

@@ -19,6 +19,7 @@ public sealed class AndroidScreenCapture : IDisposable
     private readonly MediaProjection _projection;
     private readonly ProjectionCallback _callback;
     private readonly Lock _gate = new();
+    private VirtualDisplay? _display;
     private AndroidScreenSource? _current;
 
     public AndroidScreenCapture(Context context, MediaProjection projection, Action? onStopped = null)
@@ -40,19 +41,58 @@ public sealed class AndroidScreenCapture : IDisposable
     {
         lock (_gate)
         {
+            global::Android.Util.Log.Info("FerryScreen", $"CreateSource (hadCurrent={_current != null}, hasDisplay={_display != null})");
             _current?.Stop();
-            _current = new AndroidScreenSource(_context, _projection);
+            _current = new AndroidScreenSource(_context, AttachDisplay, DetachDisplay);
             return _current;
+        }
+    }
+
+    /// <summary>
+    /// Creates the single VirtualDisplay on first use, and on later starts (rotation, next viewer) resizes it and swaps
+    /// the surface instead of calling CreateVirtualDisplay again (Android 14+/17 rejects reusing a MediaProjection
+    /// token for a second VirtualDisplay).
+    /// </summary>
+    private void AttachDisplay(int width, int height, int density, global::Android.Views.Surface input)
+    {
+        lock (_gate)
+        {
+            if (_display == null)
+            {
+                global::Android.Util.Log.Info("FerryScreen", $"AttachDisplay: CreateVirtualDisplay {width}x{height} dpi={density}");
+                _display = _projection.CreateVirtualDisplay("Ferry", width, height, density,
+                    (DisplayFlags)16 /* AUTO_MIRROR */, input, null, null);
+            }
+            else
+            {
+                global::Android.Util.Log.Info("FerryScreen", $"AttachDisplay: Resize+SetSurface {width}x{height} dpi={density}");
+                _display.Resize(width, height, density);
+                _display.Surface = input;
+            }
+        }
+    }
+
+    private void DetachDisplay()
+    {
+        lock (_gate)
+        {
+            if (_display == null) return;
+            global::Android.Util.Log.Info("FerryScreen", "DetachDisplay: Surface=null");
+            try { _display.Surface = null; } catch (Java.Lang.IllegalStateException) { }
         }
     }
 
     public void Dispose()
     {
+        VirtualDisplay? display;
         lock (_gate)
         {
             _current?.Stop();
             _current = null;
+            display = _display;
+            _display = null;
         }
+        try { display?.Release(); } catch (Java.Lang.IllegalStateException) { }
         try { _projection.Stop(); } catch (Java.Lang.IllegalStateException) { }
         try { _projection.UnregisterCallback(_callback); } catch (Java.Lang.IllegalStateException) { }
     }
@@ -69,14 +109,14 @@ public sealed class AndroidScreenSource : IScreenSource
     private const string Mime = "video/avc";
 
     private readonly Context _context;
-    private readonly MediaProjection _projection;
+    private readonly Action<int, int, int, global::Android.Views.Surface> _attachDisplay;
+    private readonly Action _detachDisplay;
     private readonly Channel<EncodedFrame> _frames = Channel.CreateBounded<EncodedFrame>(new BoundedChannelOptions(8)
     {
         SingleReader = true, SingleWriter = true, FullMode = BoundedChannelFullMode.DropOldest,
     });
     private readonly Lock _gate = new();
     private MediaCodec? _codec;
-    private VirtualDisplay? _display;
     private global::Android.Views.Surface? _inputSurface;
     private CancellationTokenSource? _loop;
     private long _baseUs = -1;
@@ -84,10 +124,11 @@ public sealed class AndroidScreenSource : IScreenSource
     private int _width, _height, _bitrate;
     private bool _stopped;
 
-    public AndroidScreenSource(Context context, MediaProjection projection)
+    public AndroidScreenSource(Context context, Action<int, int, int, global::Android.Views.Surface> attachDisplay, Action detachDisplay)
     {
         _context = context;
-        _projection = projection;
+        _attachDisplay = attachDisplay;
+        _detachDisplay = detachDisplay;
     }
 
     public VideoConfig Start(ScreenScope scope, int maxBitrate)
@@ -104,6 +145,8 @@ public sealed class AndroidScreenSource : IScreenSource
         var h = size.X > 0 && size.Y > 0 ? size.Y : dm.HeightPixels;
         _width = Math.Max(16, w / 16 * 16);
         _height = Math.Max(16, h / 16 * 16);
+        global::Android.Util.Log.Info("FerryScreen",
+            $"Start: phyRot={phy?.Rotation} realSize={size.X}x{size.Y} resDm={dm.WidthPixels}x{dm.HeightPixels} enc={_width}x{_height}");
         _bitrate = maxBitrate;
         var format = MediaFormat.CreateVideoFormat(Mime, _width, _height)!;
         format.SetInteger(MediaFormat.KeyColorFormat, ColorFormatSurface);
@@ -115,12 +158,11 @@ public sealed class AndroidScreenSource : IScreenSource
         var input = codec.CreateInputSurface()!;
         codec.Start();
         var density = (int)dm.DensityDpi;
-        var display = _projection.CreateVirtualDisplay("Ferry", _width, _height, density, (DisplayFlags)16 /* AUTO_MIRROR */, input, null, null);
+        _attachDisplay(_width, _height, density, input);
         lock (_gate)
         {
             _codec = codec;
             _inputSurface = input;
-            _display = display;
             _loop = new CancellationTokenSource();
             _loop.Token.Register(() => { });
             _ = Task.Run(() => PumpAsync(codec, _loop.Token));
@@ -223,7 +265,6 @@ public sealed class AndroidScreenSource : IScreenSource
     public void Stop()
     {
         MediaCodec? codec;
-        VirtualDisplay? display;
         global::Android.Views.Surface? input;
         CancellationTokenSource? loop;
         lock (_gate)
@@ -231,17 +272,15 @@ public sealed class AndroidScreenSource : IScreenSource
             if (_stopped) return;
             _stopped = true;
             codec = _codec;
-            display = _display;
             input = _inputSurface;
             loop = _loop;
             _codec = null;
-            _display = null;
             _inputSurface = null;
             _loop = null;
         }
         _frames.Writer.TryComplete();
         try { loop?.Cancel(); } catch (ObjectDisposedException) { }
-        try { display?.Release(); } catch (Java.Lang.IllegalStateException) { }
+        _detachDisplay();
         try
         {
             codec?.Stop();

@@ -155,6 +155,7 @@ public sealed class AndroidPlatform(Context context) : IPlatform
             _dm = dm;
             _onRotated = onRotated;
             _last = Current();
+            global::Android.Util.Log.Info("FerryScreen", $"RotationListener registered: initial rotation={_last}");
             dm.RegisterDisplayListener(this, new global::Android.OS.Handler(global::Android.OS.Looper.MainLooper!));
         }
 
@@ -169,6 +170,8 @@ public sealed class AndroidPlatform(Context context) : IPlatform
         public void OnDisplayChanged(int displayId)
         {
             var now = Current();
+            global::Android.Util.Log.Info("FerryScreen", $"OnDisplayChanged displayId={displayId} last={_last} now={now}");
+            if (displayId != global::Android.Views.Display.DefaultDisplay) return;
             if (now == _last) return;
             _last = now;
             _onRotated();

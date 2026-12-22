@@ -1,6 +1,7 @@
 # PS5 Remote Play with chiaki-ng (jailbroken console)
 
-Ferry's **Play / Stream PS5** button only starts chiaki-ng; everything the console side needs lives here:
+Ferry's **Play / Stream PS5** button only starts an installed PS5 remote-play client — chiaki-ng, or, if you
+picked it with the **▾** menu, Orbit Play / PXPlay / PS Remote Play; everything the console side needs lives here:
 activate a **jailbroken PS5 (FW 13.60)** user profile offline with **Elf Arsenal**, then pair and stream
 with **chiaki-ng** on a PC.
 
@@ -42,7 +43,7 @@ flow.
 | Console | PS5, firmware **13.60**, jailbroken |
 | Payload loader | **Payload Manager (`pldmgr`)**, web UI on port `8084`. **No HEN loaded** — OnionHEN and nexHEN both broke saves/Remote Play when loaded on this console |
 | Payload | **Elf Arsenal v1.6.23** (web panel on port `6969`). The v1.6.22 mirror build was also downloaded |
-| PC client | **chiaki-ng** |
+| PC client | **chiaki-ng** (Ferry's Play can also start **Orbit Play** — an alternative client, opt-in via the ▾ menu; its account setup is experimental and can break saves, so don't use it on the save-owner profile) |
 | Network | Same LAN. Remote Play from outside the network was **not** tested |
 
 Placeholders used in this guide:

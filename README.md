@@ -88,7 +88,9 @@ only your phone's run counts.
 
 - **Overview** (the start page): this PC (name, address, whether the server and remote screen are on) and a
   card per saved site — **Files** opens it in Browse, **View screen** (PC sites) opens Ferry's viewer, **Play**
-  starts Moonlight (PC) or chiaki-ng / PS Remote Play (PS5) if installed (greyed out with a hint if not).
+  starts Moonlight (PC) or an installed PS5 remote-play app — chiaki-ng, Orbit Play, PXPlay or PS Remote Play
+  (greyed out with a hint if none is; a small **▾** next to Play picks which one when more than one is installed,
+  Orbit Play is opt-in only).
   A site shows *Connected* only while Browse is connected to it; Ferry never guesses who is online.
 - **Browse**: type a host (or pick a site) → Connect. Left = this PC, right = the server. The path is
   clickable (✎ to type one: Enter goes, Esc cancels). Select files and press ⬆ / ⬇, hover a row for its
@@ -267,7 +269,11 @@ Without `FERRY_SFTP_TEST` the SFTP tests return early and print "SFTP tests skip
 
 Remote Play on the console (offline activation with Elf Arsenal, chiaki-ng pairing, the save-data trap and the
 PIN `curl` commands): **[docs/PS5-REMOTE-PLAY.md](docs/PS5-REMOTE-PLAY.md)**. Ferry's **Play** button only starts
-chiaki-ng if you have it installed (no code or binaries bundled — see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
+a PS5 remote-play client you already have installed — chiaki-ng, Orbit Play, PXPlay or PS Remote Play (no code or
+binaries bundled — see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)). With two or more installed, a small **▾**
+next to **Play** picks which one; the choice is remembered (`Ps5PlayApp` in `settings.json`, default `Auto` =
+chiaki-ng, then PXPlay, then PS Remote Play). Orbit Play is opt-in only: `Auto` uses it just when nothing else is
+installed. If the chosen app is uninstalled, Play falls back to `Auto` and the tooltip says what will start.
 
 A PS5 site is an FTP site with the **PS5** preset: host = PS5 IP, port **2121**, protocol FTP, max connections **1**.
 The console's FTP server (ftpsrv) serves one client at a time, so for a PS5 site Ferry uses **one connection in all**:
@@ -344,6 +350,9 @@ commands, see or control the screen, or reach anything you didn't add.
 - [ ] PS5: open an **empty** folder (Ferry checks it exists with PWD/CWD; an error here = ftpsrv lacks them).
 - [ ] PS5: browse while a transfer runs → *PS5 busy: transferring x (n%)*, then the listing (one connection in all).
 - [ ] PS5: switch the PS5 off while browsing → pane should show "Disconnected / Reconnect", not a hang.
+- [ ] PS5 card Play: with chiaki-ng + Orbit Play both installed the ▾ next to Play lists both (Orbit Play opt-in);
+      pick Orbit Play → Play starts `OrbitPlay.exe`; restart Ferry → still Orbit Play; uninstall it → Play falls
+      back to chiaki-ng and the tooltip names it.
 - [ ] Server page: kick a session; turn TLS off → warning shows.
 - [ ] Tray: server on → X hides to the tray (notice the first time) → tray icon opens it again → right-click Exit quits.
 - [ ] Tray: server off and no transfers → X quits Ferry.

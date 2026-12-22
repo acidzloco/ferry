@@ -27,6 +27,7 @@ public class SettingsStoreTests
         Assert.Equal(40100, s.Server.PassiveLast);
         Assert.True(s.Server.RequireTlsForNonLan);
         Assert.False(s.Server.StartWithApp);
+        Assert.Equal(Ps5Launcher.Auto, s.Ps5PlayApp);
     }
 
     [Fact]
@@ -36,7 +37,7 @@ public class SettingsStoreTests
         var store = new SettingsStore(dir.Combine("settings.json"));
         var s = new AppSettings
         {
-            Parallelism = 3, DefaultConflict = ConflictAction.Rename, Theme = "Light", LastLocalPath = @"D:\Games",
+            Parallelism = 3, DefaultConflict = ConflictAction.Rename, Theme = "Light", LastLocalPath = @"D:\Games", Ps5PlayApp = Ps5Launcher.OrbitPlay,
             Server = new ServerSettings { Port = 2222, PassiveFirst = 41000, PassiveLast = 41050, PassiveAddress = "203.0.113.9", RequireTlsForNonLan = false, StartWithApp = true, ShareFolder = @"E:\" },
         };
         store.Save(s);
@@ -44,6 +45,7 @@ public class SettingsStoreTests
         Assert.Equal(3, r.Parallelism);
         Assert.Equal(ConflictAction.Rename, r.DefaultConflict);
         Assert.Equal("Light", r.Theme);
+        Assert.Equal(Ps5Launcher.OrbitPlay, r.Ps5PlayApp); // the choice survives a restart (stored by name)
         Assert.Equal(@"D:\Games", r.LastLocalPath);
         Assert.Equal(2222, r.Server.Port);
         Assert.Equal(41050, r.Server.PassiveLast);

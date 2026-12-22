@@ -2,6 +2,7 @@ using System.Net;
 using System.Security.Cryptography;
 using FluentFTP;
 using FluentFTP.Exceptions;
+using Ferry.Core.Server;
 using Ferry.Core.Tests.TestUtil;
 
 namespace Ferry.Core.Tests;
@@ -264,6 +265,53 @@ public class FtpServerTests
         // No listener is left to kick; a later edit must not throw on the old instance's subscription.
         s.Users.Remove(TestServer.User);
         await s.DisposeAsync();
+    }
+
+    private sealed class NoAdapters : IAdapterLookup
+    {
+        public AdapterInfo? AdapterFor(IPAddress local) => null;
+    }
+
+    /// <summary>Nothing (not even loopback) is trusted: loopback connections hit the untrusted refusal.</summary>
+    private static NetworkTrust NothingTrusted() => new(new NoAdapters()) { TreatLoopbackAsLocal = false };
+
+    private static async Task RefusedAsync(int port)
+    {
+        var (raw, greeting) = await RawFtp.ConnectAsync(port);
+        using (raw) Assert.StartsWith("421", greeting);
+    }
+
+    [Fact]
+    public async Task Repeated_untrusted_refusals_log_one_line_per_address_and_minute()
+    {
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        await using var s = await TestServer.StartAsync(o => { o.Time = clock; o.Trust = NothingTrusted(); });
+        for (var i = 0; i < 5; i++) await RefusedAsync(s.Port);
+        Assert.Single(s.Activity, a => a.Contains("untrusted network")); // five connections, one line
+
+        clock.Advance(Ferry.Core.Server.FtpServer.RefusalLogWindow + TimeSpan.FromSeconds(1));
+        await RefusedAsync(s.Port);
+        var lines = s.Activity.Where(a => a.Contains("untrusted network")).ToList();
+        Assert.Equal(2, lines.Count);
+        Assert.Contains("4 more since that address's last line", lines[1]);
+    }
+
+    [Fact]
+    public async Task Untrusted_refusals_from_many_addresses_stop_at_the_global_cap()
+    {
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        await using var s = await TestServer.StartAsync(o => { o.Time = clock; o.Trust = NothingTrusted(); });
+        const string why = "untrusted network (Server accepts only this PC, home networks and Tailscale)";
+        for (var i = 1; i <= 15; i++)
+            s.Server.LogUntrustedRefusal(new IPEndPoint(IPAddress.Parse($"198.51.100.{i}"), 50000), why);
+        Assert.Equal(Ferry.Core.Server.FtpServer.MaxRefusalLinesPerWindow, s.Activity.Count(a => a.Contains("Refused")));
+
+        // The next window: an address that was left out gets its line, with the count folded in.
+        clock.Advance(Ferry.Core.Server.FtpServer.RefusalLogWindow + TimeSpan.FromSeconds(1));
+        s.Server.LogUntrustedRefusal(new IPEndPoint(IPAddress.Parse("198.51.100.11"), 50001), why);
+        var last = s.Activity.Last(a => a.Contains("Refused"));
+        Assert.Contains("198.51.100.11", last);
+        Assert.Contains("(1 more since that address's last line)", last);
     }
 
     [Fact]

@@ -171,15 +171,70 @@ public sealed class FtpServer : IAsyncDisposable
 
     private int _trustErrorLogged;
 
+    /// <summary>Untrusted refusals are logged at most once per address and <see cref="MaxRefusalLinesPerWindow"/>
+    /// lines in all per window: a port-forward left open (or a scanner) must not flood the activity log.</summary>
+    public static readonly TimeSpan RefusalLogWindow = TimeSpan.FromMinutes(1);
+    public const int MaxRefusalLinesPerWindow = 10;
+
+    private sealed class RefusalTally
+    {
+        public long LineMs;      // when this address last had a line
+        public int Suppressed;   // refused since, not logged
+        public long LastMs;
+    }
+
+    private readonly Lock _refusalGate = new();
+    private readonly Dictionary<IPAddress, RefusalTally> _refusals = [];
+    private long _refusalWindowMs = long.MinValue;
+    private int _refusalLines;
+
+    /// <summary>Logs one refused untrusted connection — rate-limited per address and in total. Refusals left out are
+    /// counted and folded into that address's next line.</summary>
+    internal void LogUntrustedRefusal(IPEndPoint remote, string why)
+    {
+        var ip = NetworkClassifier.Normalize(remote.Address);
+        var windowMs = (long)RefusalLogWindow.TotalMilliseconds;
+        var ms = Options.Time.GetUtcNow().ToUnixTimeMilliseconds();
+        string? line = null;
+        lock (_refusalGate)
+        {
+            if (_refusalWindowMs == long.MinValue || ms - _refusalWindowMs >= windowMs)
+            {
+                _refusalWindowMs = ms;
+                _refusalLines = 0;
+            }
+            if (!_refusals.TryGetValue(ip, out var tally)) _refusals[ip] = tally = new RefusalTally();
+            tally.LastMs = ms;
+            var due = tally.LineMs == 0 || ms - tally.LineMs >= windowMs;
+            if (due && _refusalLines < MaxRefusalLinesPerWindow)
+            {
+                _refusalLines++;
+                tally.LineMs = ms;
+                line = $"Refused {remote}: {why}";
+                if (tally.Suppressed > 0) line += $" ({tally.Suppressed} more since that address's last line)";
+                tally.Suppressed = 0;
+            }
+            else
+            {
+                tally.Suppressed++;
+            }
+            if (_refusals.Count > 512)
+                foreach (var stale in _refusals.Where(kv => ms - kv.Value.LastMs > 10 * 60_000).Select(kv => kv.Key).ToList())
+                    _refusals.Remove(stale);
+        }
+        if (line != null) Log(line);
+    }
+
     private Task RejectAsync(TcpClient client) => RejectAsync(client, "too many connections", "421 Too many connections.");
 
-    private async Task RejectAsync(TcpClient client, string why, string reply)
+    private async Task RejectAsync(TcpClient client, string why, string reply, bool rateLimited = false)
     {
         using (client)
         {
             try
             {
-                Log($"Refused {client.Client.RemoteEndPoint}: {why}");
+                if (rateLimited && client.Client.RemoteEndPoint is IPEndPoint remote) LogUntrustedRefusal(remote, why);
+                else Log($"Refused {client.Client.RemoteEndPoint}: {why}");
                 using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
                 await client.GetStream().WriteAsync(System.Text.Encoding.ASCII.GetBytes(reply + "\r\n"), cts.Token);
             }
@@ -205,7 +260,7 @@ public sealed class FtpServer : IAsyncDisposable
             if (Options.AcceptFrom == AcceptFrom.Trusted && !Trusted(client))
             {
                 _ = RejectAsync(client, "untrusted network (Server accepts only this PC, home networks and Tailscale)",
-                    "421 This server only accepts connections from its home network or Tailscale.");
+                    "421 This server only accepts connections from its home network or Tailscale.", rateLimited: true);
                 continue;
             }
             var session = new FtpSession(this, client, implicitTls);

@@ -204,12 +204,12 @@ Every line has tests; the 0.8.0 audit added the ones marked ★.
 ## Deferred findings (known, not yet fixed)
 
 Security-relevant:
-- A renamed/removed user's live sessions keep their old folder and rights until they disconnect (consider kicking).
-- Each refused untrusted connection writes an activity line (no rate limit) — noisy if a port-forward is left open.
-- `ScreenClient` has no connect/handshake timeout; a remote-screen protocol version mismatch closes without a Bye.
-- The approval dialog shows the viewer's self-reported name, not the stored device name or sign-in method.
-- Sound can flow up to ~500 ms after lock/switch-off while the video loop is blocked in a send.
 - The per-account caps (8 sessions / 2 addresses) are not yet editable in the UI.
+
+Fixed in v0.13: non-link reparse points count as links; editing/renaming/removing a user ends its live sessions;
+untrusted refusals are logged at most once per address and 10 lines a minute; the viewer's connect and handshake
+time out and a protocol version mismatch gets a Bye; the approval dialog shows the saved name and the sign-in
+method; sound stops at once on a lock/switch-off (and queued audio is dropped) even while the video loop is busy.
 
 Reliability / UX (selection; full list in the plan final messages in git history):
 - With 2+ connections, Pause→Resume can rarely enqueue a file twice; SFTP resume doesn't check the remote size first.

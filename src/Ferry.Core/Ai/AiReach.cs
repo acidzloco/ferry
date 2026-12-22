@@ -47,7 +47,7 @@ public sealed class AiReach(Func<IReadOnlyList<AiFolder>> folders, Func<IReadOnl
     private const string OneDriveProblem = "OneDrive folders can't be AI folders yet";
 
     /// <summary>Null when <paramref name="path"/> may become an AI folder; otherwise why not. Same refusals as the FTP
-    /// share, plus OneDrive and cloud placeholders (their reparse points aren't trusted by the jail yet — AUDIT.md).</summary>
+    /// share, plus OneDrive: its files are cloud placeholders (reparse points), which the jail never follows.</summary>
     public static string? FolderProblem(string path)
     {
         if (ShareRoot.Problem(path) is { } problem) return problem;

@@ -110,6 +110,27 @@ public class SessionWriterTests
     }
 
     [Fact]
+    public async Task DropAudio_throws_away_queued_packets_but_keeps_the_state()
+    {
+        var stream = new GatedStream();
+        await using var w = new SessionWriter(stream);
+        var a = w.SendAsync(Big(1)); // stuck in a write: the packets wait in the audio lane
+        await stream.Entered.WaitAsync(Wait);
+        w.QueueAudio(new Audio(0, new byte[5]));
+        w.QueueAudio(new Audio(20, new byte[5]));
+        w.QueueAudio(new AudioState(false));
+        w.QueueAudio(new Audio(40, new byte[5]));
+        w.DropAudio(); // sound is stopping: none of the stale packets may go out when the write clears
+        stream.Release();
+        await a.WaitAsync(Wait);
+        await w.CompleteAsync(Wait);
+        var m = await stream.Messages();
+        Assert.DoesNotContain(m, x => x is Audio);
+        Assert.Equal(new AudioState(false), Assert.Single(m, x => x is AudioState));
+        Assert.Equal(3, w.DroppedAudio);
+    }
+
+    [Fact]
     public async Task A_failed_write_fails_every_later_send()
     {
         var stream = new GatedStream();

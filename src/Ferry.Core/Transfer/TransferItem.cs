@@ -33,6 +33,10 @@ public sealed class TransferItem : INotifyPropertyChanged
 
     /// <summary>Ferry has opened the target for writing, so any partial data there is Ferry's own and may be resumed.</summary>
     internal bool TargetStarted { get; set; }
+
+    /// <summary>A worker has taken this item and is running it (guarded by locking the item): a Pause→Resume leaves
+    /// the old channel entry behind, and that stale copy must not start the same file a second time.</summary>
+    internal bool Claimed { get; set; }
     /// <summary>The server cannot resume: next attempt writes from 0.</summary>
     internal bool ForceRestart { get; set; }
     public TransferDirection Direction { get; }

@@ -311,4 +311,38 @@ public class ScreenServerAudioTests
         await using var v = await Viewer(h, AudioViewer);
         Assert.Equal([false, true], h.Approver.WithSound.ToArray());
     }
+
+    [Fact]
+    public async Task A_lock_stops_sound_even_while_the_video_loop_is_stuck()
+    {
+        await using var h = await ScreenHost.StartAsync(o => o.ShareSound = true);
+        await using var v = await Viewer(h, AudioViewer);
+        Assert.Contains(await Collect(v, l => l.Count(m => m is Audio) >= 3), m => m is Audio);
+        h.Log.Stall = true; // the video loop hangs in capture (a slow viewer's send never ends)
+        await Task.Delay(100);
+        h.Log.Locked = true; // the host screen locks while the loop cannot look
+        await Quiet(v, 120); // whatever was already in flight
+        Assert.DoesNotContain(await Quiet(v, 400), m => m is Audio); // no sound after the lock, loop stuck or not
+        // Unlocked and the picture comes back: sound starts again.
+        h.Log.Locked = false;
+        h.Log.Unavailable = false;
+        h.Log.Stall = false;
+        Assert.Contains(await Collect(v, l => l.Count(m => m is Audio) >= 3), m => m is Audio);
+    }
+
+    [Fact]
+    public async Task Switching_sound_off_stops_it_even_while_the_video_loop_is_stuck()
+    {
+        await using var h = await ScreenHost.StartAsync(o => o.ShareSound = true);
+        await using var v = await Viewer(h, AudioViewer);
+        Assert.Contains(await Collect(v, l => l.Count(m => m is Audio) >= 3), m => m is Audio);
+        h.Log.Stall = true;
+        await Task.Delay(100);
+        h.Options.ShareSound = false; // the owner's switch, with the loop busy
+        await Quiet(v, 120);
+        Assert.DoesNotContain(await Quiet(v, 400), m => m is Audio);
+        h.Options.ShareSound = true;
+        h.Log.Stall = false;
+        Assert.Contains(await Collect(v, l => l.Count(m => m is Audio) >= 3), m => m is Audio);
+    }
 }

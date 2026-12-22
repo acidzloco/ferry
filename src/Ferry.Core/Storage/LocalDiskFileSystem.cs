@@ -86,6 +86,10 @@ public sealed class LocalDiskFileSystem : IFileSystem
 
     /// <summary>The entry for a System.IO item (also used by tests and formatters).</summary>
     public static FsEntry ToEntry(FileSystemInfo i) => new(
-        i.Name, i.FullName, i is DirectoryInfo, i is FileInfo f ? f.Length : 0, i.LastWriteTimeUtc, i.LinkTarget != null,
+        i.Name, i.FullName, i is DirectoryInfo, i is FileInfo f ? f.Length : 0, i.LastWriteTimeUtc, IsTip(i),
         i.Attributes.HasFlag(FileAttributes.Hidden) && i.Attributes.HasFlag(FileAttributes.System));
+
+    /// <summary>Any reparse point counts as a link: symlinks and junctions, and the ones with no link target at all
+    /// (OneDrive/cloud placeholders, app-execution aliases). None of them is followed, read or written by name.</summary>
+    private static bool IsTip(FileSystemInfo i) => i.LinkTarget != null || (i.Attributes & FileAttributes.ReparsePoint) != 0;
 }

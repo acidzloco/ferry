@@ -10,6 +10,9 @@ public class RemoteScreenSoundTests
 {
     private static readonly ScreenCredentials Ali = new("ali", "rahsia123", null);
 
+    private static ApprovalPromptViewModel Prompt(string device, bool withSound) =>
+        new(new ScreenApprovalRequest(device, null, "password", "ali", System.Net.IPAddress.Parse("10.0.0.2"), withSound));
+
     private static Task ReadAsync(ScreenClient client) => Task.Run(async () =>
     {
         try { await foreach (var _ in client.FramesAsync(CancellationToken.None).WithCancellation(new CancellationTokenSource(10_000).Token)) { } }
@@ -62,8 +65,8 @@ public class RemoteScreenSoundTests
         await Assert.ThrowsAnyAsync<Exception>(() => world.ConnectAsync(Ali, "New viewer", wantAudio: true));
 
         Assert.Equal([("Switch off", false), ("Old viewer", false), ("New viewer", true)], world.Dialogs.ApprovalSound);
-        Assert.EndsWith("wants to view your screen with sound.", new ApprovalPromptViewModel("LAPTOP", "10.0.0.2", withSound: true).Question);
-        Assert.EndsWith("wants to view your screen.", new ApprovalPromptViewModel("LAPTOP", "10.0.0.2", withSound: false).Question);
+        Assert.EndsWith("wants to view your screen with sound.", Prompt("LAPTOP", withSound: true).Question);
+        Assert.EndsWith("wants to view your screen.", Prompt("LAPTOP", withSound: false).Question);
     }
 
     [Fact]

@@ -10,6 +10,8 @@
     </TextBlock>
     <TextBlock Text="They will see everything on the shared screen until you press Stop sharing. Only allow devices you know."
                TextWrapping="Wrap" Opacity="0.85" />
+    <TextBlock Classes="meta" x:Name="SignIn" Text="{Binding SignInText}" TextWrapping="Wrap" />
+    <TextBlock Classes="meta" x:Name="Note" Text="{Binding Note}" IsVisible="{Binding HasNote}" TextWrapping="Wrap" />
     <TextBlock Classes="meta" x:Name="Countdown" Text="{Binding CountdownText}" />
   </StackPanel>
 </UserControl>

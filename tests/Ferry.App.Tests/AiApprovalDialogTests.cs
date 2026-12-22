@@ -275,7 +275,7 @@ public class AiApprovalDialogTests
         public Task<UserEdit?> EditUserAsync(UserEdit? existing) => throw Boom();
         public Task<string?> PickFolderAsync(string title) => throw Boom();
         public Task<bool> EditSiteAsync(SiteEditorViewModel editor) => throw Boom();
-        public Task<Ferry.Screen.Host.Approval> ApproveScreenAsync(string device, string ip, bool withSound, CancellationToken ct) => throw Boom();
+        public Task<Ferry.Screen.Host.Approval> ApproveScreenAsync(Ferry.Screen.Host.ScreenApprovalRequest request, CancellationToken ct) => throw Boom();
         public Task<Ferry.Screen.Viewer.ScreenCredentials?> AskScreenCredentialsAsync(string host, string? user, string? password) => throw Boom();
         public Task<AiDecision> ApproveAiClientAsync(AiClientIdentity client, CancellationToken ct) => throw Boom();
         public Task<AiDecision> ApproveAiWriteAsync(AiWriteRequest request, CancellationToken ct) => throw Boom();

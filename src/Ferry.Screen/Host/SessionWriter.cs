@@ -73,6 +73,20 @@ internal sealed class SessionWriter : IAsyncDisposable
         _signal.Release();
     }
 
+    /// <summary>Drops the queued Audio packets (the states stay): sound that must stop now is never flushed later.</summary>
+    public void DropAudio()
+    {
+        lock (_gate)
+        {
+            for (var node = _audio.First; node != null;)
+            {
+                var next = node.Next;
+                if (node.Value is Audio) { _audio.Remove(node); _dropped++; }
+                node = next;
+            }
+        }
+    }
+
     /// <summary>Writes what is queued (within <paramref name="timeout"/>), then stops taking messages.</summary>
     public async Task CompleteAsync(TimeSpan timeout)
     {

@@ -246,7 +246,19 @@ public sealed class ScreenServer
                 }, hs.Token);
             }
 
-            var hello = await ReadAsync<Hello>(ssl, MessageType.Hello, _options.HandshakeTimeout, serverCt);
+            Hello hello;
+            try
+            {
+                hello = await ReadAsync<Hello>(ssl, MessageType.Hello, _options.HandshakeTimeout, serverCt);
+            }
+            catch (ScreenProtocolException e) when (e.Message.StartsWith("Unsupported protocol version", StringComparison.Ordinal))
+            {
+                // A viewer from another Ferry version is told why (Bye) instead of seeing the connection drop.
+                Log($"Remote screen: refused a viewer speaking another protocol version ({ip})");
+                try { await ScreenCodec.WriteAsync(ssl, new Bye(e.Message), CancellationToken.None).AsTask().WaitAsync(TimeSpan.FromSeconds(2)); }
+                catch (Exception) { /* the viewer may already be gone */ }
+                return;
+            }
             var name = DeviceName.Clean(hello.DeviceName);
             if (SlotTaken())
             {
@@ -542,7 +554,7 @@ public sealed class ScreenServer
                 using (var ask = CancellationTokenSource.CreateLinkedTokenSource(ct))
                 {
                     ask.CancelAfter(o.ApprovalTimeout);
-                    try { answer = await server._approver.AskAsync(name, ip, SoundOffered, ask.Token); }
+                    try { answer = await server._approver.AskAsync(new ScreenApprovalRequest(name, paired?.Name, response.Method ?? "password", response.User, ip, SoundOffered), ask.Token); }
                     catch (OperationCanceledException) when (!ct.IsCancellationRequested) { answer = Approval.Deny; }
                     finally { AwaitingHost = false; Touch(); }
                 }
@@ -954,6 +966,11 @@ public sealed class ScreenServer
             catch (Exception) { }
         }
 
+        /// <summary>Sound may flow now: offered, not broken, the picture not paused, the session alive and the desktop
+        /// showing. Checked by the video loop and by the audio pump itself, so a lock or the switch going off is obeyed
+        /// at once even while the loop waits on a slow viewer or on its capture.</summary>
+        private bool CanSound => SoundOffered && !_soundBroken && !_picturePaused && !_loop.IsCancellationRequested && _source is { ScreenLocked: false };
+
         /// <summary>Starts sound only right after a frame went out (so never before the first picture, nor before the
         /// picture is back after a pause); stops it when the switch goes off, the desktop isn't showing (lock, UAC,
         /// sign-in), or the picture has been missing for <see cref="SoundPauseGrace"/> (a capture loss — not a single encoder
@@ -966,8 +983,12 @@ public sealed class ScreenServer
                 _soundBroken = false;
                 Interlocked.Exchange(ref _soundUnavailableLogged, 0);
             }
+            // The pump also ends by itself when sound must stop (lock, switch-off), even while this loop is busy: clear
+            // it out here — with the "sound off" state when sound really is stopping — so a pause that is already over
+            // starts a fresh pump below instead of staying silent.
+            if (_audio != null && _audioPump is { IsCompleted: true }) await StopSoundAsync(sendState: !CanSound);
             if (_audio == null && !frameSent) return;
-            var can = SoundOffered && !_soundBroken && !_picturePaused && !_loop.IsCancellationRequested && _source is { ScreenLocked: false };
+            var can = CanSound;
             if (_audio == null && can) StartSound();
             else if (_audio != null && !can) await StopSoundAsync(sendState: true);
             else if (_audio != null) _audio.FullLevel = server._options.SendFullSoundLevel;
@@ -1005,6 +1026,14 @@ public sealed class ScreenServer
                     {
                         var p = await source.NextAsync(stop);
                         if (stop.IsCancellationRequested) break;
+                        if (!CanSound)
+                        {
+                            // The screen locked or the switch went off while the video loop may be blocked: stop here and
+                            // drop what was queued, rather than flushing up to 500 ms of stale sound when it clears. The
+                            // loop's next turn sends AudioState(false) and logs "sound off".
+                            _writer.DropAudio();
+                            break;
+                        }
                         _writer.QueueAudio(new Audio(p.PtsMs + basePts, p.Data));
                     }
                 }

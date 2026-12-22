@@ -21,9 +21,10 @@ public sealed class MobileComposition
     /// <param name="connect">Opens a remote-screen connection (host, port, pin); tests pass a fake. Default: a real
     /// <see cref="ScreenClient"/> signed with the phone's Keystore key, asking for sound.</param>
     /// <param name="discoveryTransport">mDNS transport for LAN discovery (tests pass an in-memory one).</param>
+    /// <param name="hostPort">Port for "Share from this phone" (tests pass 0 for any free port).</param>
     public MobileComposition(IPlatform platform, IUiDispatcher? ui = null, TimeProvider? time = null,
         Func<string, int, string?, IScreenConnection>? connect = null, ITicker? ticker = null,
-        Func<IMdnsTransport>? discoveryTransport = null)
+        Func<IMdnsTransport>? discoveryTransport = null, int? hostPort = null)
     {
         Platform = platform;
         Directory.CreateDirectory(platform.Paths.Root);
@@ -36,7 +37,9 @@ public sealed class MobileComposition
         _settingsPath = Path.Combine(platform.Paths.Root, MobileSettings.FileName);
         Settings = MobileSettings.Load(_settingsPath);
         _connect = connect ?? ((host, port, pin) => CreateScreenClient(platform, Dialogs, DeviceName, host, port, pin, Settings.TouchControl));
-        Discovery = new LanDiscovery(null, Time, discoveryTransport); // browse only; the phone announces when it hosts
+        Discovery = new LanDiscovery(null, Time, discoveryTransport, ownDeviceId: OwnDeviceId(platform)); // browse only until the host runs
+        Host = new PhoneHost(platform, platform.Paths, Log, () => DeviceName, Time, hostPort ?? PhoneHost.DefaultPort);
+        Host.Changed += AnnounceHost;
         PhoneStorage = new PhoneStorage(platform.Storage, () => Settings);
         PhoneStorage.Changed += () => UpdateSettings(PhoneStorage.Pruned);
         SitesPage = new SitesViewModel(Sites, Dialogs, ViewScreen, pushAvailable: false, launcher: platform.Launcher,
@@ -55,7 +58,7 @@ public sealed class MobileComposition
         Ticker.Tick += () =>
         {
             var (running, done, total) = FilesPage.Activity();
-            KeepAlive.Update(running, done, total);
+            KeepAlive.Update(running, done, total, Host.IsRunning && running == 0 ? "Ferry · sharing files from this phone" : null);
         };
         SitesPage.ConnectRequested += site =>
         {
@@ -70,10 +73,35 @@ public sealed class MobileComposition
         StartDiscovery();
     }
 
-    /// <summary>LAN discovery: the phone browses for Ferry hosts (it announces itself only when it hosts — v1 browses).</summary>
+    /// <summary>LAN discovery: the phone browses for Ferry hosts always, and announces itself while "Share this phone" runs.</summary>
     public LanDiscovery Discovery { get; }
 
+    /// <summary>"Share from this phone": the FTP server over one granted folder. Off until the owner starts it.</summary>
+    public PhoneHost Host { get; }
+
     private IDisposable? _multicast;
+
+    private static string? OwnDeviceId(IPlatform platform)
+    {
+        try { return Ferry.Screen.Auth.DeviceId.Of(platform.DeviceKey.PublicKey); }
+        catch (Exception e) when (e is System.Security.Cryptography.CryptographicException or InvalidOperationException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+
+    private void AnnounceHost()
+    {
+        try
+        {
+            Discovery.Announce(Host.IsRunning ? Host.Advertisement() : null);
+        }
+        catch (Exception e) when (e is System.Security.Cryptography.CryptographicException or InvalidOperationException or NotSupportedException
+                                       or System.Net.Sockets.SocketException)
+        {
+            Log.Error("mDNS announcement for the phone host failed", e);
+        }
+    }
 
     /// <summary>Best effort: no multicast on this network just means the found list stays empty.</summary>
     private void StartDiscovery()

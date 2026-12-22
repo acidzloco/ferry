@@ -22,14 +22,21 @@ public sealed class TransferKeepAlive(ITransferKeepAlive platform, TimeProvider 
         _idleSince = null;
     }
 
-    public void Update(int running, long done, long total)
+    /// <param name="sharing">Text for the foreground notification while the phone shares files (no transfers running): keeps
+    /// the service on so the FTP server is not frozen in the background.</param>
+    public void Update(int running, long done, long total, string? sharing = null)
     {
         var now = time.GetTimestamp();
+        string? text = null;
         if (running > 0)
         {
-            _idleSince = null;
             var pct = total > 0 ? (int)Math.Clamp(done * 100 / total, 0, 100) : 0;
-            var text = string.Create(CultureInfo.InvariantCulture, $"Ferry · {running} {(running == 1 ? "transfer" : "transfers")} · {pct} %");
+            text = string.Create(CultureInfo.InvariantCulture, $"Ferry · {running} {(running == 1 ? "transfer" : "transfers")} · {pct} %");
+        }
+        else if (sharing != null) text = sharing;
+        if (text != null)
+        {
+            _idleSince = null;
             if (!_on)
             {
                 platform.Start(text);

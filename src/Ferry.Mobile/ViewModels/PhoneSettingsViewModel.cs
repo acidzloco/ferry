@@ -24,6 +24,7 @@ public sealed partial class PhoneSettingsViewModel : ObservableObject
         _app = app;
         _clip = clip;
         app.PhoneStorage.Changed += () => app.Ui.Post(Refresh);
+        app.Host.Changed += () => app.Ui.Post(RefreshHost);
         Refresh();
     }
 
@@ -38,6 +39,16 @@ public sealed partial class PhoneSettingsViewModel : ObservableObject
     [ObservableProperty] public partial string DeviceName { get; set; } = "";
     [ObservableProperty] public partial DownloadRootOption? DownloadRoot { get; set; }
     [ObservableProperty] public partial bool TouchControl { get; set; }
+
+    // ---- Share from this phone (FTP over one picked folder) ----
+    private GrantedTree? _hostTree;
+
+    [ObservableProperty] public partial string HostTreeText { get; private set; } = "No folder chosen.";
+    [ObservableProperty] public partial string HostUser { get; set; } = "ferry";
+    [ObservableProperty] public partial string HostPassword { get; set; } = "";
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HostButtonText))] public partial bool HostRunning { get; private set; }
+    [ObservableProperty] public partial string HostStatus { get; private set; } = "";
+    public string HostButtonText => HostRunning ? "Stop sharing" : "Start sharing";
 
     public string Version { get; } = "Ferry " + (typeof(PhoneSettingsViewModel).Assembly
         .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "?");
@@ -71,10 +82,92 @@ public sealed partial class PhoneSettingsViewModel : ObservableObject
             DeviceName = _app.DeviceName;
             DownloadRoot = DownloadRoots.FirstOrDefault(o => o.Path == _app.Settings.DefaultDownloadRoot);
             TouchControl = _app.Settings.TouchControl;
+            _hostTree = _app.Settings.HostTreeKey is { } hostKey ? Trees.FirstOrDefault(t => t.Key == hostKey) : null;
+            HostTreeText = _hostTree is null
+                ? "No folder chosen. Pick one folder just for sharing (not the whole storage)."
+                : $"Folder: {_hostTree.Name}";
+            HostUser = _app.Settings.HostUser ?? HostUser;
+            HostPassword = _app.Platform.Secrets.Get(PhoneHost.PasswordSecretKey) ?? "";
+            RefreshHost();
         }
         finally
         {
             _loading = false;
+        }
+    }
+
+    partial void OnHostUserChanged(string value)
+    {
+        if (!_loading) _app.UpdateSettings(s => s with { HostUser = string.IsNullOrWhiteSpace(value) ? null : value.Trim() });
+    }
+
+    partial void OnHostPasswordChanged(string value)
+    {
+        if (_loading) return;
+        try
+        {
+            if (string.IsNullOrEmpty(value)) _app.Platform.Secrets.Remove(PhoneHost.PasswordSecretKey);
+            else _app.Platform.Secrets.Set(PhoneHost.PasswordSecretKey, value);
+        }
+        catch (Exception e) when (e is System.Security.Cryptography.CryptographicException or IOException or UnauthorizedAccessException
+                                       or InvalidOperationException or NotSupportedException)
+        {
+            HostStatus = "The password could not be saved in the phone's secret store.";
+        }
+    }
+
+    /// <summary>The system folder picker: one folder is granted, and only that folder is ever served.</summary>
+    [RelayCommand]
+    private async Task PickHostFolderAsync()
+    {
+        var picked = await _app.Platform.Storage.PickTreeAsync();
+        if (picked == null) return;
+        if (PhoneHost.TreeProblem(picked) is { } why)
+        {
+            HostStatus = why;
+            return;
+        }
+        _app.UpdateSettings(s => s with { HostTreeKey = picked.Key });
+        Refresh();
+        HostStatus = "";
+    }
+
+    [RelayCommand]
+    private void NewHostPassword() => HostPassword = PhoneHost.NewPassword();
+
+    [RelayCommand]
+    private async Task ToggleHostAsync()
+    {
+        if (_app.Host.IsRunning)
+        {
+            await _app.Host.StopAsync();
+            RefreshHost();
+            return;
+        }
+        if (_hostTree is null)
+        {
+            HostStatus = "Pick a folder to share first.";
+            return;
+        }
+        if (string.IsNullOrEmpty(HostPassword)) HostPassword = PhoneHost.NewPassword();
+        var user = string.IsNullOrWhiteSpace(HostUser) ? "ferry" : HostUser.Trim();
+        HostUser = user;
+        await _app.Host.StartAsync(_hostTree, user, HostPassword);
+        RefreshHost();
+    }
+
+    private void RefreshHost()
+    {
+        HostRunning = _app.Host.IsRunning;
+        if (HostRunning)
+        {
+            var (_, lan) = Ferry.App.Services.MachineInfo.CurrentAddresses();
+            HostStatus = $"ftp://{lan ?? "this phone"}:{_app.Host.Port}/  ·  user {_app.Host.UserName}. " +
+                         "A PC running Ferry lists this phone under \"Found on your network\". Keep Ferry open — the notification keeps it awake.";
+        }
+        else
+        {
+            HostStatus = _app.Host.Error ?? "";
         }
     }
 

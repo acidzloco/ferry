@@ -38,6 +38,21 @@
       </Border>
       <Border Classes="card">
         <StackPanel Spacing="8">
+          <TextBlock Text="Share from this phone" FontWeight="SemiBold" Foreground="{DynamicResource Ferry.Ink}" />
+          <TextBlock Classes="body" Text="Off by default. Only the one folder you pick is shared over FTP (jailed to that folder), with a user and a password. Files in that folder can be read and changed by whoever has the password on this Wi-Fi." />
+          <TextBlock Classes="body" Text="{Binding HostTreeText}" />
+          <Button Content="Pick folder…" Command="{Binding PickHostFolderCommand}" />
+          <TextBlock Classes="body" Text="User" />
+          <TextBox Text="{Binding HostUser}" />
+          <TextBlock Classes="body" Text="Password (kept in the phone's Keystore-sealed store; the phone keeps only its hash)" />
+          <TextBox Text="{Binding HostPassword}" />
+          <Button Content="New password" Command="{Binding NewHostPasswordCommand}" />
+          <Button Classes="accent" Content="{Binding HostButtonText}" HorizontalAlignment="Stretch" Command="{Binding ToggleHostCommand}" />
+          <TextBlock Classes="body" Text="{Binding HostStatus}" IsVisible="{Binding HostStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        </StackPanel>
+      </Border>
+      <Border Classes="card">
+        <StackPanel Spacing="8">
           <TextBlock Text="Name hosts see" FontWeight="SemiBold" Foreground="{DynamicResource Ferry.Ink}" />
           <TextBox Text="{Binding DeviceName}" />
         </StackPanel>

@@ -200,6 +200,72 @@ public class FtpServerTests
         await Assert.ThrowsAnyAsync<IOException>(async () => { await raw.SendAsync("NOOP"); await raw.SendAsync("NOOP"); });
     }
 
+    /// <summary>A session whose connection has been ended by the server: the next command fails (closed) or the
+    /// socket is gone.</summary>
+    private static async Task AssertClosedAsync(RawFtp raw)
+    {
+        await Task.Delay(200);
+        await Assert.ThrowsAnyAsync<IOException>(async () => { await raw.SendAsync("NOOP"); await raw.SendAsync("NOOP"); });
+    }
+
+    [Fact]
+    public async Task Removing_a_user_ends_its_live_sessions()
+    {
+        await using var s = await TestServer.StartAsync();
+        var (raw, _) = await RawFtp.ConnectAsync(s.Port);
+        using var _r = raw;
+        await raw.LoginAsync();
+        Assert.Single(s.Server.Sessions);
+
+        Assert.True(s.Users.Remove(TestServer.User));
+        await AssertClosedAsync(raw);
+        Assert.Empty(s.Server.Sessions);
+        Assert.Contains(s.Activity, a => a.Contains("Kicked ali") && a.Contains("account changed"));
+    }
+
+    [Fact]
+    public async Task Renaming_a_user_ends_the_old_sessions_and_only_the_new_name_can_log_in()
+    {
+        await using var s = await TestServer.StartAsync();
+        var (raw, _) = await RawFtp.ConnectAsync(s.Port);
+        using var _r = raw;
+        await raw.LoginAsync();
+
+        s.Users.Rename(TestServer.User, "bob", TestServer.Pass, s.Root.Path, readOnly: false);
+        await AssertClosedAsync(raw);
+        Assert.Empty(s.Server.Sessions);
+
+        var (old, _) = await RawFtp.ConnectAsync(s.Port);
+        using var _o = old;
+        Assert.StartsWith("530", await old.LoginAsync(TestServer.User, TestServer.Pass));
+        var (bob, _) = await RawFtp.ConnectAsync(s.Port);
+        using var _b = bob;
+        Assert.StartsWith("230", await bob.LoginAsync("bob", TestServer.Pass));
+    }
+
+    [Fact]
+    public async Task Changing_a_users_folder_or_rights_ends_its_live_sessions()
+    {
+        await using var s = await TestServer.StartAsync();
+        var (raw, _) = await RawFtp.ConnectAsync(s.Port);
+        using var _r = raw;
+        await raw.LoginAsync();
+
+        s.Users.AddOrUpdate(TestServer.User, TestServer.Pass, s.Root.Path, readOnly: true); // made read-only while logged in
+        await AssertClosedAsync(raw);
+        Assert.Empty(s.Server.Sessions);
+    }
+
+    [Fact]
+    public async Task A_loaded_server_that_is_stopped_no_longer_follows_the_user_store()
+    {
+        var s = await TestServer.StartAsync();
+        await s.Server.StopAsync();
+        // No listener is left to kick; a later edit must not throw on the old instance's subscription.
+        s.Users.Remove(TestServer.User);
+        await s.DisposeAsync();
+    }
+
     [Fact]
     public async Task LegacyMode_hides_mlsd()
     {

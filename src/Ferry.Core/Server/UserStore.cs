@@ -20,6 +20,11 @@ public sealed class UserStore
 
     public IReadOnlyList<FtpUser> Users { get { lock (_lock) return _users.ToList(); } }
 
+    /// <summary>An account was added, changed, renamed or removed: the name those sessions logged in with (the old
+    /// name for a rename). A running server ends its live sessions for it — a renamed or removed user must not keep
+    /// the old folder and rights. Raised after the change is saved, outside the lock.</summary>
+    public event Action<string>? AccountChanged;
+
     public void AddOrUpdate(string name, string password, string rootPath, bool readOnly)
     {
         if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("User name required", nameof(name));
@@ -31,6 +36,7 @@ public sealed class UserStore
             if (i >= 0) _users[i] = user; else _users.Add(user);
             Save();
         }
+        AccountChanged?.Invoke(name);
     }
 
     /// <summary>
@@ -50,16 +56,19 @@ public sealed class UserStore
             if (i >= 0) _users[i] = user; else _users.Add(user);
             Save();
         }
+        AccountChanged?.Invoke(oldName); // the sessions signed in as the old name end
     }
 
     public bool Remove(string name)
     {
+        bool removed;
         lock (_lock)
         {
-            var removed = _users.RemoveAll(u => Same(u.Name, name)) > 0;
+            removed = _users.RemoveAll(u => Same(u.Name, name)) > 0;
             if (removed) Save();
-            return removed;
         }
+        if (removed) AccountChanged?.Invoke(name);
+        return removed;
     }
 
     public bool Contains(string name)

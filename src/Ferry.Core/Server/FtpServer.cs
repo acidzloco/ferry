@@ -14,6 +14,7 @@ public sealed class FtpServer : IAsyncDisposable
     private readonly List<TcpListener> _listeners = [];
     private CancellationTokenSource? _cts;
     private readonly List<Task> _acceptLoops = [];
+    private Action<string>? _accountChanged;
 
     public FtpServer(FtpServerOptions options, UserStore users, X509Certificate2 certificate)
         : this(options, users, certificate, options.Trust.IsTrusted) { }
@@ -56,6 +57,10 @@ public sealed class FtpServer : IAsyncDisposable
     {
         if (IsRunning) return Task.CompletedTask;
         _cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        // An account changed while people are logged in: their sessions end (a renamed or removed user must not keep
+        // the old folder and rights).
+        _accountChanged = name => KickUser(name);
+        Users.AccountChanged += _accountChanged;
         var main = new TcpListener(Options.BindAddress, Options.Port);
         main.Start();
         Port = ((IPEndPoint)main.LocalEndpoint).Port;
@@ -75,6 +80,11 @@ public sealed class FtpServer : IAsyncDisposable
     public async Task StopAsync()
     {
         if (_cts == null) return;
+        if (_accountChanged != null)
+        {
+            Users.AccountChanged -= _accountChanged;
+            _accountChanged = null;
+        }
         await _cts.CancelAsync();
         foreach (var l in _listeners) l.Stop();
         _listeners.Clear();
@@ -93,6 +103,21 @@ public sealed class FtpServer : IAsyncDisposable
             Log($"Kicked {s.Info.User ?? "?"} from {s.Info.Remote}");
             s.Close();
         }
+    }
+
+    /// <summary>Ends every live session signed in as <paramref name="userName"/> (the account was removed, renamed or
+    /// changed). Returns how many were ended.</summary>
+    public int KickUser(string userName)
+    {
+        var kicked = 0;
+        foreach (var s in _sessions.Values.ToList())
+        {
+            if (!string.Equals(s.Info.User, userName, StringComparison.OrdinalIgnoreCase)) continue;
+            Log($"Kicked {s.Info.User} from {s.Info.Remote} (the account changed)");
+            s.Close();
+            kicked++;
+        }
+        return kicked;
     }
 
     public async ValueTask DisposeAsync() => await StopAsync();

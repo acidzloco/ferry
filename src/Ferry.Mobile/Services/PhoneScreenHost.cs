@@ -55,6 +55,8 @@ public sealed class PhoneScreenHost
 
     public int Port { get; private set; }
 
+    private IDisposable? _rotation;
+
     /// <summary>The viewer name while someone watches, or null.</summary>
     public string? Viewer { get; private set; }
 
@@ -140,6 +142,12 @@ public sealed class PhoneScreenHost
         Port = server.Port;
         Viewer = server.Active?.Device;
         Error = null;
+        // Rotating the phone restarts the capture: the session sends the viewer a new VideoConfig (new dimensions).
+        _rotation = _platform.WatchDisplayRotation(() =>
+        {
+            try { server.SetScope(ScreenScope.AllMonitors); }
+            catch (Exception e) when (e is ObjectDisposedException or InvalidOperationException) { }
+        });
         Changed?.Invoke();
         return true;
     }
@@ -152,6 +160,8 @@ public sealed class PhoneScreenHost
             server = _server;
             _server = null;
         }
+        _rotation?.Dispose();
+        _rotation = null;
         if (server == null) return;
         try { await server.StopAsync(); }
         catch (Exception e) when (e is SocketException or ObjectDisposedException) { }

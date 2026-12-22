@@ -100,15 +100,18 @@ public sealed class AndroidPlatform(Context context) : IPlatform
         var svc = new Intent(context, typeof(Platform.TransferService));
         svc.PutExtra(Platform.TransferService.TextExtra, "Ferry · sharing your screen");
         svc.PutExtra(Platform.TransferService.ScreenExtra, true);
+        var ready = Platform.TransferService.ForegroundReadyAsync();
         try
         {
             context.StartForegroundService(svc);
             _screenServiceStarted = true;
         }
         catch (Java.Lang.IllegalStateException) { /* not allowed to start now: getMediaProjection will refuse on 14+ */ }
+        // Android 14+: the mediaProjection foreground service must already be running; wait for its StartForeground.
+        await Task.WhenAny(ready, Task.Delay(2000)).ConfigureAwait(true);
         global::Android.Media.Projection.MediaProjection? projection;
         try { projection = mgr.GetMediaProjection((int)result, data); }
-        catch (Java.Lang.IllegalStateException) { projection = null; }
+        catch (Java.Lang.Exception) { projection = null; }
         if (projection == null)
         {
             EndScreenCapture();
@@ -117,6 +120,50 @@ public sealed class AndroidPlatform(Context context) : IPlatform
         var capture = new Platform.AndroidScreenCapture(context.ApplicationContext!, projection);
         _screenCapture = capture;
         return capture.CreateSource;
+    }
+
+    /// <summary>Rotation / size changes: the screen source restarts so the viewer gets the new dimensions.</summary>
+    public IDisposable? WatchDisplayRotation(Action onRotated)
+    {
+        if (context.GetSystemService(Context.DisplayService) is not global::Android.Hardware.Display.DisplayManager dm) return null;
+        var listener = new RotationListener(dm, onRotated);
+        return listener;
+    }
+
+    private sealed class RotationListener : Java.Lang.Object, global::Android.Hardware.Display.DisplayManager.IDisplayListener, IDisposable
+    {
+        private readonly global::Android.Hardware.Display.DisplayManager _dm;
+        private readonly Action _onRotated;
+        private int _last;
+
+        public RotationListener(global::Android.Hardware.Display.DisplayManager dm, Action onRotated)
+        {
+            _dm = dm;
+            _onRotated = onRotated;
+            _last = Current();
+            dm.RegisterDisplayListener(this, new global::Android.OS.Handler(global::Android.OS.Looper.MainLooper!));
+        }
+
+        private int Current()
+        {
+            var rotation = _dm.GetDisplay(global::Android.Views.Display.DefaultDisplay)?.Rotation;
+            return rotation == null ? -1 : (int)rotation;
+        }
+
+        public void OnDisplayAdded(int displayId) { }
+        public void OnDisplayRemoved(int displayId) { }
+        public void OnDisplayChanged(int displayId)
+        {
+            var now = Current();
+            if (now == _last) return;
+            _last = now;
+            _onRotated();
+        }
+
+        void IDisposable.Dispose()
+        {
+            try { _dm.UnregisterDisplayListener(this); } catch (Java.Lang.IllegalStateException) { }
+        }
     }
 
     public void EndScreenCapture()

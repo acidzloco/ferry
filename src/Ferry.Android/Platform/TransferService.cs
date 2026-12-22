@@ -27,6 +27,17 @@ public sealed class TransferService : Service
     /// <summary>The system ended the service itself (Android 15 dataSync time limit).</summary>
     public static event Action? StoppedBySystem;
 
+    private static volatile TaskCompletionSource<bool>? _foregroundReady;
+
+    /// <summary>Completes when the next OnStartCommand reaches StartForeground (Android 14+ needs the mediaProjection
+    /// foreground service running before getMediaProjection is allowed).</summary>
+    public static Task ForegroundReadyAsync()
+    {
+        var wait = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _foregroundReady = wait;
+        return wait.Task;
+    }
+
     public override IBinder? OnBind(Intent? intent) => null;
 
     public override StartCommandResult OnStartCommand(Intent? intent, StartCommandFlags flags, int startId)
@@ -42,6 +53,7 @@ public sealed class TransferService : Service
                 StartForeground(NotificationId, notification, types);
             }
             else StartForeground(NotificationId, notification);
+            _foregroundReady?.TrySetResult(true);
         }
         catch (Java.Lang.IllegalStateException)
         {

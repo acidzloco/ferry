@@ -46,6 +46,10 @@ public interface IPlatform
     /// <summary>Releases a screen capture granted by <see cref="RequestScreenCaptureAsync"/> (projection + its foreground
     /// service). Safe to call when there is none.</summary>
     void EndScreenCapture() { }
+
+    /// <summary>Calls <paramref name="onRotated"/> when the phone's display rotates (the screen source restarts so the
+    /// viewer gets the new dimensions); null where the platform has no rotation.</summary>
+    IDisposable? WatchDisplayRotation(Action onRotated) => null;
 }
 
 /// <summary>A folder the user granted through the system picker. <see cref="Key"/> names it in paths ("saf:&lt;key&gt;/…").</summary>

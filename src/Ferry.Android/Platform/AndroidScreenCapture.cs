@@ -37,6 +37,9 @@ public sealed class AndroidScreenCapture : IDisposable
         public override void OnStop() => onStopped?.Invoke(); // the system ended capture (rotation on some phones, lock, user stop)
     }
 
+    /// <summary>Sound for a viewer session: AudioPlaybackCapture on the same projection (see AndroidAudioSource).</summary>
+    public Ferry.Screen.Host.IAudioSource CreateAudioSource() => new AndroidAudioSource(_context, _projection);
+
     public IScreenSource CreateSource()
     {
         lock (_gate)

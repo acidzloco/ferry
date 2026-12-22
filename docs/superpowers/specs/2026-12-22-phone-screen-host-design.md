@@ -35,7 +35,7 @@ Phone side supplies:
 | Piece | Phase 1 |
 |---|---|
 | `IScreenSource` | `AndroidScreenSource` (Ferry.Android): MediaProjection → `VirtualDisplay` on a `MediaCodec` H.264 surface encoder → frames as `EncodedFrame` (pts ms, key flag from the codec buffer). `RequestKeyframe` → `PARAMETER_KEY_REQUEST_SYNC_FRAME`, `SetBitrate` → `PARAMETER_KEY_VIDEO_BITRATE`, `Stop` releases codec + display + projection. |
-| audio | none (`audioFactory: null`) |
+| audio | Phase 2 (done 2026-12-22): `AndroidAudioSource` (Ferry.Android) — AudioPlaybackCapture (USAGE_MEDIA/GAME/UNKNOWN, own uid excluded; never the microphone) on the same MediaProjection → 20 ms stereo frames → Opus (`Ferry.Screen.Sound`), silent frames skipped. `IPlatform.AudioSourceFactory()` returns null unless the owner granted RECORD_AUDIO at capture start; ScreenServer's existing audio path does the rest. |
 | input | none (`inputFactory: null`, `guard: null`) |
 | monitors | none (`monitors: null` → single implicit "Phone screen") |
 | accounts | the phone-host account: `UserStore` at `AppPaths.Users` with the same user + password hash; the plaintext password stays in the Keystore secret store (`PhoneHost.PasswordSecretKey`). Starting screen sharing requires the phone host account to exist (it is the same "ferry" user). |
@@ -69,7 +69,7 @@ Phone side supplies:
 
 ## Out of scope (Phase 2+)
 
-Input control (AccessibilityService), phone sound capture (AudioPlaybackCapture), away-from-home via Tailscale
+Input control (AccessibilityService), away-from-home via Tailscale
 (works the same if reachable), multi-display, quality presets (bitrate fixed 4 Mbps default, 30 fps, max 1080p side).
 
 ## Lifecycle limits

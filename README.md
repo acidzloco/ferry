@@ -44,10 +44,14 @@ Windows account).
 
 ## Ferry for Android (0.12.0, test build)
 
-The phone app is a **client**: Sites, Files (Phone | Remote), Queue and Settings, the PS5 browse preset and the remote
-screen viewer with sound and the monitor picker (view only: the phone never asks for control). It connects to Ferry on the PC (FTPS, key login for the screen), any FTP/FTPS/SFTP
-server and the PS5's ftpsrv. It has **no server, no Push and no AI helpers**, and it never asks for the microphone,
-camera or screen capture. Android 11 (API 30) or later, arm64.
+The phone app is a **client and, when the owner turns it on, a host**: Sites, Files (Phone | Remote), Queue and Settings,
+the PS5 browse preset and the remote screen viewer with sound and the monitor picker (view only: the phone never asks
+for control). It connects to Ferry on the PC (FTPS, key login for the screen), any FTP/FTPS/SFTP server and the PS5's
+ftpsrv. Two host switches, both off by default: **Share from this phone** (an FTP server over one folder you grant it)
+and **Share this phone's screen** (PC viewers see the phone's screen; with sound too — app playback through Android's
+own AudioPlaybackCapture, never the microphone; Android asks for the RECORD_AUDIO permission at each screen-share start
+and the screen itself only runs through the system "Start recording or casting" consent). It has no Push and no AI
+helpers, no camera and never records from a microphone. Android 11 (API 30) or later, arm64.
 
 **Build** (the one command; Android SDK and the `android` workload needed, see Prerequisites):
 
@@ -445,7 +449,7 @@ host mouse priority, lock, old 0.11 peers both ways, phone picker without contro
 7. Sound: host sound on → hear it in step; mute → reopen → still muted; another app's sound takes focus → mutes.
 8. Background: start a 1 GB download, screen off → notification shows progress, completes. Viewer → home →
    host shows the viewer left.
-9. `aapt2 dump permissions` on the APK → no RECORD_AUDIO / CAMERA / media-projection types.
+9. `aapt2 dump permissions` on the APK → only the listed permissions: the screen host's FOREGROUND_SERVICE_MEDIA_PROJECTION and RECORD_AUDIO (AudioPlaybackCapture, never a microphone) are there, never CAMERA or FOREGROUND_SERVICE_MICROPHONE.
 10. Back: viewer → closes the session; Files in a folder → up one; Files at the top → Sites; Sites → Ferry exits, no hang.
 11. A PS5 site made on the phone opens on the PC with Push off and Browse working; the PC asks for a staging folder
     before Push can be turned on.

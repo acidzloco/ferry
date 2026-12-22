@@ -77,6 +77,39 @@ public sealed class MainActivity : AvaloniaMainActivity
         if (Pending.TryRemove(requestCode, out var wait)) wait.TrySetResult((resultCode, data));
     }
 
+    private static int _nextPermission = 0x4800;
+    private static readonly ConcurrentDictionary<int, TaskCompletionSource<bool>> PendingPermissions = new();
+
+    /// <summary>Asks for one runtime permission and reports whether it is granted afterwards (false when there is no
+    /// activity or the prompt is cancelled). Already-granted returns true without a prompt.</summary>
+    public static Task<bool> EnsurePermissionAsync(string permission)
+    {
+        if (Current is not { } activity) return Task.FromResult(false);
+        if (activity.CheckSelfPermission(permission) == global::Android.Content.PM.Permission.Granted) return Task.FromResult(true);
+        var code = 0x4800 + (Interlocked.Increment(ref _nextPermission) & 0xFF);
+        var wait = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        PendingPermissions[code] = wait;
+        activity.RunOnUiThread(() =>
+        {
+            try
+            {
+                activity.RequestPermissions([permission], code);
+            }
+            catch (Exception)
+            {
+                if (PendingPermissions.TryRemove(code, out var w)) w.TrySetResult(false);
+            }
+        });
+        return wait.Task;
+    }
+
+    public override void OnRequestPermissionsResult(int requestCode, string[] permissions, global::Android.Content.PM.Permission[] grantResults)
+    {
+        base.OnRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (PendingPermissions.TryRemove(requestCode, out var wait))
+            wait.TrySetResult(grantResults.Length > 0 && grantResults[0] == global::Android.Content.PM.Permission.Granted);
+    }
+
     protected override void OnResume()
     {
         base.OnResume();

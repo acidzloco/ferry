@@ -80,8 +80,9 @@ Every line has tests; the 0.8.0 audit added the ones marked ★.
     or button the viewer pressed, and every held one is lifted when control ends ★. A viewer only switches monitors
     when the host allows it, within the host's own choice ★. Logs say when control started/stopped and which monitor
     is shown — never key codes or positions ★.
-13. Sound is off by default, is what the PC plays (never the microphone), stops whenever the picture pauses — lock, UAC,
-    or a short capture loss ★ — and is never saved to disk.
+13. Sound is off by default, is what the host plays (PC: its output device; phone: app playback via Android's
+    AudioPlaybackCapture, never the microphone), stops whenever the picture pauses — lock, UAC, or a short capture
+    loss ★ — and is never saved to disk.
 14. A broken or hostile host can't exhaust the viewer's memory: the incoming queue is capped (64 frames / 48 MB, control
     messages 256); overflow drops to the next keyframe ★. The viewer's lag readout follows clock drift ★.
 
@@ -139,9 +140,11 @@ Every line has tests; the 0.8.0 audit added the ones marked ★.
     IV + tag; tamper → unreadable → moved to `.bad`, store starts empty); the screen device key is a non-exportable
     Keystore P-256 key (StrongBox when present). Neither is in JSON, logs or Device check output.
 33. The merged manifest asks only for INTERNET, ACCESS_NETWORK_STATE, MANAGE_EXTERNAL_STORAGE, FOREGROUND_SERVICE,
-    FOREGROUND_SERVICE_DATA_SYNC, POST_NOTIFICATIONS and WAKE_LOCK (plus androidx's own signature permission) — never
-    RECORD_AUDIO, CAMERA or the media-projection/microphone service types; `allowBackup="false"` and data-extraction
-    rules exclude everything (manifest tests + `aapt2 dump permissions` on the built APK).
+    FOREGROUND_SERVICE_DATA_SYNC, POST_NOTIFICATIONS, WAKE_LOCK, CHANGE_WIFI_MULTICAST_STATE (mDNS), and — for the
+    owner-started screen host — FOREGROUND_SERVICE_MEDIA_PROJECTION and RECORD_AUDIO (Android requires it for
+    AudioPlaybackCapture; what apps play, never a microphone) — never CAMERA or the microphone/camera service types;
+    `allowBackup="false"` and data-extraction rules exclude everything (manifest tests + `aapt2 dump permissions` on
+    the built APK).
 34. An FTPS server that demands TLS session reuse on the data channel shows "This server requires TLS session reuse…"
     instead of a raw 425/522.
 35. The phone viewer speaks the unchanged host protocol (device-key login as on the PC); the decoder is fed nothing

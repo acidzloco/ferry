@@ -110,19 +110,22 @@ public sealed class PhoneScreenHost
         }
         _allowed ??= new AllowedDevices(Path.Combine(_paths.Root, "screen-devices.json"));
         _trust ??= new NetworkTrust(_adapters ??= new SystemAdapterLookup(null));
+        // Phase 2 sound: the phone's app audio (AudioPlaybackCapture, never the microphone) in the existing wire
+        // format; offered only when the platform has a source (audio permission granted on this capture).
+        var audioFactory = _platform.AudioSourceFactory();
         var options = new ScreenServerOptions
         {
             Port = _port,
             Mode = ScreenMode.AskEveryTime,
             Trust = _trust,
-            SendAudio = false,
-            ShareSound = false,
+            SendAudio = audioFactory != null,
+            ShareSound = audioFactory != null,
             SendMonitors = false,
             SendPaused = true,
         };
         // One viewer at a time on a phone: the newest request replaces nothing — ScreenServer refuses a second session.
         var server = new ScreenServer(options, users, _certificate, _allowed, new ShareCodes(_time), source,
-            new SheetApprover(_ui, _dialogs), throttle: null, time: _time, audioFactory: null, monitors: null,
+            new SheetApprover(_ui, _dialogs), throttle: null, time: _time, audioFactory: audioFactory, monitors: null,
             inputFactory: null, guard: null);
         server.Activity += m => _log.Info("screen: " + m);
         server.ActiveChanged += () => _ui.Post(RefreshViewer);

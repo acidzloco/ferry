@@ -14,6 +14,7 @@ public class ManifestTests
         "android.permission.POST_NOTIFICATIONS", "android.permission.WAKE_LOCK",
         "android.permission.CHANGE_WIFI_MULTICAST_STATE", // mDNS LAN discovery (multicast lock)
         "android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION", // screen host Phase 1: only while the owner shares the screen
+        "android.permission.RECORD_AUDIO", // screen host Phase 2: AudioPlaybackCapture (apps playing, never the microphone)
     ];
 
     private static string RepoFile(string relative)
@@ -26,12 +27,14 @@ public class ManifestTests
     private static XDocument Manifest() => XDocument.Load(RepoFile("src/Ferry.Android/AndroidManifest.xml"));
 
     [Fact]
-    public void The_manifest_never_asks_for_the_microphone_or_camera()
+    public void The_manifest_has_no_camera_and_no_microphone_service_and_only_listed_permissions()
     {
         var perms = Manifest().Descendants("uses-permission").Select(e => (string)e.Attribute(AndroidNs + "name")!).ToList();
         Assert.NotEmpty(perms);
-        Assert.DoesNotContain(perms, p => p is "android.permission.RECORD_AUDIO" or "android.permission.CAMERA"
-            or "android.permission.FOREGROUND_SERVICE_MICROPHONE");
+        // RECORD_AUDIO is in the list for AudioPlaybackCapture only (never the microphone, and no microphone FGS type);
+        // the microphone itself is never an audio source on the phone.
+        Assert.DoesNotContain(perms, p => p is "android.permission.CAMERA" or "android.permission.FOREGROUND_SERVICE_MICROPHONE"
+            or "android.permission.FOREGROUND_SERVICE_CAMERA");
         Assert.All(perms, p => Assert.Contains(p, Allowed));
     }
 

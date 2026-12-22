@@ -26,10 +26,10 @@ private report, after looking them over.
   sound shared when switched off, a malicious host or viewer crashing or exhausting the
   other side.
 - Stored secrets: site passwords, device keys (DPAPI `secrets.dat`).
-- Ferry for Android (0.11.0 test APK, sideload only): a server making the phone write outside a granted folder, site
-  passwords or the device key leaving the Android Keystore or showing up in files/logs, the app asking for or using the
-  microphone, camera or screen capture, transfers continuing in a folder whose access was revoked, a malicious host
-  crashing the phone viewer.
+- Ferry for Android (sideload only): a server making the phone write outside a granted folder, site
+  passwords or the device key leaving the Android Keystore or showing up in files/logs, the app using the microphone or
+  camera, capturing the screen or app sound outside an owner-started share (the system consent prompts) or keeping it on
+  after Stop, transfers continuing in a folder whose access was revoked, a malicious host crashing the phone viewer.
 - AI helpers (MCP): an AI program reaching a folder or site the owner didn't add, writing without the owner's Allow
   (or after "changed since approval"), reading file contents, the pipe existing while AI helpers are off, an Allow
   covering more than its one request, a session outliving *Stop AI helpers*.

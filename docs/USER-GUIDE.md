@@ -41,8 +41,11 @@ Everyone else is refused. Plain FTP works only for those; FTPS works for all of 
 
 ## 2. Phone setup
 
-Ferry for Android is a client: it connects to Ferry on your PC, to other FTP/FTPS/SFTP servers and to the PS5. It
-never asks for the microphone, camera or screen capture. Android 11 or later.
+Ferry for Android is a client and, when you turn it on, a host: it connects to Ferry on your PC, to other
+FTP/FTPS/SFTP servers and to the PS5, and it can share a folder as an FTP server or share the phone's screen (with the
+phone's app sound, through Android's own capture prompts) to Ferry on a PC. It never uses the microphone or the camera.
+Screen capture only runs while you start sharing, after Android's "Start recording or casting" prompt. Android 11 or
+later.
 
 | Sites | Files (PC) | Files (phone) |
 |---|---|---|

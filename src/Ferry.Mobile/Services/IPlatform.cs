@@ -54,6 +54,10 @@ public interface IPlatform
     /// <summary>Calls <paramref name="onStopped"/> when the system ends the screen capture itself (rotation on some
     /// phones, screen lock, the system stop button); null where the platform cannot tell.</summary>
     IDisposable? WatchScreenCaptureStopped(Action onStopped) => null;
+
+    /// <summary>Makes a sound source for the current screen capture (phone app audio, never the microphone), or null
+    /// when sound can't be captured (no capture, or the audio permission was refused). A new source per use.</summary>
+    Func<Ferry.Screen.Host.IAudioSource>? AudioSourceFactory() => null;
 }
 
 /// <summary>A folder the user granted through the system picker. <see cref="Key"/> names it in paths ("saf:&lt;key&gt;/…").</summary>

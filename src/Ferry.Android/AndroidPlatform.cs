@@ -84,6 +84,7 @@ public sealed class AndroidPlatform(Context context) : IPlatform
     // ---- phone screen host (Phase 1: view only) ----
     private Platform.AndroidScreenCapture? _screenCapture;
     private bool _screenServiceStarted;
+    private bool _audioAllowed;
     private Action? _screenStopped;
 
     public bool CanShareScreen => true;
@@ -118,9 +119,21 @@ public sealed class AndroidPlatform(Context context) : IPlatform
             EndScreenCapture();
             return null;
         }
+        // Sound: Android's audio-record prompt is required for AudioPlaybackCapture even though nothing records from a
+        // microphone (apps playing only). A refusal leaves sound off; the screen is unaffected.
+        _audioAllowed = await MainActivity.EnsurePermissionAsync(global::Android.Manifest.Permission.RecordAudio);
         var capture = new Platform.AndroidScreenCapture(context.ApplicationContext!, projection, () => _screenStopped?.Invoke());
         _screenCapture = capture;
         return capture.CreateSource;
+    }
+
+    /// <summary>Sound for the current screen capture (AudioPlaybackCapture); null when the audio permission was
+    /// refused or nothing is capturing.</summary>
+    public Func<Ferry.Screen.Host.IAudioSource>? AudioSourceFactory()
+    {
+        if (!_audioAllowed) return null;
+        var capture = _screenCapture;
+        return capture == null ? null : capture.CreateAudioSource;
     }
 
     /// <summary>Calls <paramref name="onStopped"/> when the system ends the screen capture behind our back (rotation on
@@ -185,6 +198,7 @@ public sealed class AndroidPlatform(Context context) : IPlatform
 
     public void EndScreenCapture()
     {
+        _audioAllowed = false;
         var capture = Interlocked.Exchange(ref _screenCapture, null);
         if (capture != null)
         {

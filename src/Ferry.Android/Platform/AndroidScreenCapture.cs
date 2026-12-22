@@ -123,7 +123,7 @@ public sealed class AndroidScreenSource : IScreenSource
     private global::Android.Views.Surface? _inputSurface;
     private CancellationTokenSource? _loop;
     private long _baseUs = -1;
-    private long _lastSentPts = -1000;
+    private double _nextDueMs = -1;
     private byte[]? _config;
     private int _width, _height, _bitrate;
     private bool _stopped;
@@ -210,9 +210,12 @@ public sealed class AndroidScreenSource : IScreenSource
                             // Some phones (Honor) hand the virtual display every refresh (~50-60 fps on moving video)
                             // although the encoder was told 30 fps: keep at most Fps on the wire (key frames always), or
                             // the picture crowds the sound on the link and both stutter.
-                            if (key || ptsMs - _lastSentPts >= 1000 / Fps - 3)
+                            // A fixed 30 fps schedule (not "last sent + 33 ms", which at a 50 fps source sends every 40 ms =
+                            // 25 fps and looks choppy): each frame nearest to the next due time goes out, key frames always.
+                            if (key || _nextDueMs < 0 || ptsMs >= _nextDueMs)
                             {
-                                _lastSentPts = ptsMs;
+                                if (key || _nextDueMs < 0) _nextDueMs = ptsMs + 1000.0 / Fps;
+                                else while (_nextDueMs <= ptsMs) _nextDueMs += 1000.0 / Fps;
                                 var payload = key && _config != null ? [.. _config, .. data] : data;
                                 _frames.Writer.TryWrite(new EncodedFrame(ptsMs, key, payload));
                             }

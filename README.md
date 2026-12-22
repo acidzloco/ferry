@@ -186,7 +186,7 @@ PC. Switching to another window lifts any keys you were holding on the host.
   above 100 %, double-click = 100 %; not Mute) and the status line reads e.g. "sound 60 ms behind". No sound device on the viewer → the picture
   still streams and the status says "no sound device".
 - Locked screen / UAC: the sound stops with the picture. Plugging in headphones on the host mid-session moves the
-  capture to them. Sound goes over the same encrypted connection as the picture (Opus, 96 kbit/s); nothing is saved.
+  capture to them. Sound goes over the same encrypted connection as the picture (Opus, 128 kbit/s); nothing is saved.
 
 ## Outside the house: phone → PC / 4090 → PS5 (Tailscale)
 

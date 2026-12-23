@@ -16,6 +16,18 @@
         </StackPanel>
       </Grid>
     </DataTemplate>
+    <!-- A device with a last-seen screen: the picture, then its name and how old it is. -->
+    <DataTemplate x:Key="PictureChip" x:DataType="vm:DeviceCardViewModel">
+      <Grid RowDefinitions="*,Auto" Margin="0,6">
+        <Border CornerRadius="6" ClipToBounds="True" Background="{DynamicResource Ferry.LineInner}">
+          <Image Source="{Binding Picture}" Stretch="Uniform" AutomationProperties.Name="{Binding SeenText}" />
+        </Border>
+        <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="6" Margin="2,5,2,0">
+          <TextBlock Text="{Binding Name}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Ferry.Ink}" TextTrimming="CharacterEllipsis" />
+          <TextBlock Grid.Column="1" Classes="meta" FontSize="11" Text="{Binding SeenText}" VerticalAlignment="Center" />
+        </Grid>
+      </Grid>
+    </DataTemplate>
     <DataTemplate x:Key="ThisPcChip" x:DataType="vm:ThisPcViewModel">
       <Grid ColumnDefinitions="Auto,*" ColumnSpacing="9">
         <Path Classes="glyph pc" Data="M3,4 H21 V16 H3 Z M9,20 H15 M12,16 V20" VerticalAlignment="Center" />

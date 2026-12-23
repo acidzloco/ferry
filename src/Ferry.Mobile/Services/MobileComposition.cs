@@ -31,6 +31,7 @@ public sealed class MobileComposition
         Directory.CreateDirectory(platform.Paths.Root);
         Log = platform.CreateLog() ?? new FileLog(platform.Paths.Logs);
         Sites = new SiteStore(platform.Paths.Sites, platform.Secrets);
+        LastScreens = new LastScreens(time ?? TimeProvider.System, Sites);
         Ui = ui ?? new AvaloniaUiDispatcher();
         Time = time ?? TimeProvider.System;
         Dialogs = new MobileDialogService(Ui);
@@ -170,6 +171,8 @@ public sealed class MobileComposition
     public TimeProvider Time { get; }
     public MobileDialogService Dialogs { get; }
     public ShellViewModel Shell { get; }
+    /// <summary>Last-seen screens for Home, in memory only.</summary>
+    public LastScreens LastScreens { get; }
     public SitesViewModel SitesPage { get; }
     public FilesViewModel FilesPage { get; }
     public PhoneStorage PhoneStorage { get; }
@@ -188,7 +191,8 @@ public sealed class MobileComposition
     public void ViewScreen(ScreenViewerTarget target, Action<string> savePin, Action<bool> saveMuted, Action<int> saveVolume)
     {
         var viewer = new ScreenViewerViewModel(target, pin => _connect(target.Host, target.Port, pin), Platform.Decoder, Dialogs, Ui,
-            savePin, Time, saveMuted, Platform.Audio, Log, saveVolume);
+            savePin, Time, saveMuted, Platform.Audio, Log, saveVolume,
+            keepLast: frame => { if (target.SiteId is { } id) LastScreens.Put(id, frame); });
         _ = Shell.OpenViewerAsync(viewer);
     }
 }

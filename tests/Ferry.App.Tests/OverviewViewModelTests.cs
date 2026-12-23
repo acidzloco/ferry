@@ -33,6 +33,8 @@ public class OverviewViewModelTests
         public List<(Guid Site, IReadOnlyList<string> Paths)> Sent { get; } = [];
         public SendResult SendAnswer { get; set; } = new(true, null, 1);
         public ManualTicker Ticker { get; } = new();
+        public Microsoft.Extensions.Time.Testing.FakeTimeProvider Clock { get; } = new(DateTimeOffset.UtcNow);
+        public LastScreens Screens { get; }
         /// <summary>Addresses that answer the "is it there" check (no network in tests).</summary>
         public HashSet<string> Alive { get; } = [];
 
@@ -42,6 +44,7 @@ public class OverviewViewModelTests
             var paths = new AppPaths(Dir.Path);
             Store = new SiteStore(paths.Sites, new InMemorySecretStore());
             seed?.Invoke(Store);
+            Screens = new LastScreens(Clock, Store);
             if (withPush) Push = new PushHub(Store, new Ferry.Core.Push.SiteLeaseRegistry(), paths, Store.Resolve,
                 new Microsoft.Extensions.Time.Testing.FakeTimeProvider());
             var dialogs = new FakeDialogs();
@@ -58,7 +61,8 @@ public class OverviewViewModelTests
                     new MachineInfo("RIG-4090", "Windows 11", "NVIDIA GeForce RTX 4090", "100.101.102.103", "192.168.1.122"),
                     settings: () => Settings, save: _ => Saves++, ticker: Ticker,
                     probe: (host, _, _) => Task.FromResult(Alive.Contains(host)),
-                    send: (id, paths, _) => { Sent.Add((id, paths)); return Task.FromResult(SendAnswer); }),
+                    send: (id, paths, _) => { Sent.Add((id, paths)); return Task.FromResult(SendAnswer); },
+                    time: Clock, lastScreens: Screens),
                 Push);
         }
 

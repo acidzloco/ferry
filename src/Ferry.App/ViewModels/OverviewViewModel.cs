@@ -95,6 +95,12 @@ public sealed partial class DeviceCardViewModel : ObservableObject
         Presence.Offline => "Not answering",
         _ => "Saved · not connected",
     };
+    /// <summary>Its screen when it was last viewed (memory only), and "Seen 12 min ago".</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasPicture))] public partial Avalonia.Media.Imaging.Bitmap? Picture { get; set; }
+    [ObservableProperty] public partial string? SeenText { get; set; }
+    public bool HasPicture => Picture != null;
+    internal DateTimeOffset SeenAt { get; set; }
+
     public bool IsMoving => Activity.Running > 0;
     public bool HasProgress => Activity.Progress != null;
     public double Percent => (Activity.Progress ?? 0) * 100;
@@ -212,9 +218,12 @@ public sealed partial class OverviewViewModel : ObservableObject
     public OverviewViewModel(MainViewModel main, IAppLauncher launcher, MachineInfo machine, IUiDispatcher? ui = null,
         Func<AppSettings>? settings = null, Action<AppSettings>? save = null, ITicker? ticker = null, LanDiscovery? discovery = null,
         Func<string, int, CancellationToken, Task<bool>>? probe = null, TimeProvider? time = null,
-        Func<Guid, IReadOnlyList<string>, CancellationToken, Task<SendResult>>? send = null)
+        Func<Guid, IReadOnlyList<string>, CancellationToken, Task<SendResult>>? send = null, LastScreens? lastScreens = null)
     {
         _send = send;
+        _time = time ?? TimeProvider.System;
+        _lastScreens = lastScreens;
+        if (lastScreens != null) lastScreens.Changed += _ => OnPresenceChanged(); // any thread
         _main = main;
         _launcher = launcher;
         _ui = ui;
@@ -243,6 +252,27 @@ public sealed partial class OverviewViewModel : ObservableObject
             OnPropertyChanged(nameof(AiSettingsText));
         };
         Refresh();
+    }
+
+    // ---- last-seen screens ----
+
+    private readonly TimeProvider _time;
+    private readonly LastScreens? _lastScreens;
+
+    /// <summary>A device got or lost its last-seen picture.</summary>
+    public event Action? PicturesChanged;
+
+    /// <summary>The devices with a picture, newest first (not a PS5: it keeps its drawing).</summary>
+    public IEnumerable<DeviceCardViewModel> WithPicture => Devices.Where(d => d.HasPicture).OrderByDescending(d => d.SeenAt);
+
+    private bool ShowPicture(DeviceCardViewModel card)
+    {
+        var seen = card.IsPs5 ? null : _lastScreens?.Get(card.Site.Id);
+        var changed = !ReferenceEquals(card.Picture, seen?.Picture);
+        card.Picture = seen?.Picture;
+        card.SeenAt = seen?.At ?? default;
+        card.SeenText = seen is { } s ? $"Seen {LastScreens.Age(_time.GetUtcNow() - s.At)}" : null;
+        return changed;
     }
 
     // ---- AI helpers card ----
@@ -346,8 +376,10 @@ public sealed partial class OverviewViewModel : ObservableObject
 
     private void UpdateDevices()
     {
+        var pictures = false;
         foreach (var card in Devices)
         {
+            pictures |= ShowPicture(card);
             card.Presence = DevicePresence.Of(card.Site.Id);
             card.Activity = Map.ActivityOf(card.Site.Id);
         }
@@ -364,6 +396,7 @@ public sealed partial class OverviewViewModel : ObservableObject
         }
         OnPropertyChanged(nameof(HasNotConnected));
         OnPropertyChanged(nameof(NotConnectedText));
+        if (pictures) PicturesChanged?.Invoke();
     }
 
     /// <summary>Rebuilds the cards (sites changed, or an app was installed).</summary>

@@ -9,7 +9,12 @@
     <StackPanel Spacing="8">
       <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
         <Path Classes="glyph" Classes.pc="{Binding IsPc}" Classes.ps5="{Binding IsPs5}" Classes.phone="{Binding IsPhone}"
-              Data="{Binding Glyph}" VerticalAlignment="Center" />
+              Data="{Binding Glyph}" VerticalAlignment="Center" IsVisible="{Binding !HasPicture}" />
+        <!-- Its screen when it was last viewed (kept in memory only) -->
+        <Border CornerRadius="5" ClipToBounds="True" Width="50" Height="29" IsVisible="{Binding HasPicture}" ToolTip.Tip="{Binding SeenText}"
+                Background="{DynamicResource Ferry.LineInner}">
+          <Image Source="{Binding Picture}" Stretch="Uniform" />
+        </Border>
         <TextBlock Grid.Column="1" Classes="cardTitle" Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
                    ToolTip.Tip="{Binding Address}" />
         <Ellipse Grid.Column="2" Width="8" Height="8" VerticalAlignment="Center" Fill="{DynamicResource Ferry.Mint}" IsVisible="{Binding IsOnline}" />

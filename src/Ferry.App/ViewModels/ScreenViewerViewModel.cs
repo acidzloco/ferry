@@ -13,9 +13,9 @@ namespace Ferry.App.ViewModels;
 public enum ViewerState { Connecting, Waiting, Streaming, Ended, Failed }
 
 /// <summary>Where to connect: the site's host and screen port, its screen pin, its login to prefill the prompt, and
-/// whether its sound was muted last time and at what level (0–200 %).</summary>
+/// whether its sound was muted last time and at what level (0–200 %). <paramref name="SiteId"/> = whose last picture to keep.</summary>
 public sealed record ScreenViewerTarget(string Title, string Host, int Port, string? Pin, string? User, string? Password, bool Muted = false,
-    int Volume = 100);
+    int Volume = 100, Guid? SiteId = null);
 
 /// <summary>
 /// One "View screen" window: connects (key login first; asks for user/password or a share code only when the host
@@ -49,6 +49,8 @@ public sealed partial class ScreenViewerViewModel : ObservableObject, IAsyncDisp
     private IScreenConnection? _connection;
     private Task? _loop;
     private DecodedFrame? _pending;
+    private DecodedFrame? _last; // what the window shows now
+    private readonly Action<DecodedFrame>? _keepLast;
     private int _disposed;
 
     // Remote screen v2: monitor picker and input control (desktop; the phone announces no control).
@@ -65,8 +67,10 @@ public sealed partial class ScreenViewerViewModel : ObservableObject, IAsyncDisp
 
     public ScreenViewerViewModel(ScreenViewerTarget target, Func<string?, IScreenConnection> connect, Func<IScreenDecoder> createDecoder,
         IDialogService dialogs, IUiDispatcher ui, Action<string> savePin, TimeProvider? time = null,
-        Action<bool>? saveMuted = null, Func<IAudioOutput>? createAudio = null, ILog? log = null, Action<int>? saveVolume = null)
+        Action<bool>? saveMuted = null, Func<IAudioOutput>? createAudio = null, ILog? log = null, Action<int>? saveVolume = null,
+        Action<DecodedFrame>? keepLast = null)
     {
+        _keepLast = keepLast;
         _target = target;
         _connect = connect;
         _createDecoder = createDecoder;
@@ -453,6 +457,7 @@ public sealed partial class ScreenViewerViewModel : ObservableObject, IAsyncDisp
         if (Interlocked.Exchange(ref _pending, null) is not { } frame) return;
         (PictureWidth, PictureHeight) = (frame.Width, frame.Height);
         _audio?.OnVideoShown(frame.PtsMs, _audio.Now);
+        if (_keepLast != null) _last = frame;
         FrameReady?.Invoke(frame);
     }
 
@@ -626,6 +631,7 @@ public sealed partial class ScreenViewerViewModel : ObservableObject, IAsyncDisp
     public async ValueTask DisposeAsync()
     {
         if (Interlocked.Exchange(ref _disposed, 1) == 1) return;
+        if (Interlocked.Exchange(ref _last, null) is { } last) _keepLast?.Invoke(last);
         FlushVolume(); // a level changed inside the debounce is still saved, once
         if (_input is { } input)
         {

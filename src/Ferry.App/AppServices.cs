@@ -31,6 +31,8 @@ public sealed class AppServices
     public LanDiscovery? Discovery { get; private set; }
     /// <summary>Files dropped on a device.</summary>
     internal DeviceSender? Sender { get; private init; }
+    /// <summary>Last-seen screens, in memory only.</summary>
+    internal LastScreens? LastScreens { get; private init; }
 
     /// <summary>Test hook: an extra step run during shutdown.</summary>
     internal Func<Task>? ExtraShutdownStep { get; set; }
@@ -88,6 +90,7 @@ public sealed class AppServices
                 machineInfo.LanIp is { } lan && System.Net.IPAddress.TryParse(lan, out var lanAddr) ? [lanAddr] : [],
                 settings.Server.Port, screenShared ? settings.Screen.Port : 0, identity.Value.Id),
             time, discoveryTransport);
+        var lastScreens = new LastScreens(time ?? TimeProvider.System, sites);
         var main = new MainViewModel(
             browse,
             serverVm,
@@ -97,14 +100,15 @@ public sealed class AppServices
                 showViewer(new ScreenViewerViewModel(target,
                     pin => new Ferry.Screen.Viewer.ScreenClient(target.Host, target.Port, pin, trust, identity.Value, Environment.MachineName,
                         wantAudio: audioOutput != null, wantMonitors: true, wantControl: true),
-                    decoder, dialogs, ui, savePin, saveMuted: saveMuted, createAudio: audioOutput, log: log, saveVolume: saveVolume));
+                    decoder, dialogs, ui, savePin, saveMuted: saveMuted, createAudio: audioOutput, log: log, saveVolume: saveVolume,
+                    keepLast: frame => { if (target.SiteId is { } id) lastScreens.Put(id, frame); }));
             }, ai.Connections.DropSiteAsync, discovery: discovery, ui: ui),
             new SettingsViewModel(() => settings, Save, applyTheme, ai.IsAvailable ? ai : null, dialogs, path => OpenLog(launcher, path)),
             new RemoteScreenViewModel(paths, () => settings, Save, users, ui, dialogs, log, screenSource, monitors, trust, ticker,
                 audioSource: audioSource, monitorEntries: monitorEntries, inputInjector: inputInjector, inputGuard: inputGuard),
-            m => new OverviewViewModel(m, launcher ?? NoAppLauncher.Instance, machineInfo, ui, () => settings, Save, ticker, discovery, presenceProbe, time, sender.SendAsync),
+            m => new OverviewViewModel(m, launcher ?? NoAppLauncher.Instance, machineInfo, ui, () => settings, Save, ticker, discovery, presenceProbe, time, sender.SendAsync, lastScreens),
             push, ai.IsAvailable ? ai : null);
-        self = new AppServices(paths, settings, store, main, log) { _startup = startup, Discovery = discovery, Sender = sender };
+        self = new AppServices(paths, settings, store, main, log) { _startup = startup, Discovery = discovery, Sender = sender, LastScreens = lastScreens };
         return self;
     }
 

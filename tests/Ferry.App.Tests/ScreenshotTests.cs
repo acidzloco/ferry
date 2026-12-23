@@ -201,6 +201,18 @@ public class ScreenshotTests
         try { Shoot("overview", "overview-light.png"); Shoot("overview", "overview-narrow.png", 560, 900); }
         finally { app.RequestedThemeVariant = theme; }
 
+        // Last-seen screens: made-up pictures, never a real screen.
+        var seen = services.Main.Sites!.Sites.Where(s => s.Site.Kind != Ferry.Core.Sites.SiteKind.PS5).Select(s => s.Site).ToList();
+        for (var i = 0; i < seen.Count; i++)
+        {
+            var phone = seen[i].Kind == Ferry.Core.Sites.SiteKind.Phone;
+            services.LastScreens!.Put(seen[i].Id, DemoScreen(phone ? 540 : 960, phone ? 960 : 540, i));
+        }
+        ui.RunAll();
+        Shoot("overview", "overview-pictures.png");
+        foreach (var s in seen) services.LastScreens!.Remove(s.Id);
+        ui.RunAll();
+
         // AI helpers on: the Settings section, the Overview card and one write approval popup.
         await services.Main.Ai!.SetEnabledAsync(true);
         ui.RunAll();
@@ -222,5 +234,26 @@ public class ScreenshotTests
 
         await screen.DisposeAsync();
         await services.Main.Push!.DisposeAsync();
+    }
+
+    /// <summary>A drawn desktop: a bar, two windows and some lines.</summary>
+    private static Ferry.Screen.Viewer.DecodedFrame DemoScreen(int w, int h, int n)
+    {
+        var px = new byte[w * h * 4];
+        void Fill(int x0, int y0, int x1, int y1, int rgb)
+        {
+            for (var y = Math.Max(0, y0); y < Math.Min(h, y1); y++)
+                for (var x = Math.Max(0, x0); x < Math.Min(w, x1); x++)
+                    (px[(y * w + x) * 4], px[(y * w + x) * 4 + 1], px[(y * w + x) * 4 + 2], px[(y * w + x) * 4 + 3]) = ((byte)rgb, (byte)(rgb >> 8), (byte)(rgb >> 16), 255);
+        }
+        int[] wall = [0x24506B, 0x5B3F78, 0x2F6B4F, 0x7A4B2C];
+        Fill(0, 0, w, h, wall[n % wall.Length]);
+        Fill(0, h - h / 18, w, h, 0x11161C);
+        Fill(w / 14, h / 10, w * 3 / 5, h * 4 / 5, 0xEEF2F5);
+        Fill(w / 14, h / 10, w * 3 / 5, h / 10 + h / 20, 0x3A4754);
+        for (var i = 0; i < 9; i++) Fill(w / 10, h / 5 + i * h / 16, w / 10 + w * (2 + (i * 5 + n) % 4) / 12, h / 5 + i * h / 16 + h / 60, 0x9AA7B2);
+        Fill(w * 13 / 20, h / 4, w * 19 / 20, h * 7 / 10, 0x1B232B);
+        for (var i = 0; i < 12; i++) Fill(w * 2 / 3 + i * w / 48, h * 6 / 10 - h * ((i * 7 + n * 3) % 9) / 40, w * 2 / 3 + i * w / 48 + w / 80, h * 13 / 20, 0x35D0A5);
+        return new Ferry.Screen.Viewer.DecodedFrame(0, w, h, px);
     }
 }

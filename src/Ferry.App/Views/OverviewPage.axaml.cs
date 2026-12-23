@@ -24,6 +24,7 @@ public partial class OverviewPage : UserControl
     public const double NarrowMapHeight = 240;
     private const int MaxChips = 5; // this PC and four devices
     private static readonly Size ChipSize = new(158, 50);
+    private static readonly Size PictureSize = new(190, 128);
 
     public static readonly StyledProperty<double> TileMaxWidthProperty = AvaloniaProperty.Register<OverviewPage, double>(nameof(TileMaxWidth), 250);
     /// <summary>A tile's width in the row; unlimited in the list.</summary>
@@ -66,9 +67,17 @@ public partial class OverviewPage : UserControl
     private void Attach(OverviewViewModel? vm)
     {
         if (ReferenceEquals(vm, _vm)) return;
-        if (_vm != null) _vm.Map.PropertyChanged -= OnMapChanged;
+        if (_vm != null)
+        {
+            _vm.Map.PropertyChanged -= OnMapChanged;
+            _vm.PicturesChanged -= RebuildOverlay;
+        }
         _vm = vm;
-        if (_vm != null) _vm.Map.PropertyChanged += OnMapChanged;
+        if (_vm != null)
+        {
+            _vm.Map.PropertyChanged += OnMapChanged;
+            _vm.PicturesChanged += RebuildOverlay;
+        }
         _overlayKey = "";
         RebuildOverlay();
         UpdateActive();
@@ -181,14 +190,17 @@ public partial class OverviewPage : UserControl
         var ports = vm.Map.Scene.Ports;
         var cards = vm.Devices.ToDictionary(d => d.Site.Id);
         var key = $"{MapView.Bounds.Size}|{IsWide}|" + string.Join("|", ports.Select(p =>
-            $"{p.Id}{p.Name}{p.Place}{p.At}{p.IsOnline}{(cards.TryGetValue(p.Id, out var c) ? c.GetHashCode() : 0)}"));
+            $"{p.Id}{p.Name}{p.Place}{p.At}{p.IsOnline}{(cards.TryGetValue(p.Id, out var c) ? HashCode.Combine(c, c.Picture) : 0)}"));
         if (key == _overlayKey) return;
         _overlayKey = key;
         Overlay.Children.Clear();
         var view = MapView.View;
         Point P(MapPoint m) => new(m.X * view.Scale + view.OffsetX, m.Y * view.Scale + view.OffsetY);
 
-        var chosen = IsWide ? ports.Where(p => p.IsThisDevice || p.IsOnline).Take(MaxChips).ToList() : [];
+        // This PC, then the devices with a last-seen screen (newest first, connected or not), then the connected ones.
+        var pictures = vm.WithPicture.Select(d => d.Site.Id).ToList();
+        int Rank(MapPort p) => p.IsThisDevice ? -1 : pictures.IndexOf(p.Id) is >= 0 and var i ? i : int.MaxValue;
+        var chosen = IsWide ? ports.Where(p => p.IsThisDevice || p.IsOnline || pictures.Contains(p.Id)).OrderBy(Rank).Take(MaxChips).ToList() : [];
         var avoid = new List<Rect> { new(0, 0, 330, 104), new(MapView.Bounds.Width - 300, 0, 300, 62) }; // headline and buttons
         foreach (var mark in MapLayout.Landmarks)
             avoid.Add(new Rect(P(new(mark.X, mark.Y)), new Size(mark.Width * view.Scale, mark.Height * view.Scale)));
@@ -205,7 +217,15 @@ public partial class OverviewPage : UserControl
                 avoid.Add(new Rect(r.X - 8, r.Y - 24, 16, 34)); // ferries pass here
             }
         }
-        var places = ChipLayout.Place([.. chosen.Select(p => (P(p.At), ChipSize))], MapView.Bounds.Size, avoid);
+        // A picture without room for it becomes a small card, oldest first.
+        var large = chosen.Where(p => Rank(p) is >= 0 and < int.MaxValue).Select(p => p.Id).ToList();
+        Rect?[] places;
+        while (true)
+        {
+            places = ChipLayout.Place([.. chosen.Select(p => (P(p.At), large.Contains(p.Id) ? PictureSize : ChipSize))], MapView.Bounds.Size, avoid);
+            if (large.Count == 0 || places.All(r => r != null)) break;
+            large.RemoveAt(large.Count - 1);
+        }
         for (var i = 0; i < chosen.Count; i++)
         {
             if (places[i] is not { } at) continue;
@@ -223,7 +243,7 @@ public partial class OverviewPage : UserControl
             {
                 Classes = { "chip" }, Width = at.Width, Height = at.Height, IsTabStop = false, // its port is the tab stop
                 Content = isHome ? vm.ThisPc : cards[chosen[i].Id],
-                ContentTemplate = (IDataTemplate)Resources[isHome ? "ThisPcChip" : "DeviceChip"]!,
+                ContentTemplate = (IDataTemplate)Resources[isHome ? "ThisPcChip" : large.Contains(chosen[i].Id) ? "PictureChip" : "DeviceChip"]!,
                 Command = isHome ? vm.OpenBrowseCommand : cards[chosen[i].Id].OpenCommand,
                 Tag = isHome ? null : cards[chosen[i].Id], // drop target
             };

@@ -249,7 +249,7 @@ public sealed partial class SitesViewModel : ObservableObject
         var profile = _store.Resolve(site);
         var target = new ScreenViewerTarget(site.Name, profile.Host, site.ScreenPort, site.ScreenFingerprint,
             string.IsNullOrEmpty(profile.User) ? null : profile.User, profile.Password, site.ScreenMuted,
-            Math.Clamp(site.ScreenVolume, 0, 200)); // a hand-edited file can't open the viewer outside 0–200 %
+            Math.Clamp(site.ScreenVolume, 0, 200), site.Id); // a hand-edited file can't open the viewer outside 0–200 %
         _viewScreen(target, pin => _store.UpdateScreen(site.Id, fingerprint: pin), muted => _store.UpdateScreen(site.Id, muted: muted),
             volume => _store.UpdateScreen(site.Id, volume: volume));
     }

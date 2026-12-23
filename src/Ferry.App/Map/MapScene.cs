@@ -14,8 +14,10 @@ public sealed record MapFerry(Guid Id, Guid From, Guid To, double? Progress, str
 /// <summary>Ferries left out on a route that already shows <see cref="MapLayout.MaxPerRoute"/>.</summary>
 public sealed record MapMore(Guid From, Guid To, int Count);
 
-/// <summary>Everything the map shows at one moment.</summary>
-public sealed record MapScene(IReadOnlyList<MapPort> Ports, IReadOnlyList<MapFerry> Ferries, IReadOnlyList<MapMore> More)
+/// <summary>Everything the map shows at one moment. <paramref name="Arrived"/>: files that just completed; when their ferry
+/// leaves the scene its port gets a ring (a failed or cancelled one gets none).</summary>
+public sealed record MapScene(IReadOnlyList<MapPort> Ports, IReadOnlyList<MapFerry> Ferries, IReadOnlyList<MapMore> More,
+    IReadOnlySet<Guid>? Arrived = null)
 {
     public static MapScene Empty { get; } = new([], [], []);
 }

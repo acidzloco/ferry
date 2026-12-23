@@ -38,6 +38,24 @@
       <SolidColorBrush x:Key="Ferry.RowHover" Color="#1b222a" />
       <SolidColorBrush x:Key="Ferry.RowSelected" Color="#1a2a2b" />
       <SolidColorBrush x:Key="Ferry.Overlay" Color="#cc0f1215" />
+      <SolidColorBrush x:Key="Ferry.Map.Sea1" Color="#0a181b" />
+      <SolidColorBrush x:Key="Ferry.Map.Sea2" Color="#10292d" />
+      <SolidColorBrush x:Key="Ferry.Map.Wave" Color="#17383d" />
+      <SolidColorBrush x:Key="Ferry.Map.Land" Color="#23716a" />
+      <SolidColorBrush x:Key="Ferry.Map.LandEdge" Color="#5fe3c0" />
+      <SolidColorBrush x:Key="Ferry.Map.Neighbour" Color="#13242a" />
+      <SolidColorBrush x:Key="Ferry.Map.NeighbourEdge" Color="#1e353c" />
+      <SolidColorBrush x:Key="Ferry.Map.Mark" Color="#e8f6f1" />
+      <SolidColorBrush x:Key="Ferry.Map.Route" Color="#4f8a8c" />
+      <SolidColorBrush x:Key="Ferry.Map.Ferry" Color="#f1f5f8" />
+      <SolidColorBrush x:Key="Ferry.Map.FerryBand" Color="#17807a" />
+      <SolidColorBrush x:Key="Ferry.Map.Port" Color="#f0b35a" />
+      <SolidColorBrush x:Key="Ferry.Map.PortOff" Color="#66727f" />
+      <SolidColorBrush x:Key="Ferry.Map.Gold" Color="#f0b35a" />
+      <SolidColorBrush x:Key="Ferry.Map.Text" Color="#e3f1ee" />
+      <SolidColorBrush x:Key="Ferry.Map.SeaText" Color="#4f8088" />
+      <SolidColorBrush x:Key="Ferry.Map.Halo" Color="#cc081114" />
+      <SolidColorBrush x:Key="Ferry.Map.Shade" Color="#66081417" />
     </ResourceDictionary>
     <ResourceDictionary x:Key="Light">
       <!-- FluentAvalonia navigation mapped to Style C -->
@@ -75,6 +93,24 @@
       <SolidColorBrush x:Key="Ferry.RowHover" Color="#eef2f6" />
       <SolidColorBrush x:Key="Ferry.RowSelected" Color="#e3f5ef" />
       <SolidColorBrush x:Key="Ferry.Overlay" Color="#ccf6f8fa" />
+      <SolidColorBrush x:Key="Ferry.Map.Sea1" Color="#d3e9ee" />
+      <SolidColorBrush x:Key="Ferry.Map.Sea2" Color="#e4f3f5" />
+      <SolidColorBrush x:Key="Ferry.Map.Wave" Color="#b9d9df" />
+      <SolidColorBrush x:Key="Ferry.Map.Land" Color="#7fcfba" />
+      <SolidColorBrush x:Key="Ferry.Map.LandEdge" Color="#0f9f7f" />
+      <SolidColorBrush x:Key="Ferry.Map.Neighbour" Color="#dfe6e4" />
+      <SolidColorBrush x:Key="Ferry.Map.NeighbourEdge" Color="#c6d1ce" />
+      <SolidColorBrush x:Key="Ferry.Map.Mark" Color="#0d4a40" />
+      <SolidColorBrush x:Key="Ferry.Map.Route" Color="#6d9ba3" />
+      <SolidColorBrush x:Key="Ferry.Map.Ferry" Color="#ffffff" />
+      <SolidColorBrush x:Key="Ferry.Map.FerryBand" Color="#0f7a6b" />
+      <SolidColorBrush x:Key="Ferry.Map.Port" Color="#c97a10" />
+      <SolidColorBrush x:Key="Ferry.Map.PortOff" Color="#8b98a3" />
+      <SolidColorBrush x:Key="Ferry.Map.Gold" Color="#a35d00" />
+      <SolidColorBrush x:Key="Ferry.Map.Text" Color="#12302b" />
+      <SolidColorBrush x:Key="Ferry.Map.SeaText" Color="#5b8f99" />
+      <SolidColorBrush x:Key="Ferry.Map.Halo" Color="#d9ffffff" />
+      <SolidColorBrush x:Key="Ferry.Map.Shade" Color="#66f6f8fa" />
     </ResourceDictionary>
   </ResourceDictionary.ThemeDictionaries>
   <FontFamily x:Key="Ferry.UiFont">Segoe UI Variable Display, Segoe UI, Inter</FontFamily>

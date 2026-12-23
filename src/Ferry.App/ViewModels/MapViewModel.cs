@@ -57,10 +57,8 @@ public sealed partial class MapViewModel : ObservableObject
 
     public DeviceActivity ActivityOf(Guid site) => _activity.GetValueOrDefault(site) ?? DeviceActivity.None;
 
-    /// <summary>That device is connected to this device's own server.</summary>
-    public bool HasSessionFrom(Site site) => _sessions().Any(s => IsAt(site, s.Remote.Address));
-
-    private static bool IsAt(Site site, IPAddress ip) =>
+    /// <summary>The site's saved address is <paramref name="ip"/> (a site saved by name never matches).</summary>
+    internal static bool IsAt(Site site, IPAddress ip) =>
         IPAddress.TryParse(site.ProfileWithoutSecret.Host, out var host) && NetworkClassifier.Normalize(host).Equals(NetworkClassifier.Normalize(ip));
 
     public void Refresh()

@@ -1,0 +1,93 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Ferry.App.ViewModels"
+             xmlns:map="using:Ferry.App.Map"
+             x:Class="Ferry.App.Views.DeviceTile"
+             x:DataType="vm:DeviceCardViewModel">
+  <!-- One device in the Overview's bottom row (or list, in a narrow window). -->
+  <Border Classes="card" Padding="14,12">
+    <StackPanel Spacing="8">
+      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+        <Path Classes="glyph" Classes.pc="{Binding IsPc}" Classes.ps5="{Binding IsPs5}" Classes.phone="{Binding IsPhone}"
+              Data="{Binding Glyph}" VerticalAlignment="Center" />
+        <TextBlock Grid.Column="1" Classes="cardTitle" Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                   ToolTip.Tip="{Binding Address}" />
+        <Ellipse Grid.Column="2" Width="8" Height="8" VerticalAlignment="Center" Fill="{DynamicResource Ferry.Mint}" IsVisible="{Binding IsOnline}" />
+        <Ellipse Grid.Column="2" Width="8" Height="8" VerticalAlignment="Center" Fill="{DynamicResource Ferry.Offline}" IsVisible="{Binding !IsOnline}" />
+      </Grid>
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+        <TextBlock Classes="meta" Text="{Binding StatusText}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding StatusText}" />
+        <TextBlock Grid.Column="1" Classes="meta mono" Text="{Binding SpeedText}" />
+      </Grid>
+      <Panel Height="22">
+        <map:SpeedWave Speed="{Binding Activity.BytesPerSecond}" IsVisible="{Binding !HasPush}" />
+        <TextBlock Classes="meta" IsVisible="{Binding HasPush}" Text="{Binding PushLine}" TextTrimming="CharacterEllipsis"
+                   ToolTip.Tip="{Binding PushLine}" VerticalAlignment="Center" />
+        <ProgressBar Height="3" MinHeight="3" VerticalAlignment="Bottom" Minimum="0" Maximum="100" Value="{Binding Percent}"
+                     IsVisible="{Binding HasProgress}" Foreground="{DynamicResource Ferry.Mint}" />
+      </Panel>
+      <StackPanel Orientation="Horizontal" Spacing="6">
+        <Button Classes="small" Content="Files" Command="{Binding Owner.FilesCommand}" CommandParameter="{Binding}" />
+        <Button Classes="small" Content="Screen" IsVisible="{Binding CanViewScreen}" ToolTip.Tip="View this device's screen"
+                Command="{Binding Owner.ViewScreenCommand}" CommandParameter="{Binding}" />
+        <Button Classes="small" Content="Play" IsVisible="{Binding IsPs5}" IsEnabled="{Binding CanPlay}" ToolTip.Tip="{Binding PlayTooltip}"
+                ToolTip.ShowOnDisabled="True" Command="{Binding Owner.PlayCommand}" CommandParameter="{Binding}" />
+        <Button x:Name="MoreButton" Classes="ghost small" Content="▾" Padding="10,0" ToolTip.Tip="More for this device"
+                AutomationProperties.Name="More for this device">
+          <Button.Flyout>
+            <Flyout Placement="TopEdgeAlignedLeft">
+              <StackPanel x:Name="MoreMenu" Spacing="8" Width="300">
+                <TextBlock Classes="mono meta" Text="{Binding Address}" TextTrimming="CharacterEllipsis" />
+                <Button Classes="small" Content="Play" IsVisible="{Binding HasPlay}" IsEnabled="{Binding CanPlay}" HorizontalAlignment="Stretch"
+                        ToolTip.Tip="{Binding PlayTooltip}" ToolTip.ShowOnDisabled="True"
+                        Command="{Binding Owner.PlayCommand}" CommandParameter="{Binding}" />
+                <!-- 2+ PS5 remote-play apps installed: pick which one Play starts (only the installed ones) -->
+                <StackPanel Spacing="4" IsVisible="{Binding HasPlayMenu}">
+                  <TextBlock Classes="meta" Text="Play starts" />
+                  <ItemsControl ItemsSource="{Binding PlayOptions}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:PlayOptionViewModel">
+                        <Button Classes="ghost small" HorizontalAlignment="Stretch" Content="{Binding Text}" Command="{Binding ChooseCommand}" />
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+                <Button Classes="small" Content="RustDesk" IsVisible="{Binding HasRustDesk}" HorizontalAlignment="Stretch"
+                        ToolTip.Tip="Remote desktop with RustDesk" Command="{Binding Owner.LaunchRustDeskCommand}" CommandParameter="{Binding}" />
+                <!-- PS5 push: staged files go to the console when it is on -->
+                <Border x:Name="PushPanel" IsVisible="{Binding HasPush}" Background="{DynamicResource Ferry.LineInner}" CornerRadius="10" Padding="10,8">
+                  <StackPanel Spacing="6">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                      <TextBlock x:Name="PushLineText" Classes="meta" Text="{Binding PushLine}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                      <CheckBox x:Name="PushToggle" Grid.Column="1" Content="Push" IsChecked="{Binding PushOn}"
+                                ToolTip.Tip="Send staged files to this PS5 when it is on" />
+                    </Grid>
+                    <ItemsControl ItemsSource="{Binding Held}" IsVisible="{Binding HasHeld}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:HeldFileViewModel">
+                          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" Margin="0,2">
+                            <TextBlock Classes="meta" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                       Text="{Binding Name, StringFormat='{}{0} — upload stopped part-way'}"
+                                       ToolTip.Tip="Held until the upload to Ferry's server finishes" />
+                            <Button Grid.Column="1" Classes="ghost small" Content="Push anyway" CommandParameter="{Binding}"
+                                    Command="{Binding Card.Owner.PushAnywayCommand}" />
+                          </Grid>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <Button Classes="ghost small" Content="Open staging folder" HorizontalAlignment="Stretch"
+                            Command="{Binding Owner.OpenStagingFolderCommand}" CommandParameter="{Binding}" />
+                    <Button Classes="ghost small" Content="Rescan now" HorizontalAlignment="Stretch" ToolTip.Tip="Look at the staging folder and the PS5 now"
+                            Command="{Binding Owner.RescanNowCommand}" CommandParameter="{Binding}" />
+                  </StackPanel>
+                </Border>
+                <Button Classes="ghost small" Content="Edit device" HorizontalAlignment="Stretch"
+                        Command="{Binding Owner.EditSiteCommand}" CommandParameter="{Binding}" />
+              </StackPanel>
+            </Flyout>
+          </Button.Flyout>
+        </Button>
+      </StackPanel>
+    </StackPanel>
+  </Border>
+</UserControl>

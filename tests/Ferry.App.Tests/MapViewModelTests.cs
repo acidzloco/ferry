@@ -113,7 +113,6 @@ public class MapViewModelTests
         Assert.Equal((w.Rig.Id, Guid.Empty), scene.Ferries.Where(f => f.Label == "receiving").Select(f => (f.From, f.To)).Single());
         Assert.Equal((Guid.Empty, w.Rig.Id), scene.Ferries.Where(f => f.Label == "sending").Select(f => (f.From, f.To)).Single());
         Assert.Equal("Under way", w.Map.Headline);
-        Assert.True(w.Map.HasSessionFrom(w.Rig));
     }
 
     [Fact]

@@ -33,6 +33,9 @@ public static class MapLayout
         new("Sibu", Project(111.82, 2.30)),
     ];
 
+    /// <summary>KLCC and Gunung Kinabalu as drawn on the built-in map: cards stay off them.</summary>
+    public static IReadOnlyList<(double X, double Y, double Width, double Height)> Landmarks { get; } = [(134, 310, 24, 36), (872, 184, 42, 26)];
+
     /// <summary>Longitude/latitude to map space; the same projection as tools/make_malaysia_map.py.</summary>
     private static MapPoint Project(double lon, double lat) => new(36 + (lon - 99.4) * 49.5, 130 + (7.5 - lat) * 49.5);
 
@@ -81,8 +84,14 @@ public static class MapLayout
     /// <summary>Fills the whole control, cutting what doesn't fit (PC).</summary>
     public static MapView Cover(double w, double h) => Centred(Math.Max(w / Width, h / Height), w, h);
 
-    /// <summary>All of Malaysia across the width (phone).</summary>
-    public static MapView FitWidth(double w, double h) => Centred(w / Width, w, h);
+    /// <summary>All of Malaysia across the width (phone, narrow window). When the height cuts something, Malaysia itself
+    /// (not the picture) is in the middle.</summary>
+    public static MapView FitWidth(double w, double h)
+    {
+        var scale = w / Width;
+        return h >= Height * scale ? Centred(scale, w, h) : new(scale, 0, Math.Clamp(h / 2 - LandMiddle * scale, h - Height * scale, 0));
+    }
+    private const double LandMiddle = 280;
 
     private static MapView Centred(double scale, double w, double h) => new(scale, (w - Width * scale) / 2, (h - Height * scale) / 2);
 

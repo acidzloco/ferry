@@ -164,6 +164,7 @@ public class ScreenshotTests
             decoder: () => new FakeDecoder(), showViewer: _ => { }, machine: DemoMachine,
             pushPreflight: (_, _, _) => Task.FromResult(Ferry.Core.Push.PreflightResult.Offline), // never touches the network
             createMcpPipe: _ => new NoPipe(), processes: new NoProcesses(), // no real pipe is ever created
+            presenceProbe: (_, _, _) => Task.FromResult(true),
             mcpShimPath: @"C:\Program Files\Ferry\ferry-mcp.exe"); // never this PC's real build folder
         var screen = services.Main.Screen!;
         screen.ConfigureOptions = o => { o.Port = 0; o.BindAddress = System.Net.IPAddress.Loopback; }; // never listens on the LAN
@@ -180,11 +181,13 @@ public class ScreenshotTests
         for (var i = 0; i < 600 && card.PushLine != "PS5 offline — 2 waiting"; i++) { await Task.Delay(50); ui.RunAll(); }
         Assert.Equal("PS5 offline — 2 waiting", card.PushLine);
         await services.Main.Browse.Queue.TickAsync(); // the transfer list shows Push's two files
+        await services.Main.Overview.DevicePresence.CheckNowAsync(); // the made-up devices "answer"
+        ui.RunAll();
         // One window per page, opened on that page: the sidebar's selection bar has no animation to catch mid-way.
-        void Shoot(string key, string file, int height = 800)
+        void Shoot(string key, string file, int height = 800, int width = 1280)
         {
             services.Main.Go(key);
-            var w = new MainWindow { DataContext = services.Main, Width = 1280, Height = height };
+            var w = new MainWindow { DataContext = services.Main, Width = width, Height = height };
             w.Show();
             Settle();
             w.CaptureRenderedFrame()?.Save(Path.Combine(outDir, file), Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
@@ -195,7 +198,7 @@ public class ScreenshotTests
         var app = Avalonia.Application.Current!;
         var theme = app.RequestedThemeVariant;
         app.RequestedThemeVariant = ThemeVariant.Light;
-        try { Shoot("overview", "overview-light.png"); }
+        try { Shoot("overview", "overview-light.png"); Shoot("overview", "overview-narrow.png", 560, 900); }
         finally { app.RequestedThemeVariant = theme; }
 
         // AI helpers on: the Settings section, the Overview card and one write approval popup.

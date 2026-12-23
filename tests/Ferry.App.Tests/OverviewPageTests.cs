@@ -33,9 +33,13 @@ public class OverviewPageTests
         var window = Show(w);
         var page = window.GetVisualDescendants().OfType<OverviewPage>().Single();
         var texts = Texts(page).ToList();
-        Assert.Contains("Your devices", texts);
+        Assert.Contains("Calm", texts);
         Assert.Contains("RIG-4090", texts);
         Assert.Contains("Server off", texts);
+        Assert.DoesNotContain("PS5", texts); // nothing answers: only this PC is in the row
+        Named<Button>(page, "NotConnectedButton").Command!.Execute(null);
+        Dispatcher.UIThread.RunJobs();
+        texts = Texts(page).ToList();
         foreach (var name in new[] { "Rig", "PS5", "Phone" }) Assert.Contains(name, texts);
         Assert.Contains("AI helpers are off", texts);
         window.Close();
@@ -52,6 +56,110 @@ public class OverviewPageTests
         window.Close();
     }
 
+    private static async Task<MainWindow> ShowAlive(OverviewViewModelTests.World w, double width = 1280, double height = 800)
+    {
+        foreach (var s in w.Store.Sites) w.Alive.Add(s.ProfileWithoutSecret.Host);
+        await w.Overview.DevicePresence.CheckNowAsync();
+        return Show(w, width, height);
+    }
+
+    [AvaloniaFact]
+    public async Task Every_device_has_a_port_button_and_the_connected_ones_a_card_on_the_map()
+    {
+        using var w = new OverviewViewModelTests.World(OverviewViewModelTests.SeedThree);
+        var window = await ShowAlive(w);
+        var overlay = Named<Canvas>(window, "Overlay");
+        var ports = overlay.Children.OfType<Button>().Where(b => b.Classes.Contains("port")).ToList();
+        Assert.Equal(["Phone, Labuan, connected", "PS5, Kuching, not connected", "Rig, Kota Kinabalu, connected", "RIG-4090, Kuantan, this PC"],
+            ports.Select(b => Avalonia.Automation.AutomationProperties.GetName(b)!).Order(StringComparer.OrdinalIgnoreCase));
+        Assert.All(ports, b => Assert.True(b.IsTabStop && b.Focusable));
+        var chips = overlay.Children.OfType<Button>().Where(b => b.Classes.Contains("chip")).ToList();
+        Assert.Equal(3, chips.Count);
+        for (var i = 0; i < chips.Count; i++)
+            for (var j = i + 1; j < chips.Count; j++) Assert.False(chips[i].Bounds.Intersects(chips[j].Bounds));
+        var area = new Rect(overlay.Bounds.Size);
+        Assert.All(chips, c => Assert.True(area.Contains(c.Bounds)));
+        var view = Named<Ferry.App.Map.FerryMapControl>(window, "MapView").View;
+        var klcc = new Rect(134 * view.Scale + view.OffsetX, 312 * view.Scale + view.OffsetY, 24 * view.Scale, 32 * view.Scale);
+        Assert.All(chips, c => Assert.False(c.Bounds.Intersects(klcc)));
+        chips.Single(c => c.Content is Ferry.App.ViewModels.DeviceCardViewModel { Name: "Rig" }).Command!.Execute(null);
+        Assert.Equal("192.168.1.31", Assert.Single(w.Viewed).Host);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void Devices_are_checked_only_while_the_page_is_in_sight()
+    {
+        using var w = new OverviewViewModelTests.World(OverviewViewModelTests.SeedThree);
+        Assert.False(w.Overview.DevicePresence.IsActive);
+        var window = Show(w);
+        Assert.True(w.Overview.DevicePresence.IsActive);
+        window.WindowState = WindowState.Minimized;
+        Assert.False(w.Overview.DevicePresence.IsActive);
+        window.WindowState = WindowState.Normal;
+        Assert.True(w.Overview.DevicePresence.IsActive);
+        w.Main.Go("settings");
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(w.Overview.DevicePresence.IsActive);
+        window.Close();
+        Assert.False(w.Overview.DevicePresence.IsActive);
+    }
+
+    [AvaloniaFact]
+    public async Task A_narrow_window_has_a_small_map_and_a_list()
+    {
+        using var w = new OverviewViewModelTests.World(OverviewViewModelTests.SeedThree);
+        var window = await ShowAlive(w, 900, 560);
+        var map = window.GetVisualDescendants().OfType<Ferry.App.Map.FerryMapControl>().Single();
+        Assert.True(map.FitWidthMode);
+        Assert.Equal(OverviewPage.NarrowMapHeight, map.Bounds.Height);
+        var add = Named<Button>(window, "AddButton");
+        var addArea = new Rect(add.TranslatePoint(default, map)!.Value, add.Bounds.Size);
+        Assert.All(Named<Canvas>(window, "Overlay").Children.OfType<Button>(), p => Assert.False(p.Bounds.Intersects(addArea)));
+        Assert.DoesNotContain(Named<Canvas>(window, "Overlay").Children.OfType<Button>(), b => b.Classes.Contains("chip"));
+        var tiles = window.GetVisualDescendants().OfType<DeviceTile>().ToList();
+        Assert.Equal(2, tiles.Count);
+        Assert.True(tiles[1].TranslatePoint(default, window)!.Value.Y > tiles[0].TranslatePoint(default, window)!.Value.Y);
+        window.Width = 1280;
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(map.FitWidthMode);
+        Assert.Equal(250, window.GetVisualDescendants().OfType<DeviceTile>().First().Bounds.Width);
+        window.Close();
+    }
+
+    /// <summary>Opens a tile's ▾ menu and gives its content.</summary>
+    private static StackPanel OpenMenu(Control page, string device)
+    {
+        var tile = page.GetVisualDescendants().OfType<DeviceTile>().Single(t => ((Ferry.App.ViewModels.DeviceCardViewModel)t.DataContext!).Name == device);
+        var more = Named<Button>(tile, "MoreButton");
+        more.Flyout!.ShowAt(more);
+        Dispatcher.UIThread.RunJobs();
+        return (StackPanel)((Flyout)more.Flyout).Content!;
+    }
+
+    [AvaloniaFact]
+    public async Task The_menu_keeps_everything_the_old_cards_had()
+    {
+        using var w = new OverviewViewModelTests.World(OverviewViewModelTests.SeedThree);
+        w.Launcher.Installed[Ferry.App.Services.LaunchApp.Moonlight] = @"C:\Apps\Moonlight.exe";
+        w.Launcher.Installed[Ferry.App.Services.LaunchApp.RustDesk] = @"C:\Apps\RustDesk.exe";
+        w.Launcher.Installed[Ferry.App.Services.LaunchApp.ChiakiNg] = @"C:\Apps\chiaki.exe";
+        w.Launcher.Installed[Ferry.App.Services.LaunchApp.PxPlay] = @"C:\Apps\PXPlay.exe";
+        w.Overview.Refresh();
+        w.Overview.ShowNotConnected = true;
+        var window = await ShowAlive(w);
+        Button In(Control menu, string text) => menu.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == text && b.IsEffectivelyVisible);
+        var rig = OpenMenu(window, "Rig");
+        In(rig, "Play").Command!.Execute(In(rig, "Play").CommandParameter);
+        In(rig, "RustDesk").Command!.Execute(In(rig, "RustDesk").CommandParameter);
+        Assert.Equal([@"C:\Apps\Moonlight.exe", @"C:\Apps\RustDesk.exe"], w.Launcher.Launched);
+        Assert.NotNull(In(rig, "Edit device").Command);
+        var ps5 = OpenMenu(window, "PS5");
+        In(ps5, "PXPlay").Command!.Execute(null);
+        Assert.Equal(Ferry.App.Services.Ps5Launcher.PxPlay, w.Settings.Ps5PlayApp);
+        window.Close();
+    }
+
     [AvaloniaFact]
     public void Overview_fits_the_minimum_window()
     {
@@ -60,6 +168,7 @@ public class OverviewPageTests
             OverviewViewModelTests.SeedThree(s);
             s.Save(new string('W', 60), new ConnectionProfile("192.168.1.99", 2121, Protocol.Ftp, "u"));
         });
+        w.Overview.ShowNotConnected = true;
         var window = Show(w, 900, 560);
         var page = window.GetVisualDescendants().OfType<OverviewPage>().Single();
         var pageRight = page.Bounds.Width;
@@ -93,17 +202,19 @@ public class OverviewPageTests
         {
             w.Push!.OnServerWrite(new Ferry.Core.Server.FileWriteEvent(staged!, Ferry.Core.Server.FileWriteStage.Incomplete));
             w.Overview.Refresh();
+            w.Overview.ShowNotConnected = true;
             var window = Show(w, 900, 560);
             var page = window.GetVisualDescendants().OfType<OverviewPage>().Single();
-            var panel = page.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "PushPanel" && b.IsEffectivelyVisible);
+            Assert.Contains("Push off", Texts(page)); // on the tile itself
+            var menu = OpenMenu(page, "PS5");
+            var panel = menu.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "PushPanel" && b.IsEffectivelyVisible);
             Assert.Contains("Push off", Texts(panel));
             Assert.Contains(panel.GetVisualDescendants().OfType<Button>(), b => b.Content as string == "Push anyway" && b.IsEffectivelyVisible);
-            var pageRight = page.Bounds.Width;
             foreach (var c in panel.GetVisualDescendants().OfType<Control>().Where(c => c is Button or CheckBox && c.IsEffectivelyVisible))
             {
                 var label = (c as ContentControl)?.Content;
                 Assert.True(c.Bounds.Width + 0.5 >= c.DesiredSize.Width, $"'{label}' is squeezed");
-                Assert.True(c.TranslatePoint(new Point(c.Bounds.Width, 0), page)!.Value.X <= pageRight + 0.5, $"'{label}' runs off the page");
+                Assert.True(c.TranslatePoint(new Point(c.Bounds.Width, 0), menu)!.Value.X <= menu.Bounds.Width + 0.5, $"'{label}' runs off the menu");
             }
             window.Close();
         }

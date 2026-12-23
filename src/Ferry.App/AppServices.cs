@@ -45,7 +45,8 @@ public sealed class AppServices
         Ferry.Core.Ai.IProcessInfo? processes = null, TimeProvider? time = null, string? mcpShimPath = null,
         Func<IReadOnlyList<Ferry.Screen.Protocol.MonitorEntry>>? monitorEntries = null,
         Func<Ferry.Screen.Host.IInputInjector>? inputInjector = null, Ferry.Screen.Host.IHostInputGuard? inputGuard = null,
-        Func<Ferry.Core.Discovery.IMdnsTransport>? discoveryTransport = null)
+        Func<Ferry.Core.Discovery.IMdnsTransport>? discoveryTransport = null,
+        Func<string, int, CancellationToken, Task<bool>>? presenceProbe = null)
     {
         time ??= TimeProvider.System;
         log ??= new FileLog(paths.Logs);
@@ -96,7 +97,7 @@ public sealed class AppServices
             new SettingsViewModel(() => settings, Save, applyTheme, ai.IsAvailable ? ai : null, dialogs, path => OpenLog(launcher, path)),
             new RemoteScreenViewModel(paths, () => settings, Save, users, ui, dialogs, log, screenSource, monitors, trust, ticker,
                 audioSource: audioSource, monitorEntries: monitorEntries, inputInjector: inputInjector, inputGuard: inputGuard),
-            m => new OverviewViewModel(m, launcher ?? NoAppLauncher.Instance, machine ?? MachineInfo.Detect(), ui, () => settings, Save),
+            m => new OverviewViewModel(m, launcher ?? NoAppLauncher.Instance, machineInfo, ui, () => settings, Save, ticker, discovery, presenceProbe, time),
             push, ai.IsAvailable ? ai : null);
         self = new AppServices(paths, settings, store, main, log) { _startup = startup, Discovery = discovery };
         return self;
@@ -174,6 +175,7 @@ public sealed class AppServices
             await Bounded.RunAsync("disconnect", () => browse.DisconnectCommand.ExecuteAsync(null), Left(), Log);
         if (ExtraShutdownStep is { } extra) await Bounded.RunAsync("extra step", extra, Left(), Log);
         // Push pauses its file (resumed with APPE next start) and lets go of each PS5.
+        Main.Overview?.DevicePresence.Dispose();
         if (Discovery != null) await Bounded.RunAsync("stop discovery", () => { Discovery.Dispose(); return Task.CompletedTask; }, Left(), Log);
         if (Main.Ai is { } ai) await Bounded.RunAsync("stop AI helpers", () => ai.DisposeAsync().AsTask(), Left(), Log);
         if (Main.Push is { } push) await Bounded.RunAsync("stop push", () => push.DisposeAsync().AsTask(), Left(), Log);

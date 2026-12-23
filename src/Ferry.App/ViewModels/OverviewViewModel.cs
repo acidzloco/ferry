@@ -42,16 +42,19 @@ public sealed class ThisPcViewModel(MainViewModel main, MachineInfo machine) : O
 /// <summary>One saved site as a device card.</summary>
 public sealed partial class DeviceCardViewModel : ObservableObject
 {
-    internal DeviceCardViewModel(Site site, bool canViewScreen, LaunchApp? play, string? playPath, bool online, string? rustDeskPath = null,
+    /// <summary>The page's commands (menus open in a popup, where the page can't be found by walking up).</summary>
+    public OverviewViewModel Owner { get; }
+
+    internal DeviceCardViewModel(OverviewViewModel owner, Site site, bool canViewScreen, LaunchApp? play, string? playPath, string? rustDeskPath = null,
         IReadOnlyList<PlayOptionViewModel>? playOptions = null)
     {
+        Owner = owner;
         Site = site;
         CanViewScreen = canViewScreen;
         PlayApp = play;
         PlayPath = playPath;
         RustDeskPath = rustDeskPath;
         PlayOptions = playOptions ?? [];
-        IsOnline = online;
     }
 
     public Site Site { get; }
@@ -80,8 +83,26 @@ public sealed partial class DeviceCardViewModel : ObservableObject
         _ => "M4,5 H20 V19 H4 Z M4,9 H20",
     });
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(StatusText))] public partial bool IsOnline { get; set; }
-    public string StatusText => IsOnline ? "Connected" : "Saved · not connected";
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(StatusText), nameof(IsOnline))] public partial Presence Presence { get; set; }
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(StatusText), nameof(HasProgress), nameof(Percent), nameof(SpeedText), nameof(IsMoving))]
+    public partial DeviceActivity Activity { get; set; } = DeviceActivity.None;
+
+    public bool IsOnline => Presence == Presence.Connected;
+    /// <summary>What it is doing, or else whether it is there.</summary>
+    public string StatusText => Activity.Text.Length > 0 ? Activity.Text : Presence switch
+    {
+        Presence.Connected => "Connected",
+        Presence.Offline => "Not answering",
+        _ => "Saved · not connected",
+    };
+    public bool IsMoving => Activity.Running > 0;
+    public bool HasProgress => Activity.Progress != null;
+    public double Percent => (Activity.Progress ?? 0) * 100;
+    public string SpeedText => Activity.BytesPerSecond >= 1 ? Format.Speed(Activity.BytesPerSecond) : "";
+
+    /// <summary>The device's picture or port was clicked: its screen when it has one, else its files.</summary>
+    [RelayCommand]
+    private void Open() => (CanViewScreen ? Owner.ViewScreenCommand : Owner.FilesCommand).Execute(this);
 
     internal LaunchApp? PlayApp { get; }
     internal string? PlayPath { get; }
@@ -185,8 +206,12 @@ public sealed partial class OverviewViewModel : ObservableObject
     private static readonly LaunchApp[] Ps5LauncherOrder = [LaunchApp.ChiakiNg, LaunchApp.OrbitPlay, LaunchApp.PxPlay, LaunchApp.PsRemotePlay];
     private static readonly LaunchApp[] Ps5AutoOrder = [LaunchApp.ChiakiNg, LaunchApp.PxPlay, LaunchApp.PsRemotePlay, LaunchApp.OrbitPlay];
 
+    /// <param name="ticker">Moves the map; null = it changes only with <see cref="Refresh"/> (tests).</param>
+    /// <param name="discovery">Ferry hosts seen on the LAN count as connected.</param>
+    /// <param name="probe">The "is it there" check (tests pass a fake: no network).</param>
     public OverviewViewModel(MainViewModel main, IAppLauncher launcher, MachineInfo machine, IUiDispatcher? ui = null,
-        Func<AppSettings>? settings = null, Action<AppSettings>? save = null)
+        Func<AppSettings>? settings = null, Action<AppSettings>? save = null, ITicker? ticker = null, LanDiscovery? discovery = null,
+        Func<string, int, CancellationToken, Task<bool>>? probe = null, TimeProvider? time = null)
     {
         _main = main;
         _launcher = launcher;
@@ -195,6 +220,15 @@ public sealed partial class OverviewViewModel : ObservableObject
         _save = save ?? (_ => { });
         if (main.Push != null) main.Push.Changed += OnPushChanged; // any thread
         ThisPc = new ThisPcViewModel(main, machine);
+        IReadOnlyList<Site> Saved() => _saved;
+        DevicePresence = new DevicePresence(Saved, InUse, PushSees, () => discovery?.Hosts ?? [], time ?? TimeProvider.System, probe);
+        _saved = SavedSites();
+        ticker ??= new NoTicker();
+        Map = new MapViewModel(machine.Name, false, Saved, () => _main.Browse?.Queue.LiveItems() ?? [],
+            () => _main.Server?.LiveSessions ?? [], DevicePresence.Of, ticker);
+        ticker.Tick += UpdateDevices;
+        DevicePresence.Changed += OnPresenceChanged;
+        if (discovery != null) discovery.Changed += OnPresenceChanged;
         if (main.Server != null) main.Server.PropertyChanged += (_, _) => ThisPc.Changed();
         if (main.Screen != null) main.Screen.PropertyChanged += (_, _) => ThisPc.Changed();
         if (main.Sites != null) main.Sites.Sites.CollectionChanged += (_, _) => Refresh();
@@ -232,9 +266,81 @@ public sealed partial class OverviewViewModel : ObservableObject
     public ObservableCollection<DeviceCardViewModel> Devices { get; } = [];
     public bool HasDevices => Devices.Count > 0;
 
+    // ---- the map and who is alive ----
+
+    private sealed class NoTicker : ITicker { public event Action Tick { add { } remove { } } }
+
+    // A copy the background check can read while the Sites page changes its list on the UI thread.
+    private volatile IReadOnlyList<Site> _saved = [];
+
+    public MapViewModel Map { get; }
+    /// <summary>Which devices answer. The page switches it on while it is shown.</summary>
+    public DevicePresence DevicePresence { get; }
+
+    /// <summary>The bottom row: devices that are alive now, then (when asked for) the rest.</summary>
+    public ObservableCollection<DeviceCardViewModel> Shown { get; } = [];
+    public IEnumerable<DeviceCardViewModel> Connected => Devices.Where(d => d.IsOnline);
+    public IEnumerable<DeviceCardViewModel> NotConnected => Devices.Where(d => !d.IsOnline);
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(NotConnectedText))] public partial bool ShowNotConnected { get; set; }
+    public bool HasNotConnected => NotConnected.Any();
+    public string NotConnectedText => $"{NotConnected.Count()} not connected {(ShowNotConnected ? "▾" : "▸")}";
+
+    partial void OnShowNotConnectedChanged(bool value) => UpdateDevices();
+
+    [RelayCommand]
+    private void ToggleNotConnected() => ShowNotConnected = !ShowNotConnected;
+
+    private IReadOnlyList<Site> SavedSites() => [.. (_main.Sites?.Sites ?? []).Select(r => r.Site)];
+
+    private bool InUse(Guid id) => _main.Browse?.Connection is { IsConnected: true } c && c.SiteId == id
+        || _saved.FirstOrDefault(s => s.Id == id) is { } site && _main.Server?.LiveSessions.Any(s => MapViewModel.IsAt(site, s.Remote.Address)) == true;
+
+    /// <summary>What Push knows about a PS5. "All sent" and "Off" say nothing about it being on now.</summary>
+    private bool? PushSees(Guid id) => _main.Push?.For(id)?.Status switch
+    {
+        PushStatus.Pushing or PushStatus.LoginRefused or PushStatus.TargetProblem => true,
+        PushStatus.Offline or PushStatus.NotAnswering => false,
+        _ => null,
+    };
+
+    private void OnPresenceChanged()
+    {
+        if (_ui == null) UpdateAll();
+        else _ui.Post(UpdateAll);
+    }
+
+    private void UpdateAll()
+    {
+        Map.Refresh();
+        UpdateDevices();
+    }
+
+    private void UpdateDevices()
+    {
+        foreach (var card in Devices)
+        {
+            card.Presence = DevicePresence.Of(card.Site.Id);
+            card.Activity = Map.ActivityOf(card.Site.Id);
+        }
+        List<DeviceCardViewModel> shown = [.. Connected, .. ShowNotConnected ? NotConnected : []];
+        if (!shown.SequenceEqual(Shown))
+        {
+            for (var i = Shown.Count - 1; i >= 0; i--) if (!shown.Contains(Shown[i])) Shown.RemoveAt(i);
+            for (var i = 0; i < shown.Count; i++)
+            {
+                var at = Shown.IndexOf(shown[i]);
+                if (at < 0) Shown.Insert(i, shown[i]);
+                else if (at != i) Shown.Move(at, i);
+            }
+        }
+        OnPropertyChanged(nameof(HasNotConnected));
+        OnPropertyChanged(nameof(NotConnectedText));
+    }
+
     /// <summary>Rebuilds the cards (sites changed, or an app was installed).</summary>
     public void Refresh()
     {
+        _saved = SavedSites();
         Devices.Clear();
         foreach (var row in _main.Sites?.Sites ?? [])
         {
@@ -257,8 +363,7 @@ public sealed partial class OverviewViewModel : ObservableObject
                 playPath = null;
             }
             var rustDesk = row.Site.Kind == SiteKind.PC ? _launcher.Find(LaunchApp.RustDesk) : null;
-            var card = new DeviceCardViewModel(row.Site, row.CanViewScreen, play, playPath,
-                IsConnectedTo(row.Site), rustDesk, playOptions);
+            var card = new DeviceCardViewModel(this, row.Site, row.CanViewScreen, play, playPath, rustDesk, playOptions);
             if (card.IsPs5)
             {
                 var id = card.Site.Id;
@@ -268,6 +373,7 @@ public sealed partial class OverviewViewModel : ObservableObject
             Devices.Add(card);
         }
         OnPropertyChanged(nameof(HasDevices));
+        UpdateAll();
     }
 
     /// <summary>What a PS5 card's Play starts: the saved choice when that app is installed, else the Auto order;
@@ -344,13 +450,9 @@ public sealed partial class OverviewViewModel : ObservableObject
         if (held != null) PushFor(held.Card)?.PushAnyway(held.Name);
     }
 
-    private bool IsConnectedTo(Site site) =>
-        _main.Browse?.Connection is { IsConnected: true } c && c.SiteId == site.Id;
-
     private void OnConnectionChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName != nameof(ConnectionViewModel.IsConnected)) return;
-        foreach (var card in Devices) card.IsOnline = IsConnectedTo(card.Site);
+        if (e.PropertyName == nameof(ConnectionViewModel.IsConnected)) UpdateAll();
     }
 
     private SiteRowViewModel? Row(DeviceCardViewModel? card) =>
@@ -363,6 +465,10 @@ public sealed partial class OverviewViewModel : ObservableObject
         _main.Go("browse");
         _main.Sites!.ConnectCommand.Execute(row);
     }
+
+    [RelayCommand]
+    private Task EditSiteAsync(DeviceCardViewModel? card) =>
+        Row(card) is { } row ? _main.Sites!.EditCommand.ExecuteAsync(row) : Task.CompletedTask;
 
     [RelayCommand]
     private void ViewScreen(DeviceCardViewModel? card)

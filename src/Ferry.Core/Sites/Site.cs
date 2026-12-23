@@ -7,8 +7,8 @@ public enum SiteKind { PC, PS5, Phone, Other }
 
 public static class SiteKinds
 {
-    /// <summary>Whether a Ferry remote-screen host can run there (not on a PS5 or a phone).</summary>
-    public static bool HasScreen(SiteKind kind) => kind is SiteKind.PC or SiteKind.Other;
+    /// <summary>Whether a Ferry remote-screen host can run there (a PC, or a phone since 0.13; not a PS5).</summary>
+    public static bool HasScreen(SiteKind kind) => kind is not SiteKind.PS5;
 }
 
 /// <summary>A saved connection. The password lives in the platform secret store, never here.</summary>

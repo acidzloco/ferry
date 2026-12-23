@@ -123,7 +123,7 @@ public sealed partial class FilesViewModel : ObservableObject, IBackTarget
         Remote.Selected.Clear();
     }
 
-    /// <summary>Back on Files: ends multi-select first, then goes up one folder. False at the top (the shell goes to Sites).</summary>
+    /// <summary>Back on Files: ends multi-select first, then goes up one folder. False at the top (the shell goes to Home).</summary>
     public bool GoUp()
     {
         if (SelectMode)
@@ -139,7 +139,7 @@ public sealed partial class FilesViewModel : ObservableObject, IBackTarget
 
     bool IBackTarget.GoBack() => GoUp();
 
-    /// <summary>Browse from Sites: connects and shows the site's folder.</summary>
+    /// <summary>A device was tapped on Home: connects and shows the site's folder.</summary>
     public async Task OpenSiteAsync(Site site)
     {
         Error = null;
@@ -159,7 +159,7 @@ public sealed partial class FilesViewModel : ObservableObject, IBackTarget
     {
         var paths = Phone.Selected.Select(e => e.FullPath).Where(p => p.Length > 0).ToList();
         EndSelect();
-        if (Connection.Queue is not { } q) { Error = "Open a site first (Sites → Browse)."; return; }
+        if (Connection.Queue is not { } q) { Error = "Open a device first: tap it on Home."; return; }
         if (paths.Count == 0) return;
         var remoteDir = Remote.Path.Length == 0 ? "/" : Remote.Path;
         var fs = _phoneFiles();
@@ -183,7 +183,7 @@ public sealed partial class FilesViewModel : ObservableObject, IBackTarget
     {
         var entries = Remote.Selected.ToList();
         EndSelect();
-        if (Connection.Queue is not { } q) { Error = "Open a site first (Sites → Browse)."; return; }
+        if (Connection.Queue is not { } q) { Error = "Open a device first: tap it on Home."; return; }
         if (entries.Count == 0) return;
         var localDir = Phone.Path.Length > 0 ? Phone.Path : _defaultDownloadRoot() ?? _phoneFiles().Roots.FirstOrDefault()?.Path;
         if (localDir == null) { Error = "Add a phone folder first (Files → Phone → Add folder…)."; return; }

@@ -12,6 +12,7 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Ferry.App.Tests" />
+    <InternalsVisibleTo Include="Ferry.Mobile.Tests" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia" Version="12.2.2" />

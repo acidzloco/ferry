@@ -5,7 +5,7 @@ using Ferry.Mobile.Services;
 
 namespace Ferry.Mobile.ViewModels;
 
-public enum MobileTab { Sites, Files, Queue, Settings }
+public enum MobileTab { Home, Files, Queue, Settings }
 
 /// <summary>A page that handles Back itself first (Files: up one folder). False = it has nowhere to go back to.</summary>
 public interface IBackTarget
@@ -15,24 +15,35 @@ public interface IBackTarget
 
 /// <summary>
 /// The phone shell: four tabs, the full-screen viewer overlay and the Back rules — an open sheet is cancelled; the viewer
-/// closes (its session says Bye); Files goes up one folder; any other tab goes to Sites; on Sites Android finishes the app.
+/// closes (its session says Bye); Files goes up one folder; the full-screen map closes;
+/// any other tab goes to Home; on Home Android finishes the app.
 /// Back never waits on the network.
 /// </summary>
 public sealed partial class ShellViewModel(MobileDialogService dialogs, IPlatform platform) : ObservableObject
 {
     public MobileDialogService Dialogs { get; } = dialogs;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(CurrentPage), nameof(IsSites), nameof(IsFiles), nameof(IsQueue), nameof(IsSettings))]
-    public partial MobileTab Tab { get; set; } = MobileTab.Sites;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CurrentPage), nameof(IsHome), nameof(IsFiles), nameof(IsQueue), nameof(IsSettings))]
+    public partial MobileTab Tab { get; set; } = MobileTab.Home;
 
     /// <summary>The screen viewer while it is open (covers the tabs); null otherwise.</summary>
     [ObservableProperty, NotifyPropertyChangedFor(nameof(HasOverlay))] public partial object? Overlay { get; private set; }
-    public bool HasOverlay => Overlay != null;
+    /// <summary>The map over the whole screen while it is open; null otherwise.</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasOverlay))] public partial object? FullMap { get; set; }
+    /// <summary>The tabs are covered.</summary>
+    public bool HasOverlay => Overlay != null || FullMap != null;
+
+    /// <summary>Ferry is on screen (not in the background).</summary>
+    [ObservableProperty] public partial bool IsForeground { get; private set; } = true;
+    public void OnForegrounded() => IsForeground = true;
+
+    /// <summary>Home's own Back handling: the full-screen map (set by the composition).</summary>
+    public IBackTarget? HomeBack { get; set; }
 
     /// <summary>The Files page's own Back handling (set by the composition).</summary>
     public IBackTarget? FilesBack { get; set; }
 
-    public object? SitesPage { get; set; }
+    public object? HomePage { get; set; }
     public object? FilesPage { get; set; }
     public object? QueuePage { get; set; }
     public object? SettingsPage { get; set; }
@@ -42,10 +53,10 @@ public sealed partial class ShellViewModel(MobileDialogService dialogs, IPlatfor
         MobileTab.Files => FilesPage,
         MobileTab.Queue => QueuePage,
         MobileTab.Settings => SettingsPage,
-        _ => SitesPage,
+        _ => HomePage,
     };
 
-    public bool IsSites => Tab == MobileTab.Sites;
+    public bool IsHome => Tab == MobileTab.Home;
     public bool IsFiles => Tab == MobileTab.Files;
     public bool IsQueue => Tab == MobileTab.Queue;
     public bool IsSettings => Tab == MobileTab.Settings;
@@ -62,10 +73,11 @@ public sealed partial class ShellViewModel(MobileDialogService dialogs, IPlatfor
             _ = CloseViewerAsync();
             return true;
         }
+        if (HomeBack?.GoBack() == true) return true;
         if (Tab == MobileTab.Files && FilesBack?.GoBack() == true) return true;
-        if (Tab != MobileTab.Sites)
+        if (Tab != MobileTab.Home)
         {
-            Tab = MobileTab.Sites;
+            Tab = MobileTab.Home;
             return true;
         }
         return false;
@@ -74,6 +86,7 @@ public sealed partial class ShellViewModel(MobileDialogService dialogs, IPlatfor
     /// <summary>Ferry went to the background: a remote screen isn't kept open unseen, nor a sign-in sheet it waits on.</summary>
     public void OnBackgrounded()
     {
+        IsForeground = false;
         if (Overlay is not ScreenViewerViewModel) return;
         Dialogs.CancelAll();
         _ = CloseViewerAsync();

@@ -155,7 +155,7 @@ public class OverviewPageTests
         Assert.Equal(start.Y + 8, At().Y, 3);
         Assert.True(Handle().IsFocused); // ready for the next key
 
-        Point Middle() => Handle().TranslatePoint(new Point(20, 20), window)!.Value;
+        Point Middle() => Handle().TranslatePoint(new Point(Ferry.App.Map.MapEditLayer.Handle / 2, Ferry.App.Map.MapEditLayer.Handle / 2), window)!.Value;
         var from = Middle();
         window.MouseDown(from, Avalonia.Input.MouseButton.Left);
         window.MouseMove(from + new Vector(-60, 40), Avalonia.Input.RawInputModifiers.LeftMouseButton);

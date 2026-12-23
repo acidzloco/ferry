@@ -51,6 +51,9 @@ public sealed class PhoneHost : IAsyncDisposable
     }
 
     /// <summary>Why the last start failed, or null.</summary>
+    /// <summary>Who is connected now (read on each UI tick by the map).</summary>
+    public IReadOnlyList<SessionInfo> LiveSessions => _server is { } s ? [.. s.Sessions] : [];
+
     public string? Error { get; private set; }
 
     /// <summary>The port the server is on (the real one after start).</summary>

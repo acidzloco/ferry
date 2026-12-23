@@ -25,7 +25,8 @@ public sealed class MobileComposition
     /// <param name="screenPort">Port for "Share this phone's screen" (tests pass 0 for any free port).</param>
     public MobileComposition(IPlatform platform, IUiDispatcher? ui = null, TimeProvider? time = null,
         Func<string, int, string?, IScreenConnection>? connect = null, ITicker? ticker = null,
-        Func<IMdnsTransport>? discoveryTransport = null, int? hostPort = null, int? screenPort = null)
+        Func<IMdnsTransport>? discoveryTransport = null, int? hostPort = null, int? screenPort = null,
+        Func<string, int, CancellationToken, Task<bool>>? probe = null)
     {
         Platform = platform;
         Directory.CreateDirectory(platform.Paths.Root);
@@ -69,12 +70,22 @@ public sealed class MobileComposition
             Shell.Tab = MobileTab.Files;
             _ = FilesPage.OpenSiteAsync(site);
         };
-        Shell.SitesPage = SitesPage;
+        HomePage = new HomeViewModel(DeviceName, SitesPage, FilesPage, () => Host.LiveSessions, Discovery, LastScreens,
+            new OverviewMapStore(platform.Paths), Dialogs, Ticker, Ui, Time, probe);
+        HomePage.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(HomeViewModel.IsMapOpen)) Shell.FullMap = HomePage.IsMapOpen ? HomePage : null; };
+        void ShowsHome() => HomePage.IsActive = Shell is { IsForeground: true, Tab: MobileTab.Home, Overlay: null };
+        Shell.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is nameof(ShellViewModel.IsForeground) or nameof(ShellViewModel.Tab) or nameof(ShellViewModel.Overlay)) ShowsHome();
+        };
+        Shell.HomePage = HomePage;
+        Shell.HomeBack = HomePage;
         Shell.FilesPage = FilesPage;
         Shell.FilesBack = FilesPage;
         Shell.QueuePage = FilesPage.Queue;
         Shell.SettingsPage = SettingsPage;
         StartDiscovery();
+        ShowsHome();
     }
 
     /// <summary>LAN discovery: the phone browses for Ferry hosts always, and announces itself while "Share this phone" runs.</summary>
@@ -173,7 +184,9 @@ public sealed class MobileComposition
     public ShellViewModel Shell { get; }
     /// <summary>Last-seen screens for Home, in memory only.</summary>
     public LastScreens LastScreens { get; }
+    /// <summary>The saved sites and their commands (shown on Home).</summary>
     public SitesViewModel SitesPage { get; }
+    public HomeViewModel HomePage { get; }
     public FilesViewModel FilesPage { get; }
     public PhoneStorage PhoneStorage { get; }
     public PhoneSettingsViewModel SettingsPage { get; }

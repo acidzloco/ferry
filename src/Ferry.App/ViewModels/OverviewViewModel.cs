@@ -75,7 +75,8 @@ public sealed partial class DeviceCardViewModel : ObservableObject
     public bool IsPhone => Kind == SiteKind.Phone;
 
     /// <summary>A small outline drawing of the device kind (Ferry's own, 24x24 units).</summary>
-    public Avalonia.Media.Geometry Glyph => Avalonia.Media.Geometry.Parse(Kind switch
+    public Avalonia.Media.Geometry Glyph => GlyphOf(Kind);
+    public static Avalonia.Media.Geometry GlyphOf(SiteKind kind) => Avalonia.Media.Geometry.Parse(kind switch
     {
         SiteKind.PC => "M3,4 H21 V16 H3 Z M9,20 H15 M12,16 V20",
         SiteKind.PS5 => "M7,8 H17 A4,4 0 0 1 21,12 V14 A3,3 0 0 1 15.5,15.6 L14.5,14 H9.5 L8.5,15.6 A3,3 0 0 1 3,14 V12 A4,4 0 0 1 7,8 Z M7,11 V13 M6,12 H8",
@@ -89,7 +90,8 @@ public sealed partial class DeviceCardViewModel : ObservableObject
 
     public bool IsOnline => Presence == Presence.Connected;
     /// <summary>What it is doing, or else whether it is there.</summary>
-    public string StatusText => Activity.Text.Length > 0 ? Activity.Text : Presence switch
+    public string StatusText => StatusOf(Activity, Presence);
+    public static string StatusOf(DeviceActivity activity, Presence presence) => activity.Text.Length > 0 ? activity.Text : presence switch
     {
         Presence.Connected => "Connected",
         Presence.Offline => "Not answering",

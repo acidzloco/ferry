@@ -113,6 +113,7 @@ public sealed class MainActivity : AvaloniaMainActivity
     protected override void OnResume()
     {
         base.OnResume();
+        (Avalonia.Application.Current as MobileApp)?.Services?.Shell.OnForegrounded();
         Resumed?.Invoke();
     }
 

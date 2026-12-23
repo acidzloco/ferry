@@ -370,6 +370,19 @@ public sealed class FerryMapControl : Control
             DrawTowers(ctx, new Point(146, 344));
             DrawPeak(ctx, new Point(893, 212));
         }
+        if (view.OffsetY > 1 && Brush("Sea1") is ISolidColorBrush sea)
+        {
+            // The control is higher than the map: its top and bottom edge melt into the sea.
+            var clear = Color.FromArgb(0, sea.Color.R, sea.Color.G, sea.Color.B);
+            var fade = MapLayout.Height * view.Scale * 0.14;
+            void Fade(double from, double to) => ctx.DrawRectangle(new LinearGradientBrush
+            {
+                StartPoint = new RelativePoint(0, from, RelativeUnit.Absolute), EndPoint = new RelativePoint(0, to, RelativeUnit.Absolute),
+                GradientStops = [new GradientStop(sea.Color, 0), new GradientStop(clear, 1)],
+            }, null, all);
+            Fade(view.OffsetY - 32 * view.Scale, view.OffsetY + fade);
+            Fade(size.Height - view.OffsetY + 32 * view.Scale, size.Height - view.OffsetY - fade);
+        }
         if (!ShowNames) return;
         void Name(string text, double x, double y, double fontSize, string colour, bool bold, FontStyle style = FontStyle.Normal)
         {

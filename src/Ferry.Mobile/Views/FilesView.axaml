@@ -28,10 +28,10 @@
       <Border Classes="row" Classes.selected="{Binding IsSelected}" Tapped="OnRowTapped" Holding="OnRowHolding"
               ContextRequested="OnRowContext">
         <Grid ColumnDefinitions="Auto,*,Auto" VerticalAlignment="Center">
-          <TextBlock Text="▸" Foreground="{DynamicResource Ferry.Amber}" Margin="0,0,12,0" VerticalAlignment="Center"
-                     IsVisible="{Binding Entry.IsDirectory}" />
-          <TextBlock Text="·" Foreground="{DynamicResource Ferry.Muted}" Margin="0,0,12,0" VerticalAlignment="Center"
-                     IsVisible="{Binding !Entry.IsDirectory}" />
+          <Path Data="M3,6 H9 L11,8 H21 V19 H3 Z" Stroke="{DynamicResource Ferry.Amber}" StrokeThickness="1.6" StrokeJoin="Round" Stretch="Uniform"
+                Width="20" Height="20" Margin="0,0,12,0" VerticalAlignment="Center" IsVisible="{Binding Entry.IsDirectory}" />
+          <Path Data="M6,3 H14 L18,7 V21 H6 Z M14,3 V7 H18" Stroke="{DynamicResource Ferry.Muted}" StrokeThickness="1.6" StrokeJoin="Round" Stretch="Uniform"
+                Width="20" Height="20" Margin="0,0,12,0" VerticalAlignment="Center" IsVisible="{Binding !Entry.IsDirectory}" />
           <TextBlock Grid.Column="1" Text="{Binding Entry.Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
                      Foreground="{DynamicResource Ferry.Ink}" />
           <TextBlock Grid.Column="2" Text="{Binding Entry.SizeText}" Foreground="{DynamicResource Ferry.Muted}" FontSize="13"
@@ -82,7 +82,7 @@
       <TextBlock Classes="body" Text="{Binding Error}" Foreground="{DynamicResource Ferry.Red}" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" />
       <TextBlock Classes="body" Text="{Binding Active.Error}" Foreground="{DynamicResource Ferry.Red}"
                  IsVisible="{Binding Active.Error, Converter={x:Static ObjectConverters.IsNotNull}}" />
-      <TextBlock Classes="body" Text="Not connected. Open a site from Sites → Browse." Margin="0,8"
+      <TextBlock Classes="body" Text="Not connected. Tap a device on Home." Margin="0,8"
                  IsVisible="{Binding !Connection.IsConnected}" />
     </StackPanel>
     <ScrollViewer Grid.Row="3">

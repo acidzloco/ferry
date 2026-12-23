@@ -61,6 +61,16 @@
     <Setter Property="MinHeight" Value="56" />
     <Setter Property="CornerRadius" Value="0" />
   </Style>
+  <Style Selector="Path.tabIcon">
+    <Setter Property="Stroke" Value="{Binding $parent[Button].Foreground}" />
+    <Setter Property="StrokeThickness" Value="1.7" />
+    <Setter Property="StrokeJoin" Value="Round" />
+    <Setter Property="StrokeLineCap" Value="Round" />
+    <Setter Property="Width" Value="22" />
+    <Setter Property="Height" Value="22" />
+    <Setter Property="Stretch" Value="Uniform" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+  </Style>
   <Style Selector="Button.tab.selected">
     <Setter Property="Foreground" Value="{DynamicResource Ferry.Mint}" />
     <Setter Property="FontWeight" Value="SemiBold" />

@@ -1,0 +1,41 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Ferry.Mobile.ViewModels"
+             xmlns:map="using:Ferry.App.Map"
+             xmlns:views="using:Ferry.App.Views"
+             x:Class="Ferry.Mobile.Views.MapFullView"
+             x:DataType="vm:HomeViewModel"
+             Background="{DynamicResource Ferry.Map.Sea1}">
+  <UserControl.Styles>
+    <Style Selector="Button.handle">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Ferry.Mint}" />
+      <Setter Property="BorderThickness" Value="2" />
+      <Setter Property="CornerRadius" Value="24" />
+      <Setter Property="Padding" Value="0" />
+    </Style>
+  </UserControl.Styles>
+  <!-- The map over the whole screen, wider than it: swipe sideways. -->
+  <Panel>
+    <ScrollViewer x:Name="Scroll" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
+      <Panel x:Name="MapPanel">
+        <map:FerryMapControl x:Name="MapView" Scene="{Binding Map.Scene}" Backdrop="{Binding Edit.Picture}" Animate="{Binding Edit.IsAnimated}"
+                             FrameRate="20" IsVisible="{Binding IsActive}" />
+        <map:MapEditLayer x:Name="EditLayer" IsVisible="False" />
+      </Panel>
+    </ScrollViewer>
+    <Border Classes="card" Padding="14,8" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="12,28,0,0" IsHitTestVisible="False"
+            IsVisible="{Binding !Edit.IsEditing}">
+      <StackPanel>
+        <TextBlock Text="{Binding Map.Headline}" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource Ferry.Ink}" />
+        <TextBlock Text="{Binding Map.SubLine}" FontSize="13" Foreground="{DynamicResource Ferry.Ink2}" />
+      </StackPanel>
+    </Border>
+    <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,28,12,0"
+                IsVisible="{Binding !Edit.IsEditing}">
+      <Button x:Name="EditMapButton" Content="Edit map" Command="{Binding Edit.EditCommand}" />
+      <Button x:Name="CloseMapButton" Content="✕" Command="{Binding CloseMapCommand}" AutomationProperties.Name="Close the map" />
+    </StackPanel>
+    <views:MapEditBar x:Name="EditBar" DataContext="{Binding Edit}" IsVisible="{Binding IsEditing}" VerticalAlignment="Bottom" Margin="12" />
+  </Panel>
+</UserControl>

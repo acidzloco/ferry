@@ -38,6 +38,8 @@ public sealed partial class MapEditViewModel : ObservableObject
     /// <summary>The owner wants animation and the system doesn't ask for less motion.</summary>
     public bool IsAnimated => _store.Animate && !ReducedMotion.IsOn;
 
+    public string Hint => _map.IsPhone ? "Drag the ports where you like." : "Drag the ports, or Tab to one and use the arrow keys.";
+
     [RelayCommand]
     private void Edit() => IsEditing = true;
 

@@ -11,7 +11,7 @@ namespace Ferry.App.Map;
 /// <see cref="FerryMapControl"/>.</summary>
 public sealed class MapEditLayer : Canvas
 {
-    public const double Handle = 40;
+    public const double Handle = 48; // a finger
     private const double KeyStep = 8; // map units
 
     private readonly Dictionary<Guid, Button> _handles = [];
@@ -44,11 +44,12 @@ public sealed class MapEditLayer : Canvas
 
     private Button Make(Guid id)
     {
-        var handle = new Button { Classes = { "handle" }, Width = Handle, Height = Handle, Tag = id, Cursor = new Cursor(StandardCursorType.SizeAll) };
+        var handle = new Button { Classes = { "handle" }, Width = Handle, Height = Handle, MinWidth = 0, MinHeight = 0, Tag = id, Cursor = new Cursor(StandardCursorType.SizeAll) };
         handle.AddHandler(PointerPressedEvent, (_, e) =>
         {
             if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
             handle.Focus();
+            e.PreventGestureRecognition(); // a finger here moves the port, not the page under it
             e.Pointer.Capture(handle); // follows the pointer even when it leaves the handle
             e.Handled = true;
         }, RoutingStrategies.Tunnel);

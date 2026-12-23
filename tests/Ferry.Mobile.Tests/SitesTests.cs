@@ -12,7 +12,7 @@ namespace Ferry.Mobile.Tests;
 public class SitesTests
 {
     private static Border Card(Window w, string name) =>
-        w.GetVisualDescendants().OfType<Border>().First(b => b.Classes.Contains("card") && Ui.Texts(b).Contains(name));
+        w.GetVisualDescendants().OfType<Border>().First(b => b.Classes.Contains("device") && Ui.Texts(b).Contains(name));
 
     [AvaloniaFact]
     public void A_new_site_sheet_says_add_and_an_existing_one_says_edit()
@@ -55,7 +55,7 @@ public class SitesTests
     }
 
     [AvaloniaFact]
-    public void A_ps5_card_has_browse_but_no_screen_button()
+    public void A_ps5_row_has_no_screen_button()
     {
         using var platform = new FakePlatform();
         var app = Ui.Compose(platform);
@@ -63,12 +63,11 @@ public class SitesTests
         app.SitesPage.Reload();
         var w = Ui.Phone(app);
         var card = Card(w, "PS5");
-        Assert.Contains("Browse", Ui.ButtonTexts(card));
         Assert.DoesNotContain("Screen", Ui.ButtonTexts(card));
     }
 
     [AvaloniaFact]
-    public void A_pc_card_has_browse_and_screen()
+    public void A_pc_row_has_a_screen_button()
     {
         using var platform = new FakePlatform();
         var app = Ui.Compose(platform);
@@ -76,9 +75,7 @@ public class SitesTests
         app.SitesPage.Reload();
         var w = Ui.Phone(app);
         var card = Card(w, "Gaming PC");
-        Assert.Contains("Browse", Ui.ButtonTexts(card));
         Assert.Contains("Screen", Ui.ButtonTexts(card));
-        Assert.Contains(Ui.Texts(card), t => t.Contains("192.168.1.20"));
     }
 
     [AvaloniaFact]

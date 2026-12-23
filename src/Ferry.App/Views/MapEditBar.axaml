@@ -6,7 +6,7 @@
   <!-- Edit map: the same bar on PC and phone (it wraps on a narrow screen). -->
   <Border Classes="card" Padding="12,10">
     <StackPanel Spacing="8">
-      <TextBlock Classes="meta" Text="Drag the ports, or Tab to one and use the arrow keys." TextWrapping="Wrap" />
+      <TextBlock Classes="meta" Text="{Binding Hint}" TextWrapping="Wrap" />
       <WrapPanel ItemSpacing="8" LineSpacing="8">
         <Button x:Name="PictureButton" Classes="small" Content="Use my own picture…" Command="{Binding PickPictureCommand}" IsEnabled="{Binding !IsBusy}" />
         <Button x:Name="MalaysiaButton" Classes="small" Content="Back to Malaysia" Command="{Binding UseMalaysiaCommand}" IsVisible="{Binding IsOwnPicture}" />

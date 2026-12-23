@@ -125,7 +125,8 @@ public class ScreenshotTests
         File.WriteAllBytes(Path.Combine(server.Root, "readme.txt"), new byte[2_000]);
 
         var ticker = new ManualTicker();
-        var app = new MobileComposition(platform, new Ferry.App.Services.AvaloniaUiDispatcher(), null, null, ticker);
+        var app = new MobileComposition(platform, new Ferry.App.Services.AvaloniaUiDispatcher(), null, null, ticker,
+            probe: (host, _, _) => Task.FromResult(host is "192.168.1.20" or "192.168.1.30"));
         app.Sites.Save("Gaming PC", new ConnectionProfile("192.168.1.20", 21, Protocol.FtpsExplicit, "ali"), kind: SiteKind.PC);
         app.Sites.Save("PS5", new ConnectionProfile("192.168.1.40", 2121, Protocol.Ftp, "", MaxConnections: 1), kind: SiteKind.PS5);
         app.Sites.Save("Home NAS", new ConnectionProfile("192.168.1.30", 22, Protocol.Sftp, "ali"), kind: SiteKind.Other);
@@ -133,7 +134,17 @@ public class ScreenshotTests
         app.SettingsPage.DeviceName = "Pixel 9";
         var w = Ui.Phone(app);
         var root = (Control)w.Content!;
-        Save(root, outDir, "android-sites.png");
+        await app.HomePage.Presence.CheckNowAsync();
+        Dispatcher.UIThread.RunJobs();
+        Save(root, outDir, "android-home.png");
+        app.HomePage.OpenMapCommand.Execute(null);
+        w.UpdateLayout();
+        Dispatcher.UIThread.RunJobs();
+        Save(root, outDir, "android-map.png");
+        app.HomePage.Edit.EditCommand.Execute(null);
+        Dispatcher.UIThread.RunJobs();
+        Save(root, outDir, "android-map-edit.png");
+        app.HomePage.CloseMapCommand.Execute(null);
 
         app.SitesPage.AddPs5Command.Execute(null);
         Save(root, outDir, "android-site-editor-ps5.png");

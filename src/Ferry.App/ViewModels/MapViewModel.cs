@@ -48,6 +48,9 @@ public sealed partial class MapViewModel : ObservableObject
         Refresh();
     }
 
+    /// <summary>This device is a phone (its home port is Labuan).</summary>
+    public bool IsPhone => _phone;
+
     public MapScene Scene { get; private set => SetProperty(ref field, value); } = MapScene.Empty;
     [ObservableProperty] public partial double BytesPerSecond { get; private set; }
     /// <summary>"173.0 MB/s", "Under way" (moving, speed not known) or "Calm".</summary>
@@ -55,7 +58,7 @@ public sealed partial class MapViewModel : ObservableObject
     [ObservableProperty] public partial string SubLine { get; private set; } = "Nothing in transit";
 
     /// <summary>The map is being edited: nothing half-done is saved.</summary>
-    internal Func<bool> IsEditing { get; set; } = () => false;
+    public Func<bool> IsEditing { get; set; } = () => false;
     private IReadOnlyDictionary<Guid, int>? _keptSlots;
 
     /// <summary>Which port each device has now (kept between runs).</summary>
@@ -64,7 +67,7 @@ public sealed partial class MapViewModel : ObservableObject
     public DeviceActivity ActivityOf(Guid site) => _activity.GetValueOrDefault(site) ?? DeviceActivity.None;
 
     /// <summary>The site's saved address is <paramref name="ip"/> (a site saved by name never matches).</summary>
-    internal static bool IsAt(Site site, IPAddress ip) =>
+    public static bool IsAt(Site site, IPAddress ip) =>
         IPAddress.TryParse(site.ProfileWithoutSecret.Host, out var host) && NetworkClassifier.Normalize(host).Equals(NetworkClassifier.Normalize(ip));
 
     public void Refresh()

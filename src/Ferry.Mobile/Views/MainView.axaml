@@ -16,7 +16,7 @@
     <DataTemplate DataType="vm:ScreenCredentialsSheet"><sheets:ScreenCredentialsSheetView /></DataTemplate>
     <DataTemplate DataType="vm:ScreenApprovalSheet"><sheets:ScreenApprovalSheetView /></DataTemplate>
     <DataTemplate DataType="vm:SiteEditorSheet"><sheets:SiteEditorSheetView /></DataTemplate>
-    <DataTemplate DataType="app:SitesViewModel"><views:SitesView /></DataTemplate>
+    <DataTemplate DataType="vm:HomeViewModel"><views:HomeView /></DataTemplate>
     <DataTemplate DataType="vm:FilesViewModel"><views:FilesView /></DataTemplate>
     <DataTemplate DataType="app:QueueViewModel"><views:QueueView /></DataTemplate>
     <DataTemplate DataType="vm:PhoneSettingsViewModel"><views:SettingsView /></DataTemplate>
@@ -29,17 +29,41 @@
       <ContentControl Name="Page" Content="{Binding CurrentPage}" />
       <Border Grid.Row="1" Classes="bottomnav">
         <UniformGrid Columns="4">
-          <Button Classes="tab" Classes.selected="{Binding IsSites}" Content="Sites"
-                  Command="{Binding ShowTabCommand}" CommandParameter="{x:Static vm:MobileTab.Sites}" />
-          <Button Classes="tab" Classes.selected="{Binding IsFiles}" Content="Files"
-                  Command="{Binding ShowTabCommand}" CommandParameter="{x:Static vm:MobileTab.Files}" />
-          <Button Classes="tab" Classes.selected="{Binding IsQueue}" Content="Queue"
-                  Command="{Binding ShowTabCommand}" CommandParameter="{x:Static vm:MobileTab.Queue}" />
-          <Button Classes="tab" Classes.selected="{Binding IsSettings}" Content="Settings"
-                  Command="{Binding ShowTabCommand}" CommandParameter="{x:Static vm:MobileTab.Settings}" />
+          <Button Classes="tab" Classes.selected="{Binding IsHome}" AutomationProperties.Name="Home"
+                  Command="{Binding ShowTabCommand}" CommandParameter="{x:Static vm:MobileTab.Home}">
+            <StackPanel Spacing="3">
+              <Path Classes="tabIcon" Data="M3,11 L12,4 L21,11 M6,9 V20 H18 V9" />
+              <TextBlock Text="Home" FontSize="12" HorizontalAlignment="Center" />
+            </StackPanel>
+          </Button>
+          <Button Classes="tab" Classes.selected="{Binding IsFiles}" AutomationProperties.Name="Files"
+                  Command="{Binding ShowTabCommand}" CommandParameter="{x:Static vm:MobileTab.Files}">
+            <StackPanel Spacing="3">
+              <Path Classes="tabIcon" Data="M3,6 H9 L11,8 H21 V19 H3 Z" />
+              <TextBlock Text="Files" FontSize="12" HorizontalAlignment="Center" />
+            </StackPanel>
+          </Button>
+          <Button Classes="tab" Classes.selected="{Binding IsQueue}" AutomationProperties.Name="Queue"
+                  Command="{Binding ShowTabCommand}" CommandParameter="{x:Static vm:MobileTab.Queue}">
+            <StackPanel Spacing="3">
+              <Path Classes="tabIcon" Data="M7,5 V18 M4,15 L7,18 L10,15 M17,19 V6 M14,9 L17,6 L20,9" />
+              <TextBlock Text="Queue" FontSize="12" HorizontalAlignment="Center" />
+            </StackPanel>
+          </Button>
+          <Button Classes="tab" Classes.selected="{Binding IsSettings}" AutomationProperties.Name="Settings"
+                  Command="{Binding ShowTabCommand}" CommandParameter="{x:Static vm:MobileTab.Settings}">
+            <StackPanel Spacing="3">
+              <Path Classes="tabIcon" Data="M4,7 H13 M17,7 H20 M4,17 H7 M11,17 H20 M15,5 A2,2 0 1 1 14.99,5 Z M9,15 A2,2 0 1 1 8.99,15 Z" />
+              <TextBlock Text="Settings" FontSize="12" HorizontalAlignment="Center" />
+            </StackPanel>
+          </Button>
         </UniformGrid>
       </Border>
     </Grid>
+    <!-- The map, full screen over the tabs. -->
+    <ContentControl Name="FullMap" Content="{Binding FullMap}" IsVisible="{Binding FullMap, Converter={x:Static ObjectConverters.IsNotNull}}">
+      <ContentControl.ContentTemplate><DataTemplate x:DataType="vm:HomeViewModel"><views:MapFullView /></DataTemplate></ContentControl.ContentTemplate>
+    </ContentControl>
     <!-- The screen viewer, full screen over the tabs. -->
     <ContentControl Name="Overlay" Content="{Binding Overlay}" IsVisible="{Binding HasOverlay}" />
     <!-- Sheets: the newest on top; the dim layer blocks the page under it. -->

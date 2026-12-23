@@ -30,6 +30,9 @@ public partial class App : Application
     /// <summary>The platform's network trust (Windows: real Public/Private profiles). Null = Core default.</summary>
     public static Func<Ferry.Core.Server.NetworkTrust>? CreateNetworkTrust { get; set; }
 
+    /// <summary>The system firewall, for the network check in Add device. Null = it cannot be read here.</summary>
+    public static Func<Services.IFirewall>? CreateFirewall { get; set; }
+
     /// <summary>Set by the platform head: captures and encodes this device's screen (Windows: DXGI + Media Foundation).
     /// Null = remote screen hosting is not available on this platform.</summary>
     public static Func<Ferry.Screen.Host.IScreenSource>? CreateScreenSource { get; set; }
@@ -131,6 +134,7 @@ public partial class App : Application
             screenSource: CreateScreenSource, monitors: ListMonitors, decoder: CreateDecoder,
             audioSource: CreateAudioSource, audioOutput: CreateAudioOutput,
             monitorEntries: ListMonitorEntries, inputInjector: CreateInputInjector, inputGuard: CreateInputGuard?.Invoke(),
+            firewall: CreateFirewall?.Invoke(), showAddDevice: create => Views.AddDeviceWindow.Open(window, create),
             createMcpPipe: CreateMcpPipe, processes: CreateProcessInfo?.Invoke(),
             launcher: CreateLauncher?.Invoke(), machine: Services.MachineInfo.Detect(GpuName), showViewer: vm =>
             {

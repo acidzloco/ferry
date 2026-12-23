@@ -12,7 +12,11 @@ public sealed record DiscoveredHost(
     ushort FtpPort,
     ushort ScreenPort,
     IReadOnlyList<IPAddress> Addresses,
-    DateTimeOffset LastSeen);
+    DateTimeOffset LastSeen)
+{
+    /// <summary>Where it can be paired right now; 0 = its owner has not opened "Add device".</summary>
+    public ushort PairPort { get; init; }
+}
 
 /// <summary>
 /// Finds <c>_ferry._tcp</c> hosts on the LAN: asks every 30 s, assembles PTR → SRV → TXT → A, and forgets an entry
@@ -32,6 +36,7 @@ public sealed class MdnsBrowser : IDisposable
         public string? DeviceId;
         public string? Name;
         public ushort ScreenPort;
+        public ushort PairPort;
         public ushort? TxtFtpPort;
         public DateTimeOffset LastSeen;
     }
@@ -121,18 +126,13 @@ public sealed class MdnsBrowser : IDisposable
         {
             var gone = _instances.Where(kv => now - kv.Value.LastSeen > ForgetAfter).Select(kv => kv.Key).ToList();
             foreach (var g in gone) _instances.Remove(g);
-            var addrsChanged = false;
             foreach (var host in _addresses.Keys.ToList())
             {
                 var map = _addresses[host];
                 foreach (var addr in map.Where(kv => now > kv.Value).Select(kv => kv.Key).ToList()) map.Remove(addr);
-                if (map.Count == 0)
-                {
-                    _addresses.Remove(host);
-                    addrsChanged = true;
-                }
+                if (map.Count == 0) _addresses.Remove(host);
             }
-            changed = gone.Count > 0 || addrsChanged || Rebuild();
+            changed = Rebuild();
         }
         if (changed) Changed?.Invoke();
     }
@@ -195,6 +195,7 @@ public sealed class MdnsBrowser : IDisposable
 
     private void ApplyTxt(Seen s, IReadOnlyList<string> values)
     {
+        s.PairPort = 0; // only there while the panel is open
         foreach (var v in values)
         {
             var eq = v.IndexOf('=');
@@ -207,6 +208,7 @@ public sealed class MdnsBrowser : IDisposable
                 case "name": if (val.Length > 0) s.Name = val; break;
                 case "ftp": if (ushort.TryParse(val, out var fp)) s.TxtFtpPort = fp; break;
                 case "screen": if (ushort.TryParse(val, out var sp)) s.ScreenPort = sp; break;
+                case "pair": if (ushort.TryParse(val, out var pp)) s.PairPort = pp; break;
             }
         }
     }
@@ -228,7 +230,7 @@ public sealed class MdnsBrowser : IDisposable
             var addrs = map.Where(kv => now <= kv.Value).Select(kv => kv.Key).Distinct().ToList();
             if (addrs.Count == 0) continue;
             list.Add(new DiscoveredHost(s.Instance, s.Name ?? Label(s.Instance), s.HostName, s.DeviceId,
-                s.TxtFtpPort ?? s.Port, s.ScreenPort, addrs, s.LastSeen));
+                s.TxtFtpPort ?? s.Port, s.ScreenPort, addrs, s.LastSeen) { PairPort = s.PairPort });
         }
         list.Sort((a, b) =>
         {
@@ -248,7 +250,7 @@ public sealed class MdnsBrowser : IDisposable
             var x = a[i];
             var y = b[i];
             if (x.InstanceName != y.InstanceName || x.Name != y.Name || x.HostName != y.HostName || x.DeviceId != y.DeviceId ||
-                x.FtpPort != y.FtpPort || x.ScreenPort != y.ScreenPort || x.LastSeen != y.LastSeen || !x.Addresses.SequenceEqual(y.Addresses))
+                x.FtpPort != y.FtpPort || x.ScreenPort != y.ScreenPort || x.PairPort != y.PairPort || x.LastSeen != y.LastSeen || !x.Addresses.SequenceEqual(y.Addresses))
                 return false;
         }
         return true;

@@ -274,6 +274,20 @@ public class MdnsTests
     }
 
     [Fact]
+    public void The_sweep_that_drops_a_silent_host_also_takes_it_off_the_list()
+    {
+        var time = new FakeTimeProvider(Start);
+        using var transport = new FakeTransport();
+        using var browser = new MdnsBrowser(transport, time); // not started: no timer sweeps along
+        transport.Feed(Announcement(Ad()));
+        var seen = -1;
+        browser.Changed += () => seen = browser.Hosts.Count;
+        time.Advance(MdnsBrowser.ForgetAfter + TimeSpan.FromSeconds(1));
+        browser.Sweep();
+        Assert.Equal((0, 0), (browser.Hosts.Count, seen));
+    }
+
+    [Fact]
     public void A_goodbye_forgets_the_host_at_once()
     {
         var time = new FakeTimeProvider(Start);

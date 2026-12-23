@@ -82,20 +82,31 @@ public sealed class LanDiscovery : IDisposable
         b?.Query();
     }
 
+    /// <summary>"Add device" opened (its port) or closed (0): the same announcement with or without the pairing port.</summary>
+    public void AnnouncePairing(int port)
+    {
+        MdnsAdvertisement? ad;
+        lock (_gate) ad = _ad;
+        if (ad != null && ad.PairPort != port) Announce(ad with { PairPort = (ushort)port });
+    }
+
     /// <summary>Starts, replaces or withdraws (null) the announcement on the running transport. Withdrawing says goodbye
     /// (TTL 0) so other hosts drop this one at once.</summary>
     public void Announce(MdnsAdvertisement? advertisement)
     {
         MdnsResponder? old = null, fresh = null;
+        bool same;
         lock (_gate)
         {
             if (_disposed || !_started) return;
             old = _responder;
             _responder = null;
+            same = _ad != null && advertisement != null && _ad.InstanceName == advertisement.InstanceName && _ad.HostName == advertisement.HostName;
             _ad = advertisement;
             if (advertisement != null && _transport != null) _responder = fresh = new MdnsResponder(_transport, advertisement, _time);
         }
-        try { old?.Dispose(); } catch (Exception e) when (e is ObjectDisposedException or System.Net.Sockets.SocketException) { }
+        try { if (same) old?.Retire(); else old?.Dispose(); }
+        catch (Exception e) when (e is ObjectDisposedException or System.Net.Sockets.SocketException) { }
         fresh?.Start();
     }
 

@@ -50,7 +50,8 @@ public sealed class AppServices
         Func<IReadOnlyList<Ferry.Screen.Protocol.MonitorEntry>>? monitorEntries = null,
         Func<Ferry.Screen.Host.IInputInjector>? inputInjector = null, Ferry.Screen.Host.IHostInputGuard? inputGuard = null,
         Func<Ferry.Core.Discovery.IMdnsTransport>? discoveryTransport = null,
-        Func<string, int, CancellationToken, Task<bool>>? presenceProbe = null)
+        Func<string, int, CancellationToken, Task<bool>>? presenceProbe = null, IFirewall? firewall = null,
+        Action<Func<AddDeviceViewModel>>? showAddDevice = null)
     {
         time ??= TimeProvider.System;
         log ??= new FileLog(paths.Logs);
@@ -91,6 +92,14 @@ public sealed class AppServices
                 settings.Server.Port, screenShared ? settings.Screen.Port : 0, identity.Value.Id),
             time, discoveryTransport);
         var lastScreens = new LastScreens(time ?? TimeProvider.System, sites);
+        var screenVm = new RemoteScreenViewModel(paths, () => settings, Save, users, ui, dialogs, log, screenSource, monitors, trust, ticker,
+            audioSource: audioSource, monitorEntries: monitorEntries, inputInjector: inputInjector, inputGuard: inputGuard);
+        var pairing = new PairingContext
+        {
+            Name = () => machineInfo.Name, Users = users, Allowed = screenVm.Allowed, Paired = new PairedDevices(paths.Paired, users, screenVm.Allowed),
+            Sites = sites, Key = () => identity.Value, Certificate = () => CertificateProvider.LoadOrCreate(paths.Certificate), Trust = trust,
+            Discovery = discovery, Firewall = firewall, Time = time ?? TimeProvider.System,
+        };
         var main = new MainViewModel(
             browse,
             serverVm,
@@ -103,12 +112,20 @@ public sealed class AppServices
                     decoder, dialogs, ui, savePin, saveMuted: saveMuted, createAudio: audioOutput, log: log, saveVolume: saveVolume,
                     keepLast: frame => { if (target.SiteId is { } id) lastScreens.Put(id, frame); }));
             }, ai.Connections.DropSiteAsync, discovery: discovery, ui: ui),
-            new SettingsViewModel(() => settings, Save, applyTheme, ai.IsAvailable ? ai : null, dialogs, path => OpenLog(launcher, path)),
-            new RemoteScreenViewModel(paths, () => settings, Save, users, ui, dialogs, log, screenSource, monitors, trust, ticker,
-                audioSource: audioSource, monitorEntries: monitorEntries, inputInjector: inputInjector, inputGuard: inputGuard),
+            new SettingsViewModel(() => settings, Save, applyTheme, ai.IsAvailable ? ai : null, dialogs, path => OpenLog(launcher, path),
+                new PairedDevicesViewModel(pairing, dialogs, ui)),
+            screenVm,
             m => new OverviewViewModel(m, launcher ?? NoAppLauncher.Instance, machineInfo, ui, () => settings, Save, ticker, discovery, presenceProbe, time, sender.SendAsync, lastScreens,
                 new OverviewMapStore(paths), dialogs),
             push, ai.IsAvailable ? ai : null);
+        var sitesVm = main.Sites!;
+        void ByHand()
+        {
+            main.Go("sites");
+            _ = sitesVm.AddCommand.ExecuteAsync(null);
+        }
+        AddDeviceViewModel AddDevice() => new(pairing, serverVm, screenVm, ui, dialogs, ticker, sitesVm.Reload, ByHand);
+        if (showAddDevice != null) sitesVm.OpenPairing = () => showAddDevice(AddDevice);
         self = new AppServices(paths, settings, store, main, log) { _startup = startup, Discovery = discovery, Sender = sender, LastScreens = lastScreens };
         return self;
     }

@@ -22,8 +22,9 @@ public sealed partial class SettingsViewModel : ObservableObject
     /// <param name="ai">AI helpers (null = this platform has none: the section is hidden).</param>
     /// <param name="open">Opens a file with its app (the AI log).</param>
     public SettingsViewModel(Func<AppSettings> settings, Action<AppSettings> save, Action<string> applyTheme,
-        AiHelpersService? ai = null, IDialogService? dialogs = null, Action<string>? open = null)
+        AiHelpersService? ai = null, IDialogService? dialogs = null, Action<string>? open = null, PairedDevicesViewModel? paired = null)
     {
+        Paired = paired;
         _settings = settings;
         _save = save;
         _applyTheme = applyTheme;
@@ -48,6 +49,10 @@ public sealed partial class SettingsViewModel : ObservableObject
                 LoadAiClients();
             };
     }
+
+    /// <summary>Who may use this PC after pairing.</summary>
+    public PairedDevicesViewModel? Paired { get; }
+    public bool HasPaired => Paired != null;
 
     // ---- AI helpers ----
 

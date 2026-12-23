@@ -1,0 +1,26 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Ferry.App.ViewModels"
+             x:Class="Ferry.App.Views.PairedDevicesView"
+             x:DataType="vm:PairedDevicesViewModel">
+  <!-- The same list on PC and phone. -->
+  <StackPanel Spacing="8">
+    <TextBlock Text="Paired devices" FontSize="16" FontWeight="SemiBold" />
+    <TextBlock Classes="meta" Text="Devices that may use this one. Remove a lost device here; nobody else's password changes." TextWrapping="Wrap" />
+    <TextBlock Classes="meta" Text="None yet." IsVisible="{Binding !HasDevices}" />
+    <ItemsControl x:Name="PairedList" ItemsSource="{Binding Devices}">
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="vm:PairedDeviceRow">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10" Margin="0,4">
+            <StackPanel>
+              <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+              <TextBlock Classes="meta" Text="{Binding Detail}" TextWrapping="Wrap" />
+            </StackPanel>
+            <Button Grid.Column="1" Classes="small" Content="Remove" VerticalAlignment="Center" CommandParameter="{Binding}"
+                    Command="{Binding $parent[UserControl].((vm:PairedDevicesViewModel)DataContext).RemoveCommand}" />
+          </Grid>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+  </StackPanel>
+</UserControl>

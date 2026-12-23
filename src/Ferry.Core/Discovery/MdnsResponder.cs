@@ -88,7 +88,12 @@ public sealed class MdnsResponder : IDisposable
 
     internal static bool DnsEquals(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
-    public void Dispose()
+    /// <summary>Another announcement of the same service takes over: stop without a goodbye, so nobody sees it vanish.</summary>
+    public void Retire() => Stop(goodbye: false);
+
+    public void Dispose() => Stop(goodbye: true);
+
+    private void Stop(bool goodbye)
     {
         lock (_gate)
         {
@@ -98,7 +103,7 @@ public sealed class MdnsResponder : IDisposable
         _transport.Received -= OnReceived;
         try
         {
-            if (_started) Send(0); // goodbye: RFC 6762 §10.1
+            if (goodbye && _started) Send(0); // goodbye: RFC 6762 §10.1
         }
         catch (Exception e) when (e is ObjectDisposedException or InvalidOperationException) { }
         _stop.Cancel();

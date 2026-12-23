@@ -5,10 +5,12 @@
              x:Class="Ferry.App.Views.SitesPage"
              x:DataType="vm:SitesViewModel">
   <DockPanel Margin="28,24">
-    <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto,Auto" Margin="0,0,0,12">
+    <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="8" Margin="0,0,0,12">
       <TextBlock Classes="title" Text="Sites" VerticalAlignment="Center" />
-      <Button Grid.Column="1" Classes="primary" Content="+ Site" Command="{Binding AddCommand}" Margin="0,0,8,0" />
-      <Button Grid.Column="2" Command="{Binding AddPs5Command}">
+      <Button x:Name="PairButton" Grid.Column="1" Classes="primary" Content="+ Add device" Command="{Binding PairCommand}" IsVisible="{Binding CanPair}"
+              ToolTip.Tip="Pair a phone or PC that runs Ferry: scan a code or type a number" />
+      <Button Grid.Column="2" Content="+ Site" Command="{Binding AddCommand}" ToolTip.Tip="Type the address of any FTP, FTPS or SFTP server" />
+      <Button Grid.Column="3" Command="{Binding AddPs5Command}">
         <StackPanel Orientation="Horizontal" Spacing="6">
           <ui:FASymbolIcon Symbol="Games" />
           <TextBlock Text="+ PS5" />
@@ -40,7 +42,7 @@
       <ListBox x:Name="SitesList" ItemsSource="{Binding Sites}" Background="Transparent">
         <ListBox.ItemTemplate>
           <DataTemplate x:DataType="vm:SiteRowViewModel">
-            <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto" Margin="4">
+            <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto,Auto" Margin="4">
               <ui:FASymbolIcon Symbol="Globe" Foreground="{DynamicResource Ferry.Mint}" FontSize="22" VerticalAlignment="Center" />
               <StackPanel Grid.Column="1" Margin="12,0">
                 <TextBlock Classes="cardTitle" Text="{Binding Name}" />
@@ -56,7 +58,10 @@
                       Command="{Binding $parent[UserControl].((vm:SitesViewModel)DataContext).ViewScreenCommand}" />
               <Button Classes="ghost small" Grid.Column="4" Content="Edit" Margin="4,0" CommandParameter="{Binding}"
                       Command="{Binding $parent[UserControl].((vm:SitesViewModel)DataContext).EditCommand}" />
-              <Button Classes="ghost small" Grid.Column="5" Content="Delete" CommandParameter="{Binding}"
+              <Button Classes="ghost small" Grid.Column="5" Content="Check" Margin="0,0,4,0" CommandParameter="{Binding}"
+                      ToolTip.Tip="Try to reach it now, and say what is wrong if that fails"
+                      Command="{Binding $parent[UserControl].((vm:SitesViewModel)DataContext).CheckCommand}" />
+              <Button Classes="ghost small" Grid.Column="6" Content="Delete" CommandParameter="{Binding}"
                       Command="{Binding $parent[UserControl].((vm:SitesViewModel)DataContext).DeleteCommand}" />
             </Grid>
           </DataTemplate>

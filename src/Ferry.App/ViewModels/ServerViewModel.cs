@@ -58,6 +58,7 @@ public sealed partial class ServerViewModel : ObservableObject, IAsyncDisposable
         Warning = s.RequireTlsForNonLan ? null : TlsWarning;
         _loading = false;
         ReloadUsers();
+        users.AccountChanged += _ => ui.Post(ReloadUsers); // pairing and Paired devices change accounts too
     }
 
     /// <summary>Test aid: adjust the options before the server starts (e.g. bind to loopback).</summary>
@@ -137,11 +138,21 @@ public sealed partial class ServerViewModel : ObservableObject, IAsyncDisposable
     }
 
     [RelayCommand]
-    private async Task StartAsync()
+    private Task StartAsync() => StartAsync(needsUser: true);
+
+    /// <summary>"Turn on" in Add device: now, and whenever Ferry starts. With no account yet nobody can sign in; the
+    /// pairing makes the first one.</summary>
+    public async Task StartForPairingAsync()
+    {
+        await StartAsync(needsUser: false);
+        if (IsRunning) StartWithApp = true;
+    }
+
+    private async Task StartAsync(bool needsUser)
     {
         if (IsRunning) return;
         Error = null;
-        if (_users.Users.Count == 0)
+        if (needsUser && _users.Users.Count == 0)
         {
             Error = "Add a user first";
             return;
@@ -233,7 +244,7 @@ public sealed partial class ServerViewModel : ObservableObject, IAsyncDisposable
     }
 
     /// <summary>Starts the server if the user asked for it to start with Ferry.</summary>
-    public Task AutoStartAsync() => _settings().Server.StartWithApp && _users.Users.Count > 0 ? StartAsync() : Task.CompletedTask;
+    public Task AutoStartAsync() => _settings().Server.StartWithApp && _users.Users.Count > 0 ? StartAsync(needsUser: true) : Task.CompletedTask;
 
     [RelayCommand]
     private void Kick(SessionRowViewModel? row)

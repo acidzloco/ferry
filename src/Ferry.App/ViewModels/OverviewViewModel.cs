@@ -572,6 +572,7 @@ public sealed partial class OverviewViewModel : ObservableObject
     [RelayCommand]
     private async Task AddDeviceAsync()
     {
+        if (_main.Sites is { OpenPairing: { } pair }) { pair(); return; }
         _main.Go("sites");
         if (_main.Sites != null) await _main.Sites.AddCommand.ExecuteAsync(null);
     }

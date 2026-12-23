@@ -91,6 +91,16 @@ public sealed partial class RemoteScreenViewModel : ObservableObject, IAsyncDisp
         if (ticker != null) ticker.Tick += OnTick;
     }
 
+    /// <summary>The devices that may view without asking; one list for this page, the listener and pairing.</summary>
+    public AllowedDevices Allowed => _allowed;
+
+    /// <summary>"Turn on" in Add device: paired devices view without a question, anyone else must be allowed.</summary>
+    public Task StartForPairingAsync()
+    {
+        if (Mode == ScreenMode.Off) Mode = ScreenMode.OnlyAllowedDevices; // applies in the background...
+        return Mode == ScreenMode.Off ? Task.CompletedTask : ApplyAsync(); // ...and this waits its turn behind it
+    }
+
     /// <summary>Test aid: adjust the options before the listener starts (e.g. loopback, port 0).</summary>
     internal Action<ScreenServerOptions>? ConfigureOptions { get; set; }
 

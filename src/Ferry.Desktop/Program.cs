@@ -26,6 +26,7 @@ internal static class Program
         Ferry.App.App.CreateStartup = () => new RunKeyStartup(program);
         Ferry.App.App.CreateNetworkTrust = () => new Ferry.Core.Server.NetworkTrust(
             new Ferry.Core.Server.SystemAdapterLookup(WindowsNetworkProfiles.Snapshot));
+        Ferry.App.App.CreateFirewall = () => new WindowsFirewall(program);
         // Remote screen: DXGI Desktop Duplication + Media Foundation H.264. Nothing is captured until the host allows a viewer.
         Ferry.App.App.CreateScreenSource = () => new Ferry.Screen.Windows.Codec.WindowsScreenSource();
         Ferry.App.App.CreateDecoder = () => new Ferry.Screen.Windows.Codec.MfH264Decoder();

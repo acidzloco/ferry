@@ -1,6 +1,7 @@
 ﻿<UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Ferry.App.ViewModels"
+             xmlns:views="using:Ferry.App.Views"
              x:Class="Ferry.App.Views.SettingsPage"
              x:DataType="vm:SettingsViewModel">
   <ScrollViewer>
@@ -15,6 +16,10 @@
       <ComboBox Grid.Row="2" Grid.Column="1" ItemsSource="{Binding ConflictChoices}" SelectedItem="{Binding DefaultConflict}" Width="200" />
     </Grid>
     <TextBlock Classes="meta" Text="Changes to 'files at the same time' apply the next time you connect." TextWrapping="Wrap" />
+
+    <Border x:Name="PairedSection" IsVisible="{Binding HasPaired}" Classes="card" Padding="16" Margin="0,8,0,0">
+      <views:PairedDevicesView DataContext="{Binding Paired}" />
+    </Border>
 
     <!-- AI helpers (MCP) -->
     <Border x:Name="AiSection" IsVisible="{Binding HasAi}" Classes="card" Padding="16" Margin="0,8,0,0"

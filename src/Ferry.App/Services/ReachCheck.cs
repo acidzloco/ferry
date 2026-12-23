@@ -1,6 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
-using System.Security.Authentication;
+
 using Ferry.Core.Remote;
 using Ferry.Core.Server;
 using Ferry.Core.Sites;
@@ -37,7 +37,8 @@ public static class ReachCheck
 {
     private sealed class AskNobody : ICertificateTrust
     {
-        public Task<bool> ConfirmUnknownAsync(string host, string fingerprint) => Task.FromResult(false);
+        public bool Answered { get; private set; }
+        public Task<bool> ConfirmUnknownAsync(string host, string fingerprint) { Answered = true; return Task.FromResult(false); }
     }
 
     public static async Task<ReachResult> DeviceAsync(Site site, ConnectionProfile login, CancellationToken ct)
@@ -52,13 +53,18 @@ public static class ReachCheck
 
     private static async Task<(Reach, string?)> FilesAsync(ConnectionProfile login, CancellationToken ct)
     {
-        await using var remote = RemoteFactory.Create(login, new AskNobody());
+        var nobody = new AskNobody();
+        await using var remote = RemoteFactory.Create(login, nobody);
         try
         {
             await remote.ConnectAsync(ct);
             return (Reach.Connected, (remote as FtpRemote)?.Host ?? login.Host);
         }
-        catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested) { return (Read(e), null); }
+        catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            // A server whose certificate the owner has not seen yet is there; the first Connect asks about it.
+            return nobody.Answered ? (Reach.Connected, login.Host) : (Read(e), null);
+        }
     }
 
     private static async Task<(Reach, string?)> ScreenAsync(Site site, CancellationToken ct)
@@ -74,7 +80,6 @@ public static class ReachCheck
             {
                 case NotThatDeviceException or FingerprintMismatchException: return Reach.WrongDevice;
                 case FluentFTP.Exceptions.FtpAuthenticationException or Renci.SshNet.Common.SshAuthenticationException: return Reach.LoginRefused;
-                case AuthenticationException: return Reach.WrongDevice; // a certificate nobody accepted yet
                 case SocketException { SocketErrorCode: SocketError.ConnectionRefused }: return Reach.Refused;
             }
         return Reach.NoAnswer;

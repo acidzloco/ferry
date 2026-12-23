@@ -178,6 +178,25 @@ public sealed partial class SitesViewModel : ObservableObject
         if (row.RustDeskPath is { } path) _launcher.Launch(path);
     }
 
+    /// <summary>Opens "Add device"; null where this device has no such panel.</summary>
+    public Action? OpenPairing { get; set; }
+    public bool CanPair => OpenPairing != null;
+
+    [RelayCommand]
+    private void Pair() => OpenPairing?.Invoke();
+
+    /// <summary>"Check": one real connection to its files and its screen, and the likely cause when one fails.</summary>
+    [RelayCommand]
+    private async Task CheckAsync(SiteRowViewModel? row)
+    {
+        if (row == null || Current(row) is not { } site) return;
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        string result;
+        try { result = ReachCheck.Describe(site.Name, await Task.Run(() => ReachCheck.DeviceAsync(site, _store.Resolve(site), limit.Token))); }
+        catch (OperationCanceledException) { result = $"{site.Name} did not answer in time."; }
+        await _dialogs.ShowErrorAsync("Connection check", result);
+    }
+
     [RelayCommand]
     private Task AddAsync() => CreateAsync(Editor(SiteEditorViewModel.New()));
 

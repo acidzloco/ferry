@@ -126,6 +126,7 @@ public class ScreenshotTests
 
         var ticker = new ManualTicker();
         var app = new MobileComposition(platform, new Ferry.App.Services.AvaloniaUiDispatcher(), null, null, ticker,
+            discoveryTransport: () => new Ferry.Core.Tests.TestUtil.SilentMdns(), // never this network's real devices
             probe: (host, _, _) => Task.FromResult(host is "192.168.1.20" or "192.168.1.30"));
         app.Sites.Save("Gaming PC", new ConnectionProfile("192.168.1.20", 21, Protocol.FtpsExplicit, "ali"), kind: SiteKind.PC);
         app.Sites.Save("PS5", new ConnectionProfile("192.168.1.40", 2121, Protocol.Ftp, "", MaxConnections: 1), kind: SiteKind.PS5);
@@ -135,6 +136,13 @@ public class ScreenshotTests
         var w = Ui.Phone(app);
         var root = (Control)w.Content!;
         await app.HomePage.Presence.CheckNowAsync();
+        var gaming = app.Sites.Sites.Single(s => s.Name == "Gaming PC").Id;
+        IReadOnlyList<LiveTransfer> moving =
+            [new(gaming, Guid.NewGuid(), "holiday-2026.mp4", true, TransferState.Running, 1_000_000_000, 640_000_000, 48_000_000)];
+        var live = typeof(MapViewModel).GetField("_live", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        var real = live.GetValue(app.HomePage.Map);
+        live.SetValue(app.HomePage.Map, () => moving); // a made-up file under way
+        ticker.Fire();
         Dispatcher.UIThread.RunJobs();
         Save(root, outDir, "android-home.png");
         app.HomePage.OpenMapCommand.Execute(null);
@@ -145,6 +153,7 @@ public class ScreenshotTests
         Dispatcher.UIThread.RunJobs();
         Save(root, outDir, "android-map-edit.png");
         app.HomePage.CloseMapCommand.Execute(null);
+        live.SetValue(app.HomePage.Map, real);
 
         app.SitesPage.AddPs5Command.Execute(null);
         Save(root, outDir, "android-site-editor-ps5.png");

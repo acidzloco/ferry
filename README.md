@@ -1,8 +1,8 @@
 # <img src="docs/ferry-logo.svg" width="104" align="center" alt="Ferry logo"> Ferry
 
-Your own WinSCP-style file mover: **FTP/FTPS/SFTP client and FTP/FTPS server in one app**,
-for Windows and Android (macOS later). Move files between your PCs, phone and a jailbroken PS5
-(nexHEN's ftpsrv on port 2121), on the LAN or from outside.
+Your PCs, phone and PS5 as ports on one live map: **drop a file on a device and a ferry carries it there**.
+Underneath is a full **FTP/FTPS/SFTP client and FTP/FTPS server in one app**, with remote screen, for Windows and
+Android (macOS later), on the LAN or from outside. The PS5 is a jailbroken one (nexHEN's ftpsrv on port 2121).
 
 ![Overview](docs/screenshots/overview.png)
 
@@ -10,15 +10,15 @@ for Windows and Android (macOS later). Move files between your PCs, phone and a 
 |---|---|---|
 | ![Browse](docs/screenshots/browse.png) | ![Remote screen](docs/screenshots/screen.png) | ![Overview, light](docs/screenshots/overview-light.png) |
 
-| Android: Sites | Files | Remote screen (landscape) |
+| Android: Home | Files | Remote screen (landscape) |
 |---|---|---|
-| ![Android sites](docs/screenshots/android-sites.png) | ![Android files](docs/screenshots/android-files-remote.png) | ![Android viewer](docs/screenshots/android-viewer.png) |
+| ![Android home](docs/screenshots/android-home.png) | ![Android files](docs/screenshots/android-files-remote.png) | ![Android viewer](docs/screenshots/android-viewer.png) |
 
-Android, more: [phone storage](docs/screenshots/android-files-phone.png) · [queue](docs/screenshots/android-queue.png) ·
+Android, more: [full map](docs/screenshots/android-map.png) · [Share → Ferry](docs/screenshots/android-share.png) · [phone storage](docs/screenshots/android-files-phone.png) · [queue](docs/screenshots/android-queue.png) ·
 [settings](docs/screenshots/android-settings.png) · [Device check](docs/screenshots/android-device-check.png) ·
 [add PS5](docs/screenshots/android-site-editor-ps5.png)
 
-More: [Server](docs/screenshots/server.png) · [Sites](docs/screenshots/sites.png) · [Settings](docs/screenshots/settings.png) ·
+More: [your own picture as the map](docs/screenshots/overview-own.png) · [Server](docs/screenshots/server.png) · [Sites](docs/screenshots/sites.png) · [Settings](docs/screenshots/settings.png) ·
 AI helpers: [Settings](docs/screenshots/settings-ai.png) · [approval](docs/screenshots/ai-approval.png) · [Overview](docs/screenshots/overview-ai-on.png)
 
 **New here? Start with the [user guide](docs/USER-GUIDE.md)** (PC setup, phone setup, remote screen, PS5 push, AI helpers,
@@ -42,11 +42,12 @@ C++") and `vswhere.exe` on PATH. Or run from source:
 `%AppData%\Ferry\`; saved passwords are encrypted with Windows DPAPI (`secrets.dat`, readable only by your
 Windows account).
 
-## Ferry for Android (0.12.0, test build)
+## Ferry for Android (0.14.0, test build)
 
-The phone app is a **client and, when the owner turns it on, a host**: Sites, Files (Phone | Remote), Queue and Settings,
-the PS5 browse preset and the remote screen viewer with sound and the monitor picker (view only: the phone never asks
-for control). It connects to Ferry on the PC (FTPS, key login for the screen), any FTP/FTPS/SFTP server and the PS5's
+The phone app is a **client and, when the owner turns it on, a host**: Home (the live map and your devices), Files (Phone |
+Remote), Queue and Settings, the PS5 browse preset and the remote screen viewer with sound and the monitor picker.
+Control works both ways, off by default: the phone can control a PC (Settings → *Offer touch control when viewing a PC*,
+and the PC must allow it for that session), and a PC can control the phone (below). It connects to Ferry on the PC (FTPS, key login for the screen), any FTP/FTPS/SFTP server and the PS5's
 ftpsrv. Two host switches, both off by default: **Share from this phone** (an FTP server over one folder you grant it)
 and **Share this phone's screen** (PC viewers see the phone's screen; with sound too — app playback through Android's
 own AudioPlaybackCapture, never the microphone; Android asks for the RECORD_AUDIO permission at each screen-share start
@@ -61,12 +62,12 @@ helpers, no camera and never records from a microphone. Android 11 (API 30) or l
 dotnet build src/Ferry.Android -c Release
 ```
 
-→ `publish\android-0.12.0\Ferry-0.12.0.apk` and `Ferry-0.12.0.apk.sha256` (`<hex> *Ferry-0.12.0.apk`). Check it with
-`certutil -hashfile publish\android-0.12.0\Ferry-0.12.0.apk SHA256` (or `sha256sum`). The test APK is signed with the
+→ `publish\android-0.14.0\Ferry-0.14.0.apk` and `Ferry-0.14.0.apk.sha256` (`<hex> *Ferry-0.14.0.apk`). Check it with
+`certutil -hashfile publish\android-0.14.0\Ferry-0.14.0.apk SHA256` (or `sha256sum`). The test APK is signed with the
 Android **debug key**; a later release key is yours and comes from environment variables, never from the repo.
 `Ferry.Android` is not in `Ferry.sln`: `dotnet build/test Ferry.sln` keeps working without the Android workload.
 
-**Install:** `adb install -r publish\android-0.12.0\Ferry-0.12.0.apk`, or copy the APK to the phone and open it
+**Install:** `adb install -r publish\android-0.14.0\Ferry-0.14.0.apk`, or copy the APK to the phone and open it
 (allow "install unknown apps" for your file manager once). Sideload only; there is no store listing.
 
 **Phone storage:** Files → ⋮ → *Add folder…* grants a folder through Android's picker (Download, DCIM, an SD card
@@ -92,12 +93,19 @@ only your phone's run counts.
 
 ## Using it
 
-- **Overview** (the start page): this PC (name, address, whether the server and remote screen are on) and a
-  card per saved site — **Files** opens it in Browse, **View screen** (PC sites) opens Ferry's viewer, **Play**
+- **Overview** (the start page): a live map. Every saved device is a port, this PC is one too, and each file under way is
+  a ferry at its real percentage. **Drop files or folders on a device** (its port, picture or tile) and Ferry sends them:
+  no connecting, no choosing a path. They land in a `Ferry` folder there (*Dropped files go to* in the site editor);
+  existing files ask first. **Ferry only stores what it receives: it never opens or runs it.** After you view a device's
+  screen, its last picture stays on the map until Ferry closes (in memory only, never saved).
+  **Edit map** moves the ports or uses your own picture instead of Malaysia.
+- Below the map, a tile per connected device: **Files** opens it in Browse, **Screen** opens Ferry's viewer, **Play**
   starts Moonlight (PC) or an installed PS5 remote-play app — chiaki-ng, Orbit Play, PXPlay or PS Remote Play
   (greyed out with a hint if none is; a small **▾** next to Play picks which one when more than one is installed,
   Orbit Play is opt-in only).
-  A site shows *Connected* only while Browse is connected to it; Ferry never guesses who is online.
+  *Connected* means Ferry reached it a moment ago: files or a session in use, LAN discovery, or its port answered (no
+  login; only LAN and Tailscale addresses are tried, only while the page is open). A PS5 is never tried, because it
+  serves one connection: it shows *Connected* only while Browse or Push is using it.
 - **Browse**: type a host (or pick a site) → Connect. Left = this PC, right = the server. The path is
   clickable (✎ to type one: Enter goes, Esc cancels). Select files and press ⬆ / ⬇, hover a row for its
   **Send** / **Get** / **Open** button, or drag between the panes, or drop files from Explorer onto the server pane.
@@ -209,7 +217,7 @@ PC. Switching to another window lifts any keys you were holding on the host.
 | `src/Ferry.Screen.Windows` | Windows capture and codecs (Vortice, MIT): DXGI Desktop Duplication per adapter/output, cursor, scaling, NV12, Media Foundation H.264 encode (GPU first, software fallback) and decode. |
 | `src/Ferry.Desktop` | Windows head: `Program.cs`, DPAPI secret store, plugs the Windows screen capture/decoder into the app; the AI helpers pipe (`McpPipeHost`, current user only) and process lookup. |
 | `src/Ferry.McpShim` | `ferry-mcp.exe`: what an AI program starts; pumps its stdin/stdout to Ferry's pipe. No other code. |
-| `src/Ferry.Mobile` | The phone UI (Avalonia, `net10.0`, no Android types): shell with Back handling, sheets instead of dialogs, Sites/Files/Queue/Settings/Device check pages, the viewer with pinch-zoom; `IPlatform` is what the head supplies. Tested headless on Windows. |
+| `src/Ferry.Mobile` | The phone UI (Avalonia, `net10.0`, no Android types): shell with Back handling, sheets instead of dialogs, Home/Files/Queue/Settings/Device check pages, the viewer with pinch-zoom; `IPlatform` is what the head supplies. Tested headless on Windows. |
 | `src/Ferry.Android` | Android head (`net10.0-android`, not in `Ferry.sln`): activity, manifest, Keystore sealer and device key, Storage Access Framework documents, MediaCodec decoder, AudioTrack output, the dataSync transfer service. Thin glue behind `Ferry.Mobile`'s interfaces. |
 | `tools/ScreenHarness` | Manual tool: `--monitors`, `--pattern` (encoder benchmark on a synthetic picture), `--capture` (real screen, owner only, prints a warning). Never run by tests. |
 
@@ -438,9 +446,17 @@ host mouse priority, lock, old 0.11 peers both ways, phone picker without contro
 - [ ] Unplug or plug headphones on the viewer mid-session → sound moves to the new default device, picture unaffected.
 - [ ] Watch with sound for 2 hours (clock drift between the PCs) → still audible and the status stays "… ms behind".
 
+### Map and dropping (real devices)
+
+- [ ] Drop a file from Explorer on the phone's port (phone: Settings → Share from this phone → Start) → a ferry leaves, the
+      percentage matches Queue, the file is in `Ferry` on the phone. Drop it again → Ferry asks.
+- [ ] The same with a folder, and on a second PC. Turn that PC's server off → Ferry says so and queues nothing.
+- [ ] Drop on the PS5 with Push on, then with Push off → it arrives; never two connections on the console.
+- [ ] Edit map → own photo → Done → restart Ferry → still there. Back to Malaysia → the ports are where they were.
+
 ### Android (on the phone)
 
-1. Install: `adb install -r Ferry-0.12.0.apk` (or copy and open the APK). First run, no crash, portrait.
+1. Install: `adb install -r Ferry-0.14.0.apk` (or copy and open the APK). First run, no crash, portrait.
 2. Settings → Device check: all six pass (restart once for item 2).
 3. Add the PC (FTPS) → trust prompt → browse → download a 1 GB file to a granted folder; kill Wi-Fi halfway →
    resumes. Upload a folder back. Same with SFTP to a server you have.
@@ -452,7 +468,7 @@ host mouse priority, lock, old 0.11 peers both ways, phone picker without contro
 8. Background: start a 1 GB download, screen off → notification shows progress, completes. Viewer → home →
    host shows the viewer left.
 9. `aapt2 dump permissions` on the APK → only the listed permissions: the screen host's FOREGROUND_SERVICE_MEDIA_PROJECTION and RECORD_AUDIO (AudioPlaybackCapture, never a microphone) are there, never CAMERA or FOREGROUND_SERVICE_MICROPHONE.
-10. Back: viewer → closes the session; Files in a folder → up one; Files at the top → Sites; Sites → Ferry exits, no hang.
+10. Back: viewer → closes the session; Files in a folder → up one; Files at the top → Home; full map → Home; Home → Ferry exits, no hang.
 11. A PS5 site made on the phone opens on the PC with Push off and Browse working; the PC asks for a staging folder
     before Push can be turned on.
 12. Case-only clash: Download has `img_0001.jpg`, download `IMG_0001.JPG` → Ferry asks Overwrite/Skip/Rename (no
@@ -461,7 +477,11 @@ host mouse priority, lock, old 0.11 peers both ways, phone picker without contro
     the folder leaves Files; card back in → it returns.
 14. Settings → Forget a folder while a transfer into it runs → item fails with the access message, no crash.
 15. A cloud folder (Drive / Nextcloud) as the download folder: download, kill Wi-Fi halfway → restarts from 0 and the
-    file in the cloud app is complete. Android 16 phone: Back on Sites (predictive Back) exits cleanly.
+    file in the cloud app is complete. Android 16 phone: Back on Home (predictive Back) exits cleanly.
+16. Gallery → Share → Ferry: one photo, then ten → pick the PC → all arrive in its `Ferry` folder with their names.
+    Press Back twice while ten big ones are on their way → they still finish.
+17. Files → Phone: long-press a file, move it up onto a device in the strip → it arrives. Scrolling still works.
+18. Home with a big transfer for 10 minutes → the ferry moves with the percentage; the phone stays cool.
 
 ## Credits
 

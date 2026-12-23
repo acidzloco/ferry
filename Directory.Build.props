@@ -6,6 +6,6 @@
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <!-- The one place the product version is set; every Ferry assembly (and Ferry.exe) carries it. -->
-    <Version>0.13.1</Version>
+    <Version>0.14.0</Version>
   </PropertyGroup>
 </Project>

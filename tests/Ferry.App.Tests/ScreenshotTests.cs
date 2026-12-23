@@ -2,6 +2,7 @@
 using Avalonia.Headless.XUnit;
 using Avalonia.Styling;
 using Avalonia.Threading;
+using Ferry.App.ViewModels;
 using Ferry.App.Services;
 using Ferry.App.Tests.Fakes;
 using Ferry.App.Views;
@@ -158,13 +159,15 @@ public class ScreenshotTests
             .Remember(DemoAiClient);
 
         var ui = new RecordingDispatcher();
+        var ticker = new ManualTicker();
         var services = AppServices.Create(paths, new InMemorySecretStore(), ui,
-            new ManualTicker(), new FakeDialogs(), Ferry.App.App.ApplyTheme,
+            ticker, new FakeDialogs(), Ferry.App.App.ApplyTheme,
             screenSource: () => new FakeScreenSource(), monitors: () => ["Monitor 1 — 3840×2160", "Monitor 2 — 2560×1440"],
             decoder: () => new FakeDecoder(), showViewer: _ => { }, machine: DemoMachine,
             pushPreflight: (_, _, _) => Task.FromResult(Ferry.Core.Push.PreflightResult.Offline), // never touches the network
             createMcpPipe: _ => new NoPipe(), processes: new NoProcesses(), // no real pipe is ever created
             presenceProbe: (_, _, _) => Task.FromResult(true),
+            discoveryTransport: () => new Ferry.Core.Tests.TestUtil.SilentMdns(), // never this network's real devices
             mcpShimPath: @"C:\Program Files\Ferry\ferry-mcp.exe"); // never this PC's real build folder
         var screen = services.Main.Screen!;
         screen.ConfigureOptions = o => { o.Port = 0; o.BindAddress = System.Net.IPAddress.Loopback; }; // never listens on the LAN
@@ -193,6 +196,17 @@ public class ScreenshotTests
             w.CaptureRenderedFrame()?.Save(Path.Combine(outDir, file), Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
             w.Close();
         }
+        // Made-up files under way on the map (the Queue page has its own demo rows).
+        var ids = services.Main.Sites.Sites.ToDictionary(r => r.Name, r => r.Site.Id);
+        IReadOnlyList<LiveTransfer> moving =
+        [
+            new(ids["Phone"], Guid.NewGuid(), "holiday-2026.mp4", true, Ferry.Core.Transfer.TransferState.Running, 1_000_000_000, 640_000_000, 48_000_000),
+            new(ids["Rig 4090"], Guid.NewGuid(), "save-backup.zip", false, Ferry.Core.Transfer.TransferState.Running, 800_000_000, 610_000_000, 96_000_000),
+        ];
+        typeof(MapViewModel).GetField("_live", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .SetValue(services.Main.Overview.Map, () => moving);
+        ticker.Fire();
+        ui.RunAll();
         foreach (var page in services.Main.Pages) Shoot(page.Key, page.Key + ".png");
 
         var app = Avalonia.Application.Current!;

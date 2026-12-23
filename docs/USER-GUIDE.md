@@ -29,10 +29,17 @@ Contents: [1. PC setup](#1-pc-setup) · [2. Phone setup](#2-phone-setup) · [3. 
    ![Server page](screenshots/server.png)
 4. **Always on (optional)** — *Server* page → *Always on*: *Start Ferry with Windows* (starts hidden in the tray with
    the server on) and *Keep running in the tray*. The tray icon may be under the ^ arrow next to the clock.
-5. **Connect to other machines** — *Sites* → add a site (PC / PS5 / Phone / Other), then *Files* on its card on the
-   **Overview** opens **Browse**: this PC on the left, the server on the right. Drag between them, or select and press ⬆ / ⬇.
+5. **Connect to other machines** — *Sites* → add a site (PC / PS5 / Phone / Other), then **drop files or folders on
+   it** on the **Overview** map. Ferry connects by itself and a ferry shows how far they are. They land in a folder named
+   `Ferry` on that device (change it under *Dropped files go to* in the site). Existing files ask first. Ferry only stores
+   what it receives; it never opens or runs it. The other device must be receiving: on a PC its *Server* is on, on a
+   phone *Settings* → *Share from this phone* → *Start*.
+   *Files* on its tile opens **Browse**: this PC on the left, the server on the right. Drag between them, or select and press ⬆ / ⬇.
 
    ![Browse](screenshots/browse.png)
+
+6. **Your own map (optional)** — *Overview* → *Edit map*: drag the ports, or *Use my own picture…*. *Back to Malaysia*
+   brings the first map back.
 
 Who may connect to your server: this PC, your **home network** (a network Windows calls *Private*), and **Tailscale**.
 Everyone else is refused. Plain FTP works only for those; FTPS works for all of them.
@@ -50,16 +57,16 @@ is always off at the start of a session and only works if you enable **Ferry rem
 settings (for sideloaded APKs on Android 13+, open App info → ⋮ → *Allow restricted settings* first if the toggle is
 greyed out) and turn on **Allow control (this session)**. Android 11 or later.
 
-| Sites | Files (PC) | Files (phone) |
+| Home | Files (PC) | Files (phone) |
 |---|---|---|
-| ![Sites](screenshots/android-sites.png) | ![Remote files](screenshots/android-files-remote.png) | ![Phone files](screenshots/android-files-phone.png) |
+| ![Home](screenshots/android-home.png) | ![Remote files](screenshots/android-files-remote.png) | ![Phone files](screenshots/android-files-phone.png) |
 
-1. **Install** — copy `Ferry-0.12.0.apk` to the phone and open it (allow "install unknown apps" for your file manager
-   once), or from the PC: `adb install -r Ferry-0.12.0.apk`. Check the file's SHA-256 against the `.sha256` next to it.
+1. **Install** — copy `Ferry-0.14.0.apk` to the phone and open it (allow "install unknown apps" for your file manager
+   once), or from the PC: `adb install -r Ferry-0.14.0.apk`. Check the file's SHA-256 against the `.sha256` next to it.
 2. **Give Ferry a folder** — *Files* → ⋮ → *Add folder…* → pick a folder (Download, DCIM, a folder on the SD card) →
    *Use this folder* → *Allow*. Ferry only sees the folders you add; you can remove one in *Settings*. For the whole
    phone storage, *Settings* → *All files access* → *Allow* (off by default).
-3. **Add your PC** — *Sites* → *+ Add site*:
+3. **Add your PC** — *Home* → *+ Add site*:
 
    | Field | What to put |
    |---|---|
@@ -70,10 +77,14 @@ greyed out) and turn on **Allow control (this session)**. Android 11 or later.
    | Port | 2121 |
    | User / Password | the **server user** you made on the PC (step 1.2) — not your Windows password |
 
-   *Save* → *Browse*. With FTPS the first time shows the PC's fingerprint: compare it with the Server page → *Trust*.
+   *Save*, then tap the PC. With FTPS the first time shows the PC's fingerprint: compare it with the Server page → *Trust*.
 4. **Move files** — *Files* has two sides: **Phone** and **Remote**. Tap a folder to open it, tap a file to select it
    (tap and hold to select several). On Remote → *Download to Phone*. On Phone, select → *Upload*. Downloads go to the folder set in *Settings* →
    *Downloads go to*, or else the phone folder open in Files.
+   Quicker: **hold a phone file and move it** onto a device in the strip that appears on top. Or from any app (Gallery,
+   WhatsApp…): **Share → Ferry → pick a device**. Both land in the `Ferry` folder on that device.
+
+   ![Share to Ferry](screenshots/android-share.png)
 5. **Queue** shows progress; transfers keep going with the screen off (Ferry shows a notification — allow
    notifications when asked). Pause, resume and cancel are on each row.
 
@@ -83,8 +94,9 @@ greyed out) and turn on **Allow control (this session)**. Android 11 or later.
 
    ![Device check](screenshots/android-device-check.png)
 
-Site menu (⋮ on a site card): **Edit** and **Delete**. Back button: the screen viewer closes; in Files it goes up a
-folder, then to Sites; on Sites it leaves Ferry.
+**Home** shows the live map (tap it for the whole screen, swipe sideways, *Edit map*) and your devices. Tap a device for
+its files, *Screen* for its screen, ⋮ for **Edit** and **Delete**. Back button: the screen viewer or the full map closes;
+in Files it goes up a folder, then to Home; on Home it leaves Ferry.
 
 ---
 
@@ -104,12 +116,12 @@ for the mouse and keyboard. Built into Ferry, nothing else to install.
 - **Share sound** (optional): viewers hear what the PC plays — never the microphone.
 - **Viewer may choose monitor** (optional, only while sharing *All monitors*): the viewer gets a monitor picker.
 - While someone watches, a notice in the corner says who, with **Stop sharing**. The remote screen port is **2122**.
-- **Allow control for this session** (on the page while a PC viewer is watching): that viewer may use your mouse and
+- **Allow control for this session** (on the page while someone is watching): that viewer may use your mouse and
   keyboard until the session ends. It is off again next time. The notice then says "… is controlling your mouse and
   keyboard" and has **Stop control**; **Ctrl+Alt+F12** stops it at once too, and so does locking the screen. When you
   move your own mouse, yours wins. Ctrl+Alt+Del, UAC prompts and programs running as administrator can't be controlled.
 
-**From another PC:** *Sites* → the PC's card → *View screen*. **From the phone:** *Sites* → the PC's card → *Screen*.
+**From another PC:** *Overview* → the PC's tile → *Screen*. **From the phone:** *Home* → the PC → *Screen*.
 The first time you sign in (server user or share code) and the host clicks Allow; after *Always allow this device* the
 phone comes straight in next time. On the phone the picture turns landscape; pinch to zoom, double-tap to fit,
 *Mute* for the sound. If the host lets you, pick a monitor from the header (PC and phone).
@@ -119,9 +131,10 @@ quiet — for example its Windows volume is low because it has a loud amp. Above
 crackling. The level is remembered per site. 0 % is quiet but is not *Mute*; *Mute* keeps its own setting. On the PC,
 double-click the slider to go back to 100 %; on the phone the volume keys still work on top.
 
-**Controlling (PC viewer only):** when the host allows it, the header shows *Control on*. Point into the picture and
+**Controlling:** when the host allows it, the header shows *Control on*. Point into the picture and
 click and type as on the host; clicks in the black bars do nothing, and keys go to the host only while the pointer is
-over the picture. Win key, Alt+Tab and Ctrl+Alt+Del stay with your own PC. The phone is view only.
+over the picture. Win key, Alt+Tab and Ctrl+Alt+Del stay with your own PC. From the phone, turn on
+*Settings* → *Offer touch control when viewing a PC* first; the PC must allow it for that session too.
 
 ![Phone viewer](screenshots/android-viewer.png)
 
@@ -198,7 +211,7 @@ Everything AI helpers do is in `%AppData%\Ferry\logs\ai-helpers.log` (no file co
 
 | What you see | What it means | What to do |
 |---|---|---|
-| `Code: 530 Message: Login incorrect` (then *Not connected*) | The server got your connection but refused the **user name or password**. | Use a **server user** from the PC's *Server* page (not your Windows login), with its password. Forgot it? PC → *Server* → edit the user → set a new password, then on the phone ⋮ → *Edit* the site and type it again. Passwords are case-sensitive (user names aren't). |
+| `Code: 530 Message: Login incorrect` (then *Not connected*) | The server got your connection but refused the **user name or password**. | Use a **server user** from the PC's *Server* page (not your Windows login), with its password. Forgot it? PC → *Server* → edit the user → set a new password, then on the phone *Home* → ⋮ → *Edit* the site and type it again. Passwords are case-sensitive (user names aren't). |
 | `421` / *connection refused* right after connecting | The PC's server doesn't trust the network you came from. | The phone must be on the **same home Wi-Fi** (a network Windows calls *Private* — Settings → Network → your network → *Private*), or use **Tailscale**. Mobile data or a café Wi-Fi without Tailscale is refused on purpose. |
 | Connect just times out | The phone can't reach the PC at all. | Check the address on the PC's Server page and that the server switch is on. Windows Firewall: allow `Ferry.exe` on **Private** networks (Windows Security → Firewall → Allow an app). Phone and PC on the same Wi-Fi (not a guest network that isolates devices). |
 | "This server requires TLS session reuse…" | An FTPS server (e.g. FileZilla Server) insists on a TLS feature Ferry doesn't do from the phone. | Turn off "require TLS session resumption" on that server, or use SFTP. Ferry's own server doesn't need it. |

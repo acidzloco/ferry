@@ -171,6 +171,23 @@ public class HomeTests
     }
 
     [AvaloniaFact]
+    public async Task The_progress_bar_stays_in_its_row_text()
+    {
+        using var platform = new FakePlatform();
+        var app = await ThreeAsync(platform);
+        var w = Ui.Phone(app);
+        app.HomePage.Devices.Single(d => d.Name == "Rig").Activity = new Ferry.App.ViewModels.DeviceActivity(1, 0, 0, 1000, 0.64, "Sending a.zip");
+        Dispatcher.UIThread.RunJobs();
+        w.UpdateLayout();
+        var bar = Row(w, "Rig").GetVisualDescendants().OfType<ProgressBar>().Single();
+        var column = (Control)bar.GetVisualParent()!;
+        Assert.True(bar.IsVisible);
+        Assert.InRange(bar.Bounds.Left, 0, column.Bounds.Width);
+        Assert.InRange(bar.Bounds.Right, 0, column.Bounds.Width);
+        w.Close();
+    }
+
+    [AvaloniaFact]
     public async Task A_last_seen_screen_replaces_the_drawing()
     {
         using var platform = new FakePlatform();

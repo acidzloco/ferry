@@ -219,7 +219,6 @@ time out and a protocol version mismatch gets a Bye; the approval dialog shows t
 method; sound stops at once on a lock/switch-off (and queued audio is dropped) even while the video loop is busy.
 
 Reliability / UX (selection; full list in the plan final messages in git history):
-- With 2+ connections, Pause→Resume can rarely enqueue a file twice; SFTP resume doesn't check the remote size first.
 - LIST argument parsing collapses spaces and treats leading `-` names as flags.
 - A failed `FtpServer.StartAsync` leaves `IsRunning` true (the UI recreates the server).
 - Total retry backoff is ~15 s; after a router reboot RetryFailed is manual.

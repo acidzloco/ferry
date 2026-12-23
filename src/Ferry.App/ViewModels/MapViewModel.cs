@@ -27,13 +27,14 @@ public sealed partial class MapViewModel : ObservableObject
     private readonly Func<IReadOnlyList<SessionInfo>> _sessions;
     private readonly Func<Guid, Presence> _presence;
     private IReadOnlyDictionary<Guid, int> _slots;
+    private readonly OverviewMapStore? _store;
     private Dictionary<Guid, DeviceActivity> _activity = [];
     private HashSet<Guid> _sailing = [];
 
-    /// <param name="slots">Ports the devices had last time.</param>
+    /// <param name="store">The owner's map: ports the devices had last time and moved ports. New ports are kept there.</param>
     public MapViewModel(string thisName, bool phone, Func<IReadOnlyList<Site>> sites, Func<IReadOnlyList<LiveTransfer>> live,
         Func<IReadOnlyList<SessionInfo>> sessions, Func<Guid, Presence> presence, ITicker ticker,
-        IReadOnlyDictionary<Guid, int>? slots = null)
+        OverviewMapStore? store = null)
     {
         _thisName = thisName;
         _phone = phone;
@@ -41,7 +42,8 @@ public sealed partial class MapViewModel : ObservableObject
         _live = live;
         _sessions = sessions;
         _presence = presence;
-        _slots = slots ?? new Dictionary<Guid, int>();
+        _store = store;
+        _slots = store?.Slots ?? new Dictionary<Guid, int>();
         ticker.Tick += Refresh;
         Refresh();
     }
@@ -51,6 +53,10 @@ public sealed partial class MapViewModel : ObservableObject
     /// <summary>"173.0 MB/s", "Under way" (moving, speed not known) or "Calm".</summary>
     [ObservableProperty] public partial string Headline { get; private set; } = "Calm";
     [ObservableProperty] public partial string SubLine { get; private set; } = "Nothing in transit";
+
+    /// <summary>The map is being edited: nothing half-done is saved.</summary>
+    internal Func<bool> IsEditing { get; set; } = () => false;
+    private IReadOnlyDictionary<Guid, int>? _keptSlots;
 
     /// <summary>Which port each device has now (kept between runs).</summary>
     public IReadOnlyDictionary<Guid, int> Slots => _slots;
@@ -68,6 +74,12 @@ public sealed partial class MapViewModel : ObservableObject
         var known = sites.Select(s => s.Id).ToHashSet();
         var slots = MapLayout.Assign([.. sites.Select(s => s.Id)], _slots, _phone);
         if (slots.Count != _slots.Count || slots.Any(s => !_slots.TryGetValue(s.Key, out var v) || v != s.Value)) _slots = slots;
+        if (_store != null && !ReferenceEquals(_slots, _keptSlots))
+        {
+            _store.Slots = _slots;
+            if (!IsEditing()) _store.Save(); // else Done saves it, with the owner's changes
+            _keptSlots = _slots;
+        }
 
         var ports = new List<MapPort> { Port(Guid.Empty, _thisName, _phone ? DeviceLook.Phone : DeviceLook.Pc, true) };
         foreach (var s in sites)
@@ -111,7 +123,10 @@ public sealed partial class MapViewModel : ObservableObject
     private MapPort Port(Guid id, string name, DeviceLook look, bool online)
     {
         var slot = MapLayout.Slots[_slots[id]];
-        return new MapPort(id, name, slot.Place, slot.At, look, online, id == Guid.Empty, slot.IsGold);
+        // A moved port, or one on the owner's picture, isn't Labuan or Kuching any more: it goes by its device's name.
+        var moved = _store?.PortAt(id) is { } p ? new MapPoint(p.X * MapLayout.Width, p.Y * MapLayout.Height) : (MapPoint?)null;
+        var renamed = moved != null || _store?.UseOwnPicture == true;
+        return new MapPort(id, name, renamed ? "" : slot.Place, moved ?? slot.At, look, online, id == Guid.Empty, slot.IsGold && !renamed);
     }
 
     private static DeviceActivity Activity(Guid site, IReadOnlyList<LiveTransfer> live, IReadOnlyList<MapFerry> ferries)

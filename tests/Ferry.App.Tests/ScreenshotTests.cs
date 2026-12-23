@@ -213,6 +213,24 @@ public class ScreenshotTests
         foreach (var s in seen) services.LastScreens!.Remove(s.Id);
         ui.RunAll();
 
+        // Edit map, and an own picture (a drawn one).
+        var mapEdit = services.Main.Overview!.Edit!;
+        mapEdit.EditCommand.Execute(null);
+        Shoot("overview", "overview-edit.png");
+        var drawn = DemoScreen(960, 562, 1);
+        using (var bmp = new SkiaSharp.SKBitmap(new SkiaSharp.SKImageInfo(drawn.Width, drawn.Height, SkiaSharp.SKColorType.Bgra8888, SkiaSharp.SKAlphaType.Opaque)))
+        {
+            System.Runtime.InteropServices.Marshal.Copy(drawn.Bgra, 0, bmp.GetPixels(), drawn.Bgra.Length);
+            using var png = bmp.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+            Assert.Null(await mapEdit.Store.SetPictureAsync(png.AsStream()));
+        }
+        Shoot("overview", "overview-own-edit-narrow.png", 900, 560);
+        await mapEdit.DoneCommand.ExecuteAsync(null);
+        Shoot("overview", "overview-own.png");
+        mapEdit.EditCommand.Execute(null);
+        mapEdit.UseMalaysiaCommand.Execute(null);
+        await mapEdit.DoneCommand.ExecuteAsync(null);
+
         // AI helpers on: the Settings section, the Overview card and one write approval popup.
         await services.Main.Ai!.SetEnabledAsync(true);
         ui.RunAll();

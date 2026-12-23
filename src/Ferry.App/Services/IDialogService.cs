@@ -15,6 +15,8 @@ public interface IDialogService
     /// <summary>Add or edit a server user. Null = cancelled. Password empty when editing = keep the old one.</summary>
     Task<UserEdit?> EditUserAsync(UserEdit? existing);
     Task<string?> PickFolderAsync(string title);
+    /// <summary>Lets the owner pick a PNG, JPG or WebP. Null = cancelled. The caller closes the stream.</summary>
+    Task<Stream?> PickPictureAsync(string title);
     /// <summary>Shows the site editor. True = user pressed Save (the editor holds the values).</summary>
     Task<bool> EditSiteAsync(ViewModels.SiteEditorViewModel editor);
     /// <summary>Someone asks to view this PC's screen. Shows the window first; Deny on timeout (30 s) or when

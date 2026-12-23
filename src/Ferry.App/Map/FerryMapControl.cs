@@ -208,8 +208,9 @@ public sealed class FerryMapControl : Control
             ctx.DrawEllipse(Brush("Halo"), null, c, 8 * k, 8 * k);
             ctx.DrawEllipse(Brush(p.IsOnline || p.IsThisDevice ? "Port" : "PortOff"), null, c, 5 * k, 5 * k);
             taken.Add(new Rect(c.X - 8 * k, c.Y - 8 * k, 16 * k, 16 * k));
-            if (Backdrop != null || (!ShowNames && !p.IsGold)) continue;
-            var text = Text(p.Place, p.IsGold ? 15 : 12.5, p.IsGold ? "Gold" : "Text", p.IsGold);
+            if (!ShowNames && !p.IsGold) continue;
+            var name = p.Place.Length > 0 ? p.Place : p.Name.Length > 20 ? p.Name[..19] + "…" : p.Name;
+            var text = Text(name, p.IsGold ? 15 : 12.5, p.IsGold ? "Gold" : "Text", p.IsGold);
             var left = p.At.X < 400; // the peninsula's names go inland to the left, Borneo's inland below
             var origin = left ? new Point(c.X - text.Width - 12 * k, c.Y - text.Height / 2) : new Point(c.X - text.Width / 2, c.Y + 10 * k);
             taken.Add(DrawText(ctx, text, origin, size));
@@ -326,10 +327,14 @@ public sealed class FerryMapControl : Control
         ctx.DrawRectangle(Brush("Sea1"), null, all);
         if (Backdrop is { } picture)
         {
-            var scale = Math.Max(size.Width / picture.Size.Width, size.Height / picture.Size.Height);
-            var (w, h) = (size.Width / scale, size.Height / scale);
-            ctx.DrawImage(picture, new Rect((picture.Size.Width - w) / 2, (picture.Size.Height - h) / 2, w, h), all);
-            ctx.DrawRectangle(Brush("Shade"), null, all);
+            // Over the same area as Malaysia, so a port stays on its spot in the picture at every window size.
+            var over = View;
+            var scale = Math.Max(MapLayout.Width / picture.Size.Width, MapLayout.Height / picture.Size.Height);
+            var (w, h) = (MapLayout.Width / scale, MapLayout.Height / scale);
+            var on = new Rect(over.OffsetX, over.OffsetY, MapLayout.Width * over.Scale, MapLayout.Height * over.Scale);
+            using (ctx.PushRenderOptions(new RenderOptions { BitmapInterpolationMode = BitmapInterpolationMode.HighQuality }))
+                ctx.DrawImage(picture, new Rect((picture.Size.Width - w) / 2, (picture.Size.Height - h) / 2, w, h), on);
+            ctx.DrawRectangle(Brush("Shade"), null, on);
             return;
         }
         var view = View;

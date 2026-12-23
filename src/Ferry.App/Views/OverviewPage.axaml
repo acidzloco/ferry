@@ -76,6 +76,13 @@
     <Style Selector="views|DeviceTile.drop Border.card">
       <Setter Property="BorderBrush" Value="{DynamicResource Ferry.Mint}" />
     </Style>
+    <Style Selector="Button.handle">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Ferry.Mint}" />
+      <Setter Property="BorderThickness" Value="2" />
+      <Setter Property="CornerRadius" Value="20" />
+      <Setter Property="Padding" Value="0" />
+    </Style>
     <Style Selector="Button.port">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="Width" Value="32" />
@@ -91,6 +98,7 @@
     <Panel x:Name="MapPanel" ClipToBounds="True">
       <map:FerryMapControl x:Name="MapView" Scene="{Binding Map.Scene}" />
       <Canvas x:Name="Overlay" />
+      <map:MapEditLayer x:Name="EditLayer" IsVisible="False" />
       <Border x:Name="HeadlineBox" HorizontalAlignment="Left" VerticalAlignment="Top" IsHitTestVisible="False">
         <StackPanel>
           <TextBlock x:Name="Headline" Classes="hero" Text="{Binding Map.Headline}" />
@@ -112,6 +120,7 @@
       </Border>
       <StackPanel x:Name="MapButtons" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Top">
         <Button x:Name="AddButton" Classes="small" Content="+ Add device" Command="{Binding AddDeviceCommand}" />
+        <Button x:Name="EditMapButton" Classes="small" Content="Edit map" Command="{Binding Edit.EditCommand}" />
       </StackPanel>
     </Panel>
 
@@ -163,5 +172,7 @@
         <Button Grid.Column="4" Classes="ghost small" Content="{Binding AiSettingsText}" Command="{Binding OpenSettingsCommand}" />
       </Grid>
     </Border>
+    <!-- Over the map; under it when the map is small (code-behind) -->
+    <views:MapEditBar x:Name="EditBar" DataContext="{Binding Edit}" IsVisible="False" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="12" />
   </Grid>
 </UserControl>

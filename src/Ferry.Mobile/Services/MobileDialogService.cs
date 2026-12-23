@@ -73,6 +73,10 @@ public sealed partial class MobileDialogService(IUiDispatcher ui) : ObservableOb
     /// <summary>The phone has no folder picker for desktop paths; phone folders are added under Files (Add folder…).</summary>
     public Task<string?> PickFolderAsync(string title) => Task.FromResult<string?>(null);
 
+    public Task<Stream?> PickPictureAsync(string title) => DialogService.PickPictureAsync(
+        Avalonia.Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.ISingleViewApplicationLifetime { MainView: { } view }
+            ? Avalonia.Controls.TopLevel.GetTopLevel(view) : null, title);
+
     // Not on the phone: it hosts no screen, no FTP users and no AI helpers.
     public Task<UserEdit?> EditUserAsync(UserEdit? existing) => Task.FromResult<UserEdit?>(null);
     public Task<Approval> ApproveScreenAsync(ScreenApprovalRequest request, CancellationToken ct) => Task.FromResult(Approval.Deny);

@@ -218,7 +218,8 @@ public sealed partial class OverviewViewModel : ObservableObject
     public OverviewViewModel(MainViewModel main, IAppLauncher launcher, MachineInfo machine, IUiDispatcher? ui = null,
         Func<AppSettings>? settings = null, Action<AppSettings>? save = null, ITicker? ticker = null, LanDiscovery? discovery = null,
         Func<string, int, CancellationToken, Task<bool>>? probe = null, TimeProvider? time = null,
-        Func<Guid, IReadOnlyList<string>, CancellationToken, Task<SendResult>>? send = null, LastScreens? lastScreens = null)
+        Func<Guid, IReadOnlyList<string>, CancellationToken, Task<SendResult>>? send = null, LastScreens? lastScreens = null,
+        OverviewMapStore? mapStore = null, IDialogService? dialogs = null)
     {
         _send = send;
         _time = time ?? TimeProvider.System;
@@ -236,7 +237,12 @@ public sealed partial class OverviewViewModel : ObservableObject
         _saved = SavedSites();
         ticker ??= new NoTicker();
         Map = new MapViewModel(machine.Name, false, Saved, () => _main.Browse?.Queue.LiveItems() ?? [],
-            () => _main.Server?.LiveSessions ?? [], DevicePresence.Of, ticker);
+            () => _main.Server?.LiveSessions ?? [], DevicePresence.Of, ticker, mapStore);
+        if (mapStore != null)
+        {
+            Edit = new MapEditViewModel(mapStore, Map, dialogs);
+            Map.IsEditing = () => Edit.IsEditing;
+        }
         ticker.Tick += UpdateDevices;
         DevicePresence.Changed += OnPresenceChanged;
         if (discovery != null) discovery.Changed += OnPresenceChanged;
@@ -324,7 +330,9 @@ public sealed partial class OverviewViewModel : ObservableObject
     private readonly Func<Guid, IReadOnlyList<string>, CancellationToken, Task<SendResult>>? _send;
     private int _notice;
 
-    public bool CanSend => _send != null;
+    public bool CanSend => _send != null && Edit?.IsEditing != true;
+    /// <summary>Edit map; null without a place to keep it (tests).</summary>
+    public MapEditViewModel? Edit { get; }
     /// <summary>One line about the last drop: connecting, or why it did not work.</summary>
     [ObservableProperty, NotifyPropertyChangedFor(nameof(HasNotice))] public partial string? Notice { get; set; }
     public bool HasNotice => !string.IsNullOrEmpty(Notice);

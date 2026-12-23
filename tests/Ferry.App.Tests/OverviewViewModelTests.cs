@@ -35,6 +35,8 @@ public class OverviewViewModelTests
         public ManualTicker Ticker { get; } = new();
         public Microsoft.Extensions.Time.Testing.FakeTimeProvider Clock { get; } = new(DateTimeOffset.UtcNow);
         public LastScreens Screens { get; }
+        public OverviewMapStore MapStore { get; private set; } = null!;
+        public FakeDialogs Dialogs { get; } = new();
         /// <summary>Addresses that answer the "is it there" check (no network in tests).</summary>
         public HashSet<string> Alive { get; } = [];
 
@@ -47,7 +49,7 @@ public class OverviewViewModelTests
             Screens = new LastScreens(Clock, Store);
             if (withPush) Push = new PushHub(Store, new Ferry.Core.Push.SiteLeaseRegistry(), paths, Store.Resolve,
                 new Microsoft.Extensions.Time.Testing.FakeTimeProvider());
-            var dialogs = new FakeDialogs();
+            var dialogs = Dialogs;
             var users = new UserStore(paths.Users);
             var ui = new RecordingDispatcher();
             Main = new MainViewModel(
@@ -62,7 +64,7 @@ public class OverviewViewModelTests
                     settings: () => Settings, save: _ => Saves++, ticker: Ticker,
                     probe: (host, _, _) => Task.FromResult(Alive.Contains(host)),
                     send: (id, paths, _) => { Sent.Add((id, paths)); return Task.FromResult(SendAnswer); },
-                    time: Clock, lastScreens: Screens),
+                    time: Clock, lastScreens: Screens, mapStore: MapStore = new OverviewMapStore(paths), dialogs: dialogs),
                 Push);
         }
 

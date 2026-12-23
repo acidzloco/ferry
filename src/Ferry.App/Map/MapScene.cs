@@ -5,7 +5,8 @@ public readonly record struct MapPoint(double X, double Y);
 
 public enum DeviceLook { Pc, Phone, Ps5, Other }
 
-/// <summary>A device on the map. <see cref="Guid.Empty"/> is this device.</summary>
+/// <summary>A device on the map. <see cref="Guid.Empty"/> is this device. <paramref name="Place"/> is empty when the owner moved
+/// the port or uses an own picture.</summary>
 public sealed record MapPort(Guid Id, string Name, string Place, MapPoint At, DeviceLook Look, bool IsOnline, bool IsThisDevice, bool IsGold);
 
 /// <summary>One running file. <paramref name="Progress"/> is transferred ÷ total, or null when the size isn't known.</summary>

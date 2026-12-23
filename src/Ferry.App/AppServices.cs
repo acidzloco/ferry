@@ -106,7 +106,8 @@ public sealed class AppServices
             new SettingsViewModel(() => settings, Save, applyTheme, ai.IsAvailable ? ai : null, dialogs, path => OpenLog(launcher, path)),
             new RemoteScreenViewModel(paths, () => settings, Save, users, ui, dialogs, log, screenSource, monitors, trust, ticker,
                 audioSource: audioSource, monitorEntries: monitorEntries, inputInjector: inputInjector, inputGuard: inputGuard),
-            m => new OverviewViewModel(m, launcher ?? NoAppLauncher.Instance, machineInfo, ui, () => settings, Save, ticker, discovery, presenceProbe, time, sender.SendAsync, lastScreens),
+            m => new OverviewViewModel(m, launcher ?? NoAppLauncher.Instance, machineInfo, ui, () => settings, Save, ticker, discovery, presenceProbe, time, sender.SendAsync, lastScreens,
+                new OverviewMapStore(paths), dialogs),
             push, ai.IsAvailable ? ai : null);
         self = new AppServices(paths, settings, store, main, log) { _startup = startup, Discovery = discovery, Sender = sender, LastScreens = lastScreens };
         return self;

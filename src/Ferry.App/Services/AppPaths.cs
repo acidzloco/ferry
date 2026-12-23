@@ -12,6 +12,9 @@ public sealed class AppPaths(string root)
     public string Users => Path.Combine(Root, "users.json");
     public string Certificate => Path.Combine(Root, "server.pfx");
     public string Secrets => Path.Combine(Root, "secrets.dat");
+    /// <summary>The Overview map: ports, own picture, animation.</summary>
+    public string OverviewMap => Path.Combine(Root, "overview.json");
+    public string MapPictures => Path.Combine(Root, "map");
     public string Logs => Path.Combine(Root, "logs");
     /// <summary>The server's record of changes in shared folders (who, when, path — no contents).</summary>
     public string ServerWrites => Path.Combine(Logs, "server-writes.log");

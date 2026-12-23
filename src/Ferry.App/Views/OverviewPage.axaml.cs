@@ -71,16 +71,39 @@ public partial class OverviewPage : UserControl
         {
             _vm.Map.PropertyChanged -= OnMapChanged;
             _vm.PicturesChanged -= RebuildOverlay;
+            if (_vm.Edit != null) _vm.Edit.PropertyChanged -= OnEditChanged;
         }
         _vm = vm;
         if (_vm != null)
         {
             _vm.Map.PropertyChanged += OnMapChanged;
             _vm.PicturesChanged += RebuildOverlay;
+            if (_vm.Edit != null) _vm.Edit.PropertyChanged += OnEditChanged;
         }
         _overlayKey = "";
-        RebuildOverlay();
+        ShowEdit();
         UpdateActive();
+    }
+
+    private void OnEditChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        var wasEditing = EditBar.IsVisible;
+        ShowEdit();
+        if (wasEditing && !EditBar.IsVisible) EditMapButton.Focus();
+        else if (!wasEditing && EditBar.IsVisible) EditLayer.Children.FirstOrDefault()?.Focus();
+    }
+
+    /// <summary>While editing: handles on the ports and the bar; no cards, headline or buttons in the way.</summary>
+    private void ShowEdit()
+    {
+        var edit = _vm?.Edit;
+        var editing = edit?.IsEditing == true;
+        MapView.Backdrop = edit?.Picture;
+        MapView.Animate = edit?.IsAnimated != false;
+        EditMapButton.IsVisible = edit != null;
+        MapButtons.IsVisible = HeadlineBox.IsVisible = Overlay.IsVisible = !editing;
+        EditBar.IsVisible = editing;
+        RebuildOverlay();
     }
 
     private void OnWindowChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
@@ -117,6 +140,8 @@ public partial class OverviewPage : UserControl
         HeadlineBox.VerticalAlignment = wide ? VerticalAlignment.Top : VerticalAlignment.Bottom;
         MapButtons.VerticalAlignment = wide ? VerticalAlignment.Top : VerticalAlignment.Bottom;
         MapButtons.Margin = wide ? new Thickness(0, 18, 20, 0) : new Thickness(0, 0, 12, 10);
+        Grid.SetRow(EditBar, wide ? 0 : 1);
+        EditBar.VerticalAlignment = wide ? VerticalAlignment.Bottom : VerticalAlignment.Top;
         TilesScroll.HorizontalScrollBarVisibility = wide ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
         TilesScroll.VerticalScrollBarVisibility = wide ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
         var orientation = wide ? Orientation.Horizontal : Orientation.Vertical;
@@ -182,6 +207,7 @@ public partial class OverviewPage : UserControl
     /// only when a port, a name, a state or the size changed (not on every ferry move).</summary>
     private void RebuildOverlay()
     {
+        EditLayer.Update(MapView, _vm?.Edit);
         if (_vm is not { } vm || MapView.Bounds.Width < 10)
         {
             if (_vm == null) Overlay.Children.Clear();
@@ -257,7 +283,7 @@ public partial class OverviewPage : UserControl
             var c = P(p.At);
             var button = new Button { Classes = { "port" }, Command = p.IsThisDevice ? vm.OpenBrowseCommand : cards[p.Id].OpenCommand,
                 Tag = p.IsThisDevice ? null : cards[p.Id] };
-            var text = $"{p.Name}, {p.Place}, {(p.IsThisDevice ? "this PC" : p.IsOnline ? "connected" : "not connected")}";
+            var text = $"{p.Name}, {(p.Place.Length > 0 ? p.Place + ", " : "")}{(p.IsThisDevice ? "this PC" : p.IsOnline ? "connected" : "not connected")}";
             ToolTip.SetTip(button, text);
             AutomationProperties.SetName(button, text);
             Canvas.SetLeft(button, c.X - 16);

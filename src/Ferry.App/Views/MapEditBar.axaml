@@ -1,0 +1,20 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Ferry.App.ViewModels"
+             x:Class="Ferry.App.Views.MapEditBar"
+             x:DataType="vm:MapEditViewModel">
+  <!-- Edit map: the same bar on PC and phone (it wraps on a narrow screen). -->
+  <Border Classes="card" Padding="12,10">
+    <StackPanel Spacing="8">
+      <TextBlock Classes="meta" Text="Drag the ports, or Tab to one and use the arrow keys." TextWrapping="Wrap" />
+      <WrapPanel ItemSpacing="8" LineSpacing="8">
+        <Button x:Name="PictureButton" Classes="small" Content="Use my own picture…" Command="{Binding PickPictureCommand}" IsEnabled="{Binding !IsBusy}" />
+        <Button x:Name="MalaysiaButton" Classes="small" Content="Back to Malaysia" Command="{Binding UseMalaysiaCommand}" IsVisible="{Binding IsOwnPicture}" />
+        <Button x:Name="ResetButton" Classes="small" Content="Reset ports" Command="{Binding ResetPortsCommand}" />
+        <CheckBox x:Name="AnimateBox" Content="Animation" IsChecked="{Binding Animate}" />
+        <Button x:Name="CancelButton" Classes="ghost small" Content="Cancel" Command="{Binding CancelCommand}" />
+        <Button x:Name="DoneButton" Classes="primary small" Content="Done" Command="{Binding DoneCommand}" />
+      </WrapPanel>
+    </StackPanel>
+  </Border>
+</UserControl>

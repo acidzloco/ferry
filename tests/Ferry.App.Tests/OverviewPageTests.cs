@@ -128,6 +128,66 @@ public class OverviewPageTests
         window.Close();
     }
 
+    [AvaloniaFact]
+    public async Task Edit_map_moves_ports_with_keys_and_mouse_and_cancel_puts_them_back()
+    {
+        using var w = new OverviewViewModelTests.World(OverviewViewModelTests.SeedThree);
+        var window = await ShowAlive(w);
+        var layer = window.GetVisualDescendants().OfType<Ferry.App.Map.MapEditLayer>().Single();
+        Named<Button>(window, "EditMapButton").Command!.Execute(null);
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(layer.IsVisible);
+        Assert.True(Named<Button>(window, "DoneButton").IsEffectivelyVisible);
+        Assert.True(Named<Button>(window, "CancelButton").IsEffectivelyVisible);
+        Assert.False(Named<StackPanel>(window, "MapButtons").IsVisible);
+        Assert.False(w.Overview.CanSend); // no drop-to-send while editing
+        Assert.Equal(4, layer.Children.Count); // this PC and three devices
+
+        var id = w.Card("Rig").Site.Id;
+        Button Handle() => layer.Children.OfType<Button>().Single(b => Equals(b.Tag, id));
+        Ferry.App.Map.MapPoint At() => w.Overview.Map.Scene.Ports.Single(p => p.Id == id).At;
+        var start = At();
+        Assert.True(Handle().Focus());
+        window.KeyPressQwerty(Avalonia.Input.PhysicalKey.ArrowRight, Avalonia.Input.RawInputModifiers.None);
+        window.KeyPressQwerty(Avalonia.Input.PhysicalKey.ArrowDown, Avalonia.Input.RawInputModifiers.None);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(start.X + 8, At().X, 3);
+        Assert.Equal(start.Y + 8, At().Y, 3);
+        Assert.True(Handle().IsFocused); // ready for the next key
+
+        Point Middle() => Handle().TranslatePoint(new Point(20, 20), window)!.Value;
+        var from = Middle();
+        window.MouseDown(from, Avalonia.Input.MouseButton.Left);
+        window.MouseMove(from + new Vector(-60, 40), Avalonia.Input.RawInputModifiers.LeftMouseButton);
+        window.MouseMove(from + new Vector(-120, 80), Avalonia.Input.RawInputModifiers.LeftMouseButton);
+        window.MouseUp(from + new Vector(-120, 80), Avalonia.Input.MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(from.X - 120, Middle().X, 1);
+        Assert.Equal(from.Y + 80, Middle().Y, 1);
+        Assert.Empty(w.Viewed); // a drag is not a click on the port
+        // Far outside: it stops at the edge.
+        window.MouseDown(Middle(), Avalonia.Input.MouseButton.Left);
+        window.MouseMove(new Point(5000, 5000), Avalonia.Input.RawInputModifiers.LeftMouseButton);
+        window.MouseUp(new Point(5000, 5000), Avalonia.Input.MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+        Assert.InRange(At().X, 0, Ferry.App.Map.MapLayout.Width);
+        Assert.InRange(At().Y, 0, Ferry.App.Map.MapLayout.Height);
+
+        Named<Button>(window, "CancelButton").Command!.Execute(null);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(start, At());
+        Assert.False(layer.IsVisible);
+        Assert.True(Named<StackPanel>(window, "MapButtons").IsVisible);
+        Assert.True(w.Overview.CanSend);
+
+        Named<Button>(window, "EditMapButton").Command!.Execute(null);
+        w.Overview.Edit!.MovePort(id, new(530, 310));
+        await w.Overview.Edit.DoneCommand.ExecuteAsync(null);
+        Assert.Equal(new(0.5, 0.5), new Ferry.App.Services.OverviewMapStore(new Ferry.App.Services.AppPaths(w.Dir.Path)).PortAt(id));
+        Assert.Equal("", w.Overview.Map.Scene.Ports.Single(p => p.Id == id).Place);
+        window.Close();
+    }
+
     /// <summary>A file as the system hands it over in a drag (Avalonia's own type; the interface can't be implemented).</summary>
     private static Avalonia.Platform.Storage.IStorageItem DroppedFile(string path) =>
         (Avalonia.Platform.Storage.IStorageItem)Activator.CreateInstance(

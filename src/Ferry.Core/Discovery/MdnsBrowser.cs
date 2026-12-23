@@ -129,8 +129,9 @@ public sealed class MdnsBrowser : IDisposable
             foreach (var host in _addresses.Keys.ToList())
             {
                 var map = _addresses[host];
-                foreach (var addr in map.Where(kv => now > kv.Value).Select(kv => kv.Key).ToList()) map.Remove(addr);
-                if (map.Count == 0) _addresses.Remove(host);
+                var current = Current(map, now);
+                foreach (var addr in map.Keys.Except(current).ToList()) map.Remove(addr);
+                if (map.Count == 0 || map.Values.All(until => now - until > ForgetAfter)) _addresses.Remove(host);
             }
             changed = Rebuild();
         }
@@ -216,6 +217,15 @@ public sealed class MdnsBrowser : IDisposable
     private static bool IsInstanceName(string name) =>
         name.EndsWith("." + FerryService.Type, StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>The addresses still announced; when all have run out, the last known ones, for as long as the host itself is remembered.</summary>
+    private static List<IPAddress> Current(Dictionary<IPAddress, DateTimeOffset> map, DateTimeOffset now)
+    {
+        var live = map.Where(kv => now <= kv.Value).Select(kv => kv.Key).ToList();
+        if (live.Count > 0 || map.Count == 0) return live;
+        var last = map.Values.Max();
+        return [.. map.Where(kv => kv.Value == last).Select(kv => kv.Key)];
+    }
+
     /// <summary>Rebuilds the sorted snapshot from the raw records; true when the visible list changed.</summary>
     private bool Rebuild()
     {
@@ -227,7 +237,7 @@ public sealed class MdnsBrowser : IDisposable
             if (s.HostName == null || s.DeviceId == null) continue;
             if (_ownDeviceId != null && MdnsResponder.DnsEquals(s.DeviceId, _ownDeviceId)) continue;
             if (!_addresses.TryGetValue(s.HostName, out var map)) continue;
-            var addrs = map.Where(kv => now <= kv.Value).Select(kv => kv.Key).Distinct().ToList();
+            var addrs = Current(map, now);
             if (addrs.Count == 0) continue;
             list.Add(new DiscoveredHost(s.Instance, s.Name ?? Label(s.Instance), s.HostName, s.DeviceId,
                 s.TxtFtpPort ?? s.Port, s.ScreenPort, addrs, s.LastSeen) { PairPort = s.PairPort });

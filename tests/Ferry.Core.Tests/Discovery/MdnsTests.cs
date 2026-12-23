@@ -288,6 +288,21 @@ public class MdnsTests
     }
 
     [Fact]
+    public void An_address_that_is_no_longer_announced_goes_when_there_is_a_newer_one()
+    {
+        var time = new FakeTimeProvider(Start);
+        using var transport = new FakeTransport();
+        using var browser = new MdnsBrowser(transport, time);
+        transport.Feed(Announcement(Ad()));
+        var moved = IPAddress.Parse("192.168.1.77");
+        time.Advance(TimeSpan.FromSeconds(100));
+        transport.Feed(Announcement(Ad() with { Addresses = [moved] }));
+        time.Advance(TimeSpan.FromSeconds(30));
+        browser.Sweep();
+        Assert.Equal([moved], Assert.Single(browser.Hosts).Addresses);
+    }
+
+    [Fact]
     public void A_goodbye_forgets_the_host_at_once()
     {
         var time = new FakeTimeProvider(Start);

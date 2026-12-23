@@ -191,7 +191,7 @@ public sealed partial class SitesViewModel : ObservableObject
         if (!await _dialogs.EditSiteAsync(editor) || !editor.IsValid) return;
         if (editor.EnsureStagingFolder() is { } error) { await _dialogs.ShowErrorAsync("Site", error); return; }
         var site = _store.Save(editor.Name.Trim(), editor.ToProfile(null), NullIfEmpty(editor.Folder), screenPort: editor.ScreenPort, kind: editor.Kind);
-        SavePush(site.Id, editor);
+        SaveFolders(site.Id, editor);
         if (editor.PushAvailable) _store.UpdateAi(site.Id, editor.AiEnabled, NullIfEmpty(editor.AiRemoteFolder.Trim()));
         Reload();
     }
@@ -207,7 +207,7 @@ public sealed partial class SitesViewModel : ObservableObject
         if (!await _dialogs.EditSiteAsync(editor) || !editor.IsValid) return;
         if (editor.EnsureStagingFolder() is { } error) { await _dialogs.ShowErrorAsync("Site", error); return; }
         _store.Save(editor.Name.Trim(), editor.ToProfile(site.ProfileWithoutSecret), NullIfEmpty(editor.Folder), site.Id, editor.ScreenPort, editor.Kind);
-        SavePush(site.Id, editor);
+        SaveFolders(site.Id, editor);
         if (!editor.PushAvailable) { Reload(); return; }
         var folder = NullIfEmpty(editor.AiRemoteFolder.Trim());
         _store.UpdateAi(site.Id, editor.AiEnabled, folder);
@@ -215,8 +215,9 @@ public sealed partial class SitesViewModel : ObservableObject
         Reload();
     }
 
-    private void SavePush(Guid id, SiteEditorViewModel editor)
+    private void SaveFolders(Guid id, SiteEditorViewModel editor)
     {
+        if (!editor.IsPs5) _store.UpdateDropFolder(id, editor.DropFolder.Trim());
         if (editor.IsPs5 && editor.PushAvailable)
             _store.UpdatePush(id, editor.StagingFolder.Trim(), editor.PushTarget.Trim(), editor.PushEnabled, editor.PushVerifyReadBack);
     }

@@ -52,6 +52,11 @@ public sealed partial class SiteEditorViewModel : ObservableObject
     /// <summary>The Push section is shown (and checked) for PS5 sites only.</summary>
     public bool IsPs5 => Kind == SiteKind.PS5;
 
+    /// <summary>Not a PS5: where files dropped on the device go.</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsValid)), NotifyPropertyChangedFor(nameof(DropFolderError))]
+    public partial string DropFolder { get; set; } = Site.DefaultDropFolder;
+    public string? DropFolderError => DropFolder.Trim().StartsWith('/') ? null : "Start with / (for example /Ferry).";
+
     public string? PushTargetError => PushTarget.StartsWith('/') ? null : "Start with / (for example /data/ferry).";
 
     public IReadOnlyList<Protocol> Protocols { get; } = Enum.GetValues<Protocol>();
@@ -65,6 +70,7 @@ public sealed partial class SiteEditorViewModel : ObservableObject
     public bool IsValid => !string.IsNullOrWhiteSpace(Name) && !string.IsNullOrWhiteSpace(Host)
         && Port is >= 1 and <= 65535 && MaxConnections is >= 1 and <= 8 && ScreenPort is >= 1 and <= 65535
         && (!IsPs5 || !PushAvailable || (!string.IsNullOrWhiteSpace(StagingFolder) && PushTargetError == null))
+        && (IsPs5 || DropFolderError == null)
         && (!PushAvailable || AiRemoteFolderError == null);
 
     partial void OnPushAvailableChanged(bool value)
@@ -93,6 +99,7 @@ public sealed partial class SiteEditorViewModel : ObservableObject
     {
         var e = FromProfile(site.Name, resolved, site.Folder, site.ScreenPort, site.Kind);
         if (site.StagingFolder != null) { e.StagingFolder = site.StagingFolder; e._stagingTyped = true; }
+        e.DropFolder = site.DropFolder;
         e.PushTarget = site.PushTarget;
         e.PushEnabled = site.PushEnabled;
         e.PushVerifyReadBack = site.PushVerifyReadBack;

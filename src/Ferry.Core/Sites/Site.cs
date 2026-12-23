@@ -31,6 +31,10 @@ public sealed record Site(Guid Id, string Name, ConnectionProfile ProfileWithout
     /// clamps it). Sites saved before it existed load as 100.</summary>
     public int ScreenVolume { get; init; } = 100;
 
+    public const string DefaultDropFolder = "/Ferry";
+    /// <summary>Where files dropped on this device go (a PS5 uses <see cref="PushTarget"/>). They are only stored there.</summary>
+    public string DropFolder { get; init; } = DefaultDropFolder;
+
     public const string DefaultPushTarget = "/data/ferry";
 
     /// <summary>PS5 sites: the PC folder whose files are pushed to the console (null = not set up yet).</summary>

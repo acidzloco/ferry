@@ -32,6 +32,8 @@
     <TextBox Text="{Binding Editor.Folder}" PlaceholderText="/" />
     <TextBlock Text="Screen port" IsVisible="{Binding !Editor.IsPs5}" />
     <TextBox Text="{Binding Editor.ScreenPort}" IsVisible="{Binding !Editor.IsPs5}" />
+    <TextBlock Text="Dropped files go to" IsVisible="{Binding !Editor.IsPs5}" />
+    <TextBox Text="{Binding Editor.DropFolder}" PlaceholderText="/Ferry" IsVisible="{Binding !Editor.IsPs5}" />
     <UniformGrid Columns="2" ColumnSpacing="8" Margin="0,12,0,0">
       <Button Content="Cancel" HorizontalAlignment="Stretch" Command="{Binding DismissCommand}" />
       <Button Content="Save" Classes="accent" HorizontalAlignment="Stretch" Command="{Binding SaveCommand}"

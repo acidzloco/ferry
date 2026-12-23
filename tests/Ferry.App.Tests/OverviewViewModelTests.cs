@@ -30,6 +30,8 @@ public class OverviewViewModelTests
         public PushHub? Push { get; }
 
         public int Saves { get; private set; }
+        public List<(Guid Site, IReadOnlyList<string> Paths)> Sent { get; } = [];
+        public SendResult SendAnswer { get; set; } = new(true, null, 1);
         public ManualTicker Ticker { get; } = new();
         /// <summary>Addresses that answer the "is it there" check (no network in tests).</summary>
         public HashSet<string> Alive { get; } = [];
@@ -55,7 +57,8 @@ public class OverviewViewModelTests
                 overview: m => new OverviewViewModel(m, Launcher,
                     new MachineInfo("RIG-4090", "Windows 11", "NVIDIA GeForce RTX 4090", "100.101.102.103", "192.168.1.122"),
                     settings: () => Settings, save: _ => Saves++, ticker: Ticker,
-                    probe: (host, _, _) => Task.FromResult(Alive.Contains(host))),
+                    probe: (host, _, _) => Task.FromResult(Alive.Contains(host)),
+                    send: (id, paths, _) => { Sent.Add((id, paths)); return Task.FromResult(SendAnswer); }),
                 Push);
         }
 

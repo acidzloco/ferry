@@ -51,6 +51,7 @@ public sealed class SiteStore
                 PushTarget = existing?.PushTarget ?? Site.DefaultPushTarget,
                 PushEnabled = existing?.PushEnabled ?? false,
                 PushVerifyReadBack = existing?.PushVerifyReadBack ?? false,
+                DropFolder = existing?.DropFolder ?? Site.DefaultDropFolder,
                 // AI settings are edited with UpdateAi; an edit of the connection keeps them.
                 AiEnabled = existing?.AiEnabled ?? false,
                 AiRemoteFolder = existing?.AiRemoteFolder,
@@ -89,6 +90,9 @@ public sealed class SiteStore
             ScreenPort = port ?? s.ScreenPort, ScreenFingerprint = fingerprint ?? s.ScreenFingerprint,
             ScreenMuted = muted ?? s.ScreenMuted, ScreenVolume = volume ?? s.ScreenVolume,
         });
+
+    /// <summary>Where files dropped on the device go.</summary>
+    public void UpdateDropFolder(Guid id, string folder) => Update(id, s => s with { DropFolder = folder });
 
     /// <summary>A PS5 site's push settings.</summary>
     public void UpdatePush(Guid id, string? stagingFolder, string pushTarget, bool enabled, bool verifyReadBack) =>

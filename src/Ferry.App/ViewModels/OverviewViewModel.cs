@@ -211,8 +211,10 @@ public sealed partial class OverviewViewModel : ObservableObject
     /// <param name="probe">The "is it there" check (tests pass a fake: no network).</param>
     public OverviewViewModel(MainViewModel main, IAppLauncher launcher, MachineInfo machine, IUiDispatcher? ui = null,
         Func<AppSettings>? settings = null, Action<AppSettings>? save = null, ITicker? ticker = null, LanDiscovery? discovery = null,
-        Func<string, int, CancellationToken, Task<bool>>? probe = null, TimeProvider? time = null)
+        Func<string, int, CancellationToken, Task<bool>>? probe = null, TimeProvider? time = null,
+        Func<Guid, IReadOnlyList<string>, CancellationToken, Task<SendResult>>? send = null)
     {
+        _send = send;
         _main = main;
         _launcher = launcher;
         _ui = ui;
@@ -287,12 +289,39 @@ public sealed partial class OverviewViewModel : ObservableObject
 
     partial void OnShowNotConnectedChanged(bool value) => UpdateDevices();
 
+    // ---- drop files on a device ----
+
+    private readonly Func<Guid, IReadOnlyList<string>, CancellationToken, Task<SendResult>>? _send;
+    private int _notice;
+
+    public bool CanSend => _send != null;
+    /// <summary>One line about the last drop: connecting, or why it did not work.</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasNotice))] public partial string? Notice { get; set; }
+    public bool HasNotice => !string.IsNullOrEmpty(Notice);
+
+    [RelayCommand]
+    private void CloseNotice() => Notice = null;
+
+    /// <summary>Sends files to a device; from there on its ferry on the map tells the story.</summary>
+    public async Task SendAsync(DeviceCardViewModel card, IReadOnlyList<string> paths)
+    {
+        if (_send == null || paths.Count == 0) return;
+        var mine = ++_notice;
+        Notice = $"Sending to {card.Name}…";
+        var result = await _send(card.Site.Id, paths, CancellationToken.None);
+        // A failure is always shown; a success only clears its own line.
+        if (result.Message != null) Notice = result.Message;
+        else if (mine == _notice) Notice = null;
+        UpdateAll();
+    }
+
     [RelayCommand]
     private void ToggleNotConnected() => ShowNotConnected = !ShowNotConnected;
 
     private IReadOnlyList<Site> SavedSites() => [.. (_main.Sites?.Sites ?? []).Select(r => r.Site)];
 
     private bool InUse(Guid id) => _main.Browse?.Connection is { IsConnected: true } c && c.SiteId == id
+        || _main.Browse?.Queue.LiveItems().Any(t => t.Site == id && t.State == Ferry.Core.Transfer.TransferState.Running) == true
         || _saved.FirstOrDefault(s => s.Id == id) is { } site && _main.Server?.LiveSessions.Any(s => MapViewModel.IsAt(site, s.Remote.Address)) == true;
 
     /// <summary>What Push knows about a PS5. "All sent" and "Off" say nothing about it being on now.</summary>

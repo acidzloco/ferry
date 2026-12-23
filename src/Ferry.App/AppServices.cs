@@ -29,6 +29,8 @@ public sealed class AppServices
     /// <summary>LAN discovery (mDNS <c>_ferry._tcp</c>): announces this PC and lists other Ferry hosts. Null in tests that
     /// build view models directly.</summary>
     public LanDiscovery? Discovery { get; private set; }
+    /// <summary>Files dropped on a device.</summary>
+    internal DeviceSender? Sender { get; private init; }
 
     /// <summary>Test hook: an extra step run during shutdown.</summary>
     internal Func<Task>? ExtraShutdownStep { get; set; }
@@ -74,6 +76,9 @@ public sealed class AppServices
             createMcpPipe, () => new Ferry.Core.Ai.AiServerStatus(serverVm.IsRunning, serverVm.IsRunning ? serverVm.ActualPort : 0, serverVm.Sessions.Count),
             () => browse?.Queue.ActiveCount ?? 0, ui, time, writeLog, mcpShimPath);
         browse = new BrowseViewModel(sites, dialogs, ticker, () => settings, leases, ui, push, locks, ai.Connections);
+        // Files dropped on a device: a connection and queue of their own, so Browse stays where it is.
+        var sender = new DeviceSender(sites, () => new ConnectionViewModel(sites, dialogs, () => settings, leases, ui: ui, locks: locks), push, dialogs);
+        browse.Queue.AttachSender(sender);
         serverVm.ServerChanged += push.AttachServer;
         // LAN discovery: this PC announces itself as _ferry._tcp and watches the LAN for other Ferry hosts.
         var machineInfo = machine ?? MachineInfo.Detect();
@@ -97,9 +102,9 @@ public sealed class AppServices
             new SettingsViewModel(() => settings, Save, applyTheme, ai.IsAvailable ? ai : null, dialogs, path => OpenLog(launcher, path)),
             new RemoteScreenViewModel(paths, () => settings, Save, users, ui, dialogs, log, screenSource, monitors, trust, ticker,
                 audioSource: audioSource, monitorEntries: monitorEntries, inputInjector: inputInjector, inputGuard: inputGuard),
-            m => new OverviewViewModel(m, launcher ?? NoAppLauncher.Instance, machineInfo, ui, () => settings, Save, ticker, discovery, presenceProbe, time),
+            m => new OverviewViewModel(m, launcher ?? NoAppLauncher.Instance, machineInfo, ui, () => settings, Save, ticker, discovery, presenceProbe, time, sender.SendAsync),
             push, ai.IsAvailable ? ai : null);
-        self = new AppServices(paths, settings, store, main, log) { _startup = startup, Discovery = discovery };
+        self = new AppServices(paths, settings, store, main, log) { _startup = startup, Discovery = discovery, Sender = sender };
         return self;
     }
 
@@ -173,6 +178,7 @@ public sealed class AppServices
         await Bounded.RunAsync("save settings", () => { SaveSettings(); return Task.CompletedTask; }, Left(), Log);
         if (browse.Connection.IsConnected)
             await Bounded.RunAsync("disconnect", () => browse.DisconnectCommand.ExecuteAsync(null), Left(), Log);
+        if (Sender is { } sender) await Bounded.RunAsync("stop sending", () => sender.DisposeAsync().AsTask(), Left(), Log);
         if (ExtraShutdownStep is { } extra) await Bounded.RunAsync("extra step", extra, Left(), Log);
         // Push pauses its file (resumed with APPE next start) and lets go of each PS5.
         Main.Overview?.DevicePresence.Dispose();

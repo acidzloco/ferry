@@ -53,6 +53,17 @@
       <Setter Property="CornerRadius" Value="10" />
       <Setter Property="Padding" Value="12,5" />
     </Style>
+    <Style Selector="Button.port.drop">
+      <Setter Property="Background" Value="{DynamicResource Ferry.Mint}" />
+      <Setter Property="Opacity" Value="0.6" />
+    </Style>
+    <Style Selector="Button.chip.drop">
+      <Setter Property="BorderBrush" Value="{DynamicResource Ferry.Mint}" />
+      <Setter Property="BorderThickness" Value="2" />
+    </Style>
+    <Style Selector="views|DeviceTile.drop Border.card">
+      <Setter Property="BorderBrush" Value="{DynamicResource Ferry.Mint}" />
+    </Style>
     <Style Selector="Button.port">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="Width" Value="32" />
@@ -63,7 +74,7 @@
     </Style>
   </UserControl.Styles>
 
-  <Grid x:Name="Root" RowDefinitions="*,Auto,Auto">
+  <Grid x:Name="Root" RowDefinitions="*,Auto,Auto" Background="Transparent" DragDrop.AllowDrop="True">
     <!-- The live map -->
     <Panel x:Name="MapPanel" ClipToBounds="True">
       <map:FerryMapControl x:Name="MapView" Scene="{Binding Map.Scene}" />
@@ -73,6 +84,19 @@
           <TextBlock x:Name="Headline" Classes="hero" Text="{Binding Map.Headline}" />
           <TextBlock x:Name="SubLine" Text="{Binding Map.SubLine}" FontSize="14" Foreground="{DynamicResource Ferry.Ink2}" />
         </StackPanel>
+      </Border>
+      <!-- While dragging: what a drop here does. After it: why it did not work. -->
+      <Border x:Name="DropHint" Classes="card" Padding="16,9" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,16"
+              IsVisible="False" IsHitTestVisible="False">
+        <TextBlock x:Name="DropText" Classes="cardTitle" />
+      </Border>
+      <Border x:Name="NoticeBar" Classes="card" Padding="16,8" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="20,0,20,16"
+              IsVisible="{Binding HasNotice}">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+          <TextBlock x:Name="NoticeText" Text="{Binding Notice}" TextWrapping="Wrap" MaxWidth="640" VerticalAlignment="Center"
+                     Foreground="{DynamicResource Ferry.Ink}" AutomationProperties.LiveSetting="Polite" />
+          <Button Grid.Column="1" Classes="ghost small" Content="✕" AutomationProperties.Name="Close" Command="{Binding CloseNoticeCommand}" />
+        </Grid>
       </Border>
       <StackPanel x:Name="MapButtons" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Top">
         <Button x:Name="AddButton" Classes="small" Content="+ Add device" Command="{Binding AddDeviceCommand}" />

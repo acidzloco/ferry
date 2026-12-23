@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -124,6 +125,56 @@ public class OverviewPageTests
         Dispatcher.UIThread.RunJobs();
         Assert.False(map.FitWidthMode);
         Assert.Equal(250, window.GetVisualDescendants().OfType<DeviceTile>().First().Bounds.Width);
+        window.Close();
+    }
+
+    /// <summary>A file as the system hands it over in a drag (Avalonia's own type; the interface can't be implemented).</summary>
+    private static Avalonia.Platform.Storage.IStorageItem DroppedFile(string path) =>
+        (Avalonia.Platform.Storage.IStorageItem)Activator.CreateInstance(
+            typeof(Avalonia.Platform.Storage.IStorageItem).Assembly.GetType("Avalonia.Platform.Storage.FileIO.BclStorageFile", throwOnError: true)!,
+            new FileInfo(path))!;
+
+    [AvaloniaFact]
+    public async Task Files_dropped_on_a_port_or_a_tile_go_to_that_device_and_the_sea_takes_nothing()
+    {
+        using var w = new OverviewViewModelTests.World(OverviewViewModelTests.SeedThree);
+        var window = await ShowAlive(w);
+        var data = new Avalonia.Input.DataTransfer();
+        foreach (var f in new[] { @"C:\x\1.txt", @"C:\x\2.txt", @"C:\x\3.txt" }) data.Add(Avalonia.Input.DataTransferItem.CreateFile(DroppedFile(f)));
+        Point Middle(Control c) => c.TranslatePoint(new Point(c.Bounds.Width / 2, c.Bounds.Height / 2), window)!.Value;
+        void Drag(Point at, Avalonia.Input.Raw.RawDragEventType what)
+        {
+            window.DragDrop(at, what, data, Avalonia.Input.DragDropEffects.Copy, Avalonia.Input.RawInputModifiers.None);
+            Dispatcher.UIThread.RunJobs();
+        }
+        var hint = Named<Border>(window, "DropHint");
+        Button Port() => Named<Canvas>(window, "Overlay").Children.OfType<Button>().Single(b => b.Classes.Contains("port") && b.Tag == w.Card("Phone"));
+        var sea = Named<Canvas>(window, "Overlay").TranslatePoint(new Point(500, 250), window)!.Value;
+
+        Drag(sea, Avalonia.Input.Raw.RawDragEventType.DragEnter);
+        Assert.False(hint.IsVisible);
+        Drag(Middle(Port()), Avalonia.Input.Raw.RawDragEventType.DragOver);
+        Assert.True(hint.IsVisible);
+        Assert.Equal("Send 3 files to Phone", Named<TextBlock>(window, "DropText").Text);
+        Assert.Contains("drop", Port().Classes);
+        Drag(Middle(Port()), Avalonia.Input.Raw.RawDragEventType.Drop);
+        var sent = Assert.Single(w.Sent);
+        Assert.Equal(w.Card("Phone").Site.Id, sent.Site);
+        Assert.Equal([@"C:\x\1.txt", @"C:\x\2.txt", @"C:\x\3.txt"], sent.Paths);
+        Assert.False(hint.IsVisible);
+        Assert.DoesNotContain("drop", Port().Classes);
+
+        Drag(sea, Avalonia.Input.Raw.RawDragEventType.DragEnter);
+        Drag(sea, Avalonia.Input.Raw.RawDragEventType.Drop);
+        Assert.Single(w.Sent);
+
+        w.SendAnswer = new(false, "Rig is not answering. Start its Ferry server and try again.", 0);
+        var tile = window.GetVisualDescendants().OfType<DeviceTile>().Single(t => t.DataContext == w.Card("Rig"));
+        Drag(Middle(tile), Avalonia.Input.Raw.RawDragEventType.DragEnter);
+        Drag(Middle(tile), Avalonia.Input.Raw.RawDragEventType.Drop);
+        Assert.Equal(w.Card("Rig").Site.Id, w.Sent[1].Site);
+        Assert.Equal("Rig is not answering. Start its Ferry server and try again.", Named<TextBlock>(window, "NoticeText").Text);
+        Assert.True(Named<Border>(window, "NoticeBar").IsEffectivelyVisible);
         window.Close();
     }
 

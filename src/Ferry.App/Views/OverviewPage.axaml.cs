@@ -5,8 +5,11 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Shapes;
 using Avalonia.Controls.Templates;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
+using Avalonia.VisualTree;
 using Ferry.App.Map;
 using Ferry.App.ViewModels;
 
@@ -35,6 +38,10 @@ public partial class OverviewPage : UserControl
         InitializeComponent();
         SizeChanged += (_, e) => Arrange(e.NewSize.Width);
         MapView.ViewChanged += RebuildOverlay;
+        Root.AddHandler(DragDrop.DragEnterEvent, OnDragOver);
+        Root.AddHandler(DragDrop.DragOverEvent, OnDragOver);
+        Root.AddHandler(DragDrop.DragLeaveEvent, OnDragLeave);
+        Root.AddHandler(DragDrop.DropEvent, OnDrop);
         DataContextChanged += (_, _) => Attach(DataContext as OverviewViewModel);
     }
 
@@ -115,6 +122,53 @@ public partial class OverviewPage : UserControl
         RebuildOverlay();
     }
 
+    // ---- drop files on a device ----
+
+    private Control? _dropTarget;
+
+    /// <summary>The port, card or tile under the pointer (this PC and the sea are none).</summary>
+    private (Control Control, DeviceCardViewModel Card)? TargetOf(DragEventArgs e)
+    {
+        for (var v = this.InputHitTest(e.GetPosition(this)) as Visual; v != null; v = v.GetVisualParent())
+        {
+            if (v is Button { Tag: DeviceCardViewModel port } b) return (b, port);
+            if (v is DeviceTile { DataContext: DeviceCardViewModel card } tile) return (tile, card);
+        }
+        return null;
+    }
+
+    private static List<string> PathsOf(DragEventArgs e) =>
+        e.DataTransfer.TryGetFiles()?.Select(f => f.TryGetLocalPath()).OfType<string>().ToList() ?? [];
+
+    private void OnDragOver(object? sender, DragEventArgs e)
+    {
+        var target = _vm is { CanSend: true } && e.DataTransfer.Contains(DataFormat.File) ? TargetOf(e) : null;
+        e.DragEffects = target == null ? DragDropEffects.None : DragDropEffects.Copy;
+        e.Handled = true;
+        if (ReferenceEquals(target?.Control, _dropTarget)) return;
+        ShowDropTarget(target?.Control);
+        if (target is not { } t) return;
+        var n = PathsOf(e).Count;
+        DropText.Text = $"Send {n} {(n == 1 ? "file" : "files")} to {t.Card.Name}";
+    }
+
+    private void ShowDropTarget(Control? control)
+    {
+        _dropTarget?.Classes.Remove("drop");
+        _dropTarget = control;
+        control?.Classes.Add("drop");
+        DropHint.IsVisible = control != null;
+    }
+
+    private void OnDragLeave(object? sender, DragEventArgs e) => ShowDropTarget(null);
+
+    private async void OnDrop(object? sender, DragEventArgs e)
+    {
+        e.Handled = true;
+        ShowDropTarget(null);
+        if (_vm is { CanSend: true } vm && TargetOf(e) is { } t) await vm.SendAsync(t.Card, PathsOf(e));
+    }
+
     /// <summary>A button on every port, and a card with a line to it for this PC and the first connected devices. Rebuilt
     /// only when a port, a name, a state or the size changed (not on every ferry move).</summary>
     private void RebuildOverlay()
@@ -171,6 +225,7 @@ public partial class OverviewPage : UserControl
                 Content = isHome ? vm.ThisPc : cards[chosen[i].Id],
                 ContentTemplate = (IDataTemplate)Resources[isHome ? "ThisPcChip" : "DeviceChip"]!,
                 Command = isHome ? vm.OpenBrowseCommand : cards[chosen[i].Id].OpenCommand,
+                Tag = isHome ? null : cards[chosen[i].Id], // drop target
             };
             Canvas.SetLeft(chip, at.X);
             Canvas.SetTop(chip, at.Y);
@@ -180,7 +235,8 @@ public partial class OverviewPage : UserControl
         {
             if (!p.IsThisDevice && !cards.ContainsKey(p.Id)) continue;
             var c = P(p.At);
-            var button = new Button { Classes = { "port" }, Command = p.IsThisDevice ? vm.OpenBrowseCommand : cards[p.Id].OpenCommand };
+            var button = new Button { Classes = { "port" }, Command = p.IsThisDevice ? vm.OpenBrowseCommand : cards[p.Id].OpenCommand,
+                Tag = p.IsThisDevice ? null : cards[p.Id] };
             var text = $"{p.Name}, {p.Place}, {(p.IsThisDevice ? "this PC" : p.IsOnline ? "connected" : "not connected")}";
             ToolTip.SetTip(button, text);
             AutomationProperties.SetName(button, text);

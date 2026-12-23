@@ -85,7 +85,8 @@ public sealed class MdnsBrowser : IDisposable
     {
         var q = new MdnsMessage();
         q.Questions.Add(new DnsQuestion(FerryService.Type, DnsType.Ptr));
-        _transport.Send(q.ToBytes());
+        try { _transport.Send(q.ToBytes()); }
+        catch (System.Net.Sockets.SocketException) { /* offline, or iOS without the multicast right: ask again next time */ }
     }
 
     private async Task RunAsync()

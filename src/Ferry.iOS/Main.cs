@@ -25,6 +25,16 @@ public sealed class AppDelegate : AvaloniaAppDelegate<MobileApp>
         return base.CustomizeAppBuilder(builder).WithInterFont();
     }
 
+#if DEBUG
+    [Export("application:didFinishLaunchingWithOptions:")]
+    public new bool FinishedLaunching(UIApplication application, NSDictionary? launchOptions)
+    {
+        var started = base.FinishedLaunching(application, launchOptions!);
+        if (Environment.GetCommandLineArgs().Contains("--self-test") || NSProcessInfo.ProcessInfo.Arguments.Contains("--self-test")) _ = SelfTest.RunAsync();
+        return started;
+    }
+#endif
+
     [Export("application:supportedInterfaceOrientationsForWindow:")]
     public UIInterfaceOrientationMask Orientations(UIApplication application, UIWindow? window) => Allowed;
 }

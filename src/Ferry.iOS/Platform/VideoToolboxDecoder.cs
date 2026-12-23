@@ -57,7 +57,8 @@ public sealed class VideoToolboxDecoder : IScreenDecoder
     private void OnPicture(IntPtr source, VTStatus status, VTDecodeInfoFlags flags, CVImageBuffer? buffer, CMTime pts, CMTime duration)
     {
         if (status != VTStatus.Ok) { _broken = true; return; }
-        if (buffer is not CVPixelBuffer pixels) return;
+        using var pixels = buffer as CVPixelBuffer; // back to VideoToolbox's small pool at once
+        if (pixels == null) return;
         if (pixels.Lock(CVPixelBufferLock.ReadOnly) != CVReturn.Success) return;
         try
         {

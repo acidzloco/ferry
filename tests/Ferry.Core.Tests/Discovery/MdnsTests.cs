@@ -26,8 +26,11 @@ public class MdnsTests
         public readonly List<byte[]> Sent = [];
         public event Action<ReceivedPacket>? Received;
 
+        public bool Offline { get; set; }
+
         public void Send(byte[] packet, IPEndPoint? to = null)
         {
+            if (Offline) throw new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.HostUnreachable);
             lock (Sent) Sent.Add(packet);
         }
 
@@ -53,6 +56,17 @@ public class MdnsTests
         }
 
         public void Dispose() { }
+    }
+
+    [Fact]
+    public void A_browser_that_may_not_send_still_starts_and_still_hears()
+    {
+        var transport = new FakeTransport { Offline = true };
+        using var browser = new MdnsBrowser(transport, TimeProvider.System);
+        browser.Start();
+        browser.Query();
+        Assert.Empty(browser.Hosts);
+        Assert.Empty(transport.Sent);
     }
 
     [Fact]

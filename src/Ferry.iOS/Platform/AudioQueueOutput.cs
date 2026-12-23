@@ -23,7 +23,7 @@ public sealed class AudioQueueOutput : IAudioOutput, IPcmSink
     public int LatencyMs => Buffers * FrameMs;
     public event Action<string>? Failed;
 
-    public void Start(Func<Memory<short>, int> read)
+    public unsafe void Start(Func<Memory<short>, int> read)
     {
         var session = AVAudioSession.SharedInstance();
         if (session.SetCategory(AVAudioSessionCategory.Playback) is { } refused) throw new AudioUnavailableException(refused.LocalizedDescription);
@@ -32,12 +32,12 @@ public sealed class AudioQueueOutput : IAudioOutput, IPcmSink
         queue.BufferCompleted += (_, e) => Free(e.IntPtrBuffer);
         for (var i = 0; i < Buffers; i++)
         {
-            if (queue.AllocateBuffer(BufferBytes, out IntPtr buffer) != AudioQueueStatus.Ok)
+            if (queue.AllocateBuffer(BufferBytes, out AudioQueueBuffer* buffer) != AudioQueueStatus.Ok)
             {
                 queue.Dispose();
                 throw new AudioUnavailableException("This phone can't play the host's sound.");
             }
-            Free(buffer);
+            Free((IntPtr)buffer);
         }
         _queue = queue;
         _pump = new PcmPump(read, this) { Muted = _muted };
@@ -65,7 +65,7 @@ public sealed class AudioQueueOutput : IAudioOutput, IPcmSink
             var native = (AudioQueueBuffer*)buffer;
             samples[..n].CopyTo(new Span<short>((void*)native->AudioData, n));
             native->AudioDataByteSize = (uint)(n * 2);
-            if (queue.EnqueueBuffer(buffer, n * 2, null) != AudioQueueStatus.Ok) throw new IOException("The sound device refused samples.");
+            if (queue.EnqueueBuffer(buffer, n * 2, []) != AudioQueueStatus.Ok) throw new IOException("The sound device refused samples.");
             samples = samples[n..];
         }
     }

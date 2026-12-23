@@ -68,6 +68,7 @@ public class ScreenViewerSoundTests
         public int Shown;
         public ScreenViewerViewModel Vm { get; }
         private readonly OpusFrameEncoder _encoder = new();
+        private readonly SemaphoreSlim _shown = new(0);
         private long _pts;
 
         public Rig(bool muted = false, bool noDevice = false, IUiDispatcher? ui = null, int decoderLagMs = 0, Exception? startError = null,
@@ -77,7 +78,7 @@ public class ScreenViewerSoundTests
             Vm = new ScreenViewerViewModel(new ScreenViewerTarget("Rig 4090", "10.0.0.5", 2122, null, "ali", "rahsia123", muted, volume),
                 _ => Connection, () => decoderLagMs == 0 ? new FakeDecoder() : new LaggingDecoder(decoderLagMs), new FakeDialogs(), ui ?? new ImmediateDispatcher(), _ => { }, Clock,
                 SavedMuted.Add, () => Output, Log, saveVolume: v => { lock (SavedVolume) SavedVolume.Add(v); });
-            Vm.FrameReady += _ => Interlocked.Increment(ref Shown);
+            Vm.FrameReady += _ => { Interlocked.Increment(ref Shown); _shown.Release(); };
         }
 
         /// <summary>20 ms of time: one picture (shown before going on) and one packet of a 1 kHz tone, same pts.</summary>
@@ -87,8 +88,14 @@ public class ScreenViewerSoundTests
             _pts += 20;
             var before = Volatile.Read(ref Shown);
             await Connection.Frames.Writer.WriteAsync(new EncodedFrame(_pts, _pts == 20, new byte[10]));
+            if (!sound)
+            {
+                // Woken by the picture itself: a polling delay is ~16 ms on Windows, minutes over thousands of steps.
+                while (Volatile.Read(ref Shown) <= before)
+                    if (!await _shown.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken)) throw new TimeoutException();
+                return;
+            }
             await UntilAsync(() => Volatile.Read(ref Shown) > before);
-            if (!sound) return;
             var packet = new byte[AudioFormat.MaxPacket];
             var n = _encoder.Encode(Tone(), packet);
             Connection.RaiseAudio(new Audio(_pts, packet.AsMemory(0, n).ToArray()));

@@ -31,9 +31,12 @@ jobs:
           dotnet-version: '10.0.x'
       - name: Tools
         run: |
-          dotnet workload install ios
+          # .NET for iOS and Xcode must match: raise both together.
+          sudo xcode-select -s /Applications/Xcode_26.5.app
+          dotnet new globaljson --sdk-version "$(dotnet --list-sdks | awk '/^10\./{v=$1} END{print v}')" --roll-forward latestFeature
+          echo '{"microsoft.net.sdk.ios":"26.5.10318/10.0.100"}' > "$RUNNER_TEMP/ios.json"
+          dotnet workload install ios --from-rollback-file "$RUNNER_TEMP/ios.json"
           dotnet workload list
-          ls -d /Applications/Xcode*.app
           xcodebuild -version
       - name: Build for iPhone
         if: matrix.target == 'ipa'

@@ -1,6 +1,6 @@
 # Pairing (QR and number), reach check, one device with two addresses: design (v0.15)
 
-Status: draft, waiting for the owner's approval · 2026-12-23 · builds on v0.14 (`feat/malaysia-map`)
+Status: approved by the owner (go-ahead given 2026-12-23) · 2026-12-23 · builds on v0.14 (`feat/malaysia-map`)
 
 ## Why
 
@@ -28,7 +28,7 @@ the internet, or give mouse and keyboard control. Control still asks every sessi
 
 | How the phone reads the code | Good | Bad |
 |---|---|---|
-| **A. Scanner inside Ferry (recommended)** | Works on every phone, one smooth flow | Needs the camera permission; the "no camera" statement changes |
+| **A. Scanner inside Ferry (chosen)** | Works on every phone, one smooth flow | Needs the camera permission; the "no camera" statement changes |
 | B. The phone's camera app opens a Ferry link | No new permission | Many camera apps do not open custom links |
 | C. Google's code scanner | No new permission | Needs Google Play services |
 

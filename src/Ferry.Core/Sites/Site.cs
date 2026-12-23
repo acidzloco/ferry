@@ -22,6 +22,11 @@ public sealed record Site(Guid Id, string Name, ConnectionProfile ProfileWithout
     /// <summary>The device kind (sites saved before kinds existed load as a PC).</summary>
     public SiteKind Kind { get; init; } = SiteKind.PC;
 
+    /// <summary>The paired device behind this site (ADR 0001; null = typed by hand).</summary>
+    public string? DeviceId { get; init; }
+    /// <summary>A paired device's other addresses, tried after the profile's own (home first, then Tailscale).</summary>
+    public IReadOnlyList<string>? OtherHosts { get; init; }
+
     /// <summary>The host's remote-screen certificate, pinned on first accept. Separate from the FTP/SFTP pin: an SFTP
     /// host key is not a TLS certificate. Same canonical format (CertificateProvider.Fingerprint).</summary>
     public string? ScreenFingerprint { get; init; }

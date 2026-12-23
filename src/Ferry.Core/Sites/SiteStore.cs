@@ -38,14 +38,17 @@ public sealed class SiteStore
         lock (_lock)
         {
             var existing = id is { } g ? _sites.FirstOrDefault(s => s.Id == g) : null;
+            var sameHost = existing != null && string.Equals(existing.ProfileWithoutSecret.Host, profile.Host, StringComparison.OrdinalIgnoreCase);
             var site = new Site(existing?.Id ?? Guid.NewGuid(), name, profile with { Password = null }, folder,
                 existing?.LastRemotePath, existing?.LastLocalPath)
             {
                 ScreenPort = screenPort ?? existing?.ScreenPort ?? Site.DefaultScreenPort,
                 Kind = kind ?? existing?.Kind ?? SiteKind.PC,
                 // The pin belongs to that PC: pointing the site at another host forgets it (no false "changed" alarm).
-                ScreenFingerprint = existing != null && string.Equals(existing.ProfileWithoutSecret.Host, profile.Host,
-                    StringComparison.OrdinalIgnoreCase) ? existing.ScreenFingerprint : null,
+                ScreenFingerprint = sameHost ? existing!.ScreenFingerprint : null,
+                // So do the paired device and its other addresses.
+                DeviceId = sameHost ? existing!.DeviceId : null,
+                OtherHosts = sameHost ? existing!.OtherHosts : null,
                 // Push settings are edited with UpdatePush; an edit of the connection keeps them.
                 StagingFolder = existing?.StagingFolder,
                 PushTarget = existing?.PushTarget ?? Site.DefaultPushTarget,
@@ -64,6 +67,44 @@ public sealed class SiteStore
         }
         Changed?.Invoke();
         return saved;
+    }
+
+    /// <summary>The site a pairing made or refreshes: found by <paramref name="deviceId"/>, keeping the owner's own name,
+    /// folder and other settings.</summary>
+    public Site SavePaired(string deviceId, string name, SiteKind kind, ConnectionProfile profile, IReadOnlyList<string> otherHosts,
+        int screenPort, string fingerprint)
+    {
+        Site saved;
+        lock (_lock)
+        {
+            var i = _sites.FindIndex(s => s.DeviceId == deviceId);
+            var before = i >= 0 ? _sites[i] : new Site(Guid.NewGuid(), name, profile, null, null, null);
+            saved = before with
+            {
+                ProfileWithoutSecret = profile with { Password = null, PinnedFingerprint = fingerprint },
+                Kind = kind, DeviceId = deviceId, OtherHosts = otherHosts, ScreenPort = screenPort, ScreenFingerprint = fingerprint,
+            };
+            if (string.IsNullOrEmpty(profile.Password)) _secrets.Remove(Key(saved.Id));
+            else _secrets.Set(Key(saved.Id), profile.Password);
+            if (i >= 0) _sites[i] = saved; else _sites.Add(saved);
+            Persist();
+        }
+        Changed?.Invoke();
+        return saved;
+    }
+
+    /// <summary>Puts a site back exactly as it was, password included.</summary>
+    public void Restore(Site site, string? password)
+    {
+        lock (_lock)
+        {
+            if (string.IsNullOrEmpty(password)) _secrets.Remove(Key(site.Id));
+            else _secrets.Set(Key(site.Id), password);
+            var i = _sites.FindIndex(s => s.Id == site.Id);
+            if (i >= 0) _sites[i] = site; else _sites.Add(site);
+            Persist();
+        }
+        Changed?.Invoke();
     }
 
     public void Delete(Guid id)

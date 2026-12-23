@@ -33,7 +33,7 @@ public sealed class UserStore
         lock (_lock)
         {
             var i = _users.FindIndex(u => Same(u.Name, name));
-            if (i >= 0) _users[i] = user; else _users.Add(user);
+            if (i >= 0) _users[i] = user with { DeviceId = _users[i].DeviceId }; else _users.Add(user);
             Save();
         }
         AccountChanged?.Invoke(name);
@@ -53,7 +53,7 @@ public sealed class UserStore
             if (_users.Any(u => Same(u.Name, newName) && !Same(u.Name, oldName)))
                 throw new InvalidOperationException($"A user named \"{newName}\" already exists.");
             var i = _users.FindIndex(u => Same(u.Name, oldName));
-            if (i >= 0) _users[i] = user; else _users.Add(user);
+            if (i >= 0) _users[i] = user with { DeviceId = _users[i].DeviceId }; else _users.Add(user);
             Save();
         }
         AccountChanged?.Invoke(oldName); // the sessions signed in as the old name end
@@ -69,6 +69,40 @@ public sealed class UserStore
         }
         if (removed) AccountChanged?.Invoke(name);
         return removed;
+    }
+
+    /// <summary>The account made for a paired device, or null.</summary>
+    public FtpUser? OfDevice(string deviceId)
+    {
+        lock (_lock) return _users.FirstOrDefault(u => u.DeviceId == deviceId);
+    }
+
+    /// <summary>Gives a paired device its account: replaces the one it had, never someone else's.</summary>
+    public void SetForDevice(string deviceId, string name, string password, string rootPath)
+    {
+        CheckRoot(rootPath);
+        PutForDevice(deviceId, new FtpUser(name, PasswordHasher.Hash(password), rootPath, false) { DeviceId = deviceId });
+    }
+
+    /// <summary>Puts back exactly the account a paired device had (null = none).</summary>
+    public void PutForDevice(string deviceId, FtpUser? user)
+    {
+        List<string> changed;
+        lock (_lock)
+        {
+            if (user != null && _users.Any(u => Same(u.Name, user.Name) && u.DeviceId != deviceId))
+                throw new InvalidOperationException($"A user named \"{user.Name}\" already exists.");
+            changed = [.. _users.Where(u => u.DeviceId == deviceId).Select(u => u.Name)];
+            if (changed.Count == 0 && user == null) return;
+            _users.RemoveAll(u => u.DeviceId == deviceId);
+            if (user != null)
+            {
+                _users.Add(user);
+                if (!changed.Exists(n => Same(n, user.Name))) changed.Add(user.Name);
+            }
+            Save();
+        }
+        foreach (var name in changed) AccountChanged?.Invoke(name);
     }
 
     public bool Contains(string name)

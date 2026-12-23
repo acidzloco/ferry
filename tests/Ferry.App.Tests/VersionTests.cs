@@ -20,10 +20,10 @@ public class VersionTests
     }
 
     [Fact]
-    public void Version_is_0_14_0()
+    public void Version_is_0_15_0()
     {
-        Assert.Equal("0.14.0", ProductVersion());
-        Assert.Equal("Ferry 0.14.0", SettingsViewModel.AppVersionText);
+        Assert.Equal("0.15.0", ProductVersion());
+        Assert.Equal("Ferry 0.15.0", SettingsViewModel.AppVersionText);
     }
 
     [Fact]
@@ -38,7 +38,8 @@ public class VersionTests
         Assert.Contains("NAudio", text);
         Assert.Contains("MIT, BSD-3-Clause and Apache-2.0", text);
         Assert.Contains("ModelContextProtocol.Core | 2.4.1", text); // AI helpers' SDK, pinned
-        Assert.Contains("Apache-2.0 component in an MIT app", text);
+        Assert.Contains("ZXing.Net | 0.16.11", text); // pairing codes
+        Assert.Contains("Apache-2.0 components in an MIT app", text);
         Assert.Contains("TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION", text); // the Apache text, in full
     }
 

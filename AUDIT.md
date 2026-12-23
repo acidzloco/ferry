@@ -87,7 +87,8 @@ Every line has tests; the 0.8.0 audit added the ones marked ★.
     messages 256); overflow drops to the next keyframe ★. The viewer's lag readout follows clock drift ★.
 
 **The PC itself**
-15. Ferry runs as the signed-in user (asInvoker), never asks for elevation, and never opens or runs a downloaded or
+15. Ferry runs as the signed-in user (asInvoker) and asks for elevation in one place only: *Allow…* for Windows Firewall,
+    after the owner's click, starts this same exe for that one job ★. It never opens or runs a downloaded or
     received file; the only program it starts is an installed streaming app for "Play" ★.
 16. Resume never corrupts a file: Ferry only resumes bytes it wrote itself.
 
@@ -142,7 +143,8 @@ Every line has tests; the 0.8.0 audit added the ones marked ★.
 33. The merged manifest asks only for INTERNET, ACCESS_NETWORK_STATE, MANAGE_EXTERNAL_STORAGE, FOREGROUND_SERVICE,
     FOREGROUND_SERVICE_DATA_SYNC, POST_NOTIFICATIONS, WAKE_LOCK, CHANGE_WIFI_MULTICAST_STATE (mDNS), and — for the
     owner-started screen host — FOREGROUND_SERVICE_MEDIA_PROJECTION and RECORD_AUDIO (Android requires it for
-    AudioPlaybackCapture; what apps play, never a microphone) — never CAMERA or the microphone/camera service types;
+    AudioPlaybackCapture; what apps play, never a microphone) — and CAMERA (the pairing scanner,
+    only while it is open; not required to install) — never the microphone/camera service types;
     `allowBackup="false"` and data-extraction rules exclude everything (manifest tests + `aapt2 dump permissions` on
     the built APK).
 34. An FTPS server that demands TLS session reuse on the data channel shows "This server requires TLS session reuse…"

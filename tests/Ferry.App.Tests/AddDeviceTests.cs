@@ -197,6 +197,7 @@ public sealed class AddDeviceTests
         await UntilAsync(() => desk.Panel.IsApprove, desk, rig);
         Assert.Contains("press Allow on Desk", rig.Panel.Message);
         Assert.Contains("send, get and delete files", desk.Panel.Message);
+        Assert.StartsWith($"Did you just type {number} on Rig? Press Allow only then.", desk.Panel.Message);
         Assert.Single(desk.Users.Users); // nothing given before Allow
         desk.Panel.AllowCommand.Execute(null);
         await UntilAsync(() => desk.Panel.IsDone && rig.Panel.IsDone, desk, rig);
@@ -212,6 +213,21 @@ public sealed class AddDeviceTests
         await desk.Panel.Working.WaitAsync(TimeSpan.FromSeconds(25), Ct);
         Assert.Equal("Desk answers on this network.", rig.Panel.Note);
         Assert.Equal("Rig answers on this network.", desk.Panel.Note);
+    }
+
+    [Fact]
+    public async Task A_device_that_scanned_the_code_is_told_apart_from_one_that_only_asked()
+    {
+        await using var desk = new Pc("Desk");
+        await using var rig = new Pc("Pixel");
+        await desk.Panel.StartAsync();
+        var invite = desk.Panel.Host!.Invite! with { Addresses = [IPAddress.Loopback] };
+        var give = rig.Context.Desk(() => new PairingOffer(null, 1, null), (_, _) => Task.FromResult(true));
+        var join = Task.Run(() => rig.Context.Joiner(give).JoinByInviteAsync(invite, Ct), Ct);
+        await UntilAsync(() => desk.Panel.IsApprove, desk);
+        Assert.StartsWith("Pixel (PC) scanned this code and wants to pair with this PC.", desk.Panel.Message);
+        desk.Panel.DenyCommand.Execute(null);
+        await Assert.ThrowsAsync<PairingException>(() => join);
     }
 
     [Theory]

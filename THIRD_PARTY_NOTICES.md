@@ -3,10 +3,11 @@
 Ferry is MIT-licensed and uses the following packages, under the MIT, BSD-3-Clause and Apache-2.0 licenses. None of
 their code is copied into Ferry's sources; they are referenced as NuGet packages. Each package's full license text ships
 inside its NuGet package and at the URLs below; the BSD-3-Clause text of Concentus and the Apache-2.0 text of the MCP
-C# SDK are reproduced in full at the end of this file, as those licenses ask.
+C# SDK and ZXing.Net are reproduced in full at the end of this file, as those licenses ask.
 
-**Apache-2.0 component in an MIT app:** Ferry is MIT-licensed; it includes one Apache-2.0 component, the MCP C# SDK
-(`ModelContextProtocol.Core`), used unmodified. Its package ships no NOTICE file (checked in the 2.4.1 nupkg). This file ships next to Ferry.exe.
+**Apache-2.0 components in an MIT app:** Ferry is MIT-licensed; it includes two Apache-2.0 components, the MCP C# SDK
+(`ModelContextProtocol.Core`) and ZXing.Net, both used unmodified. Neither package ships a NOTICE file (checked in the
+2.4.1 and 0.16.11 nupkg). This file ships next to Ferry.exe.
 
 | Package | Version | License | Used for |
 |---|---|---|---|
@@ -22,6 +23,7 @@ C# SDK are reproduced in full at the end of this file, as those licenses ask.
 | NAudio.Wasapi, NAudio.Core | 3.3.0 | MIT (© Mark Heath) | Remote screen sound: WASAPI loopback of the output device and playback (Windows) — https://github.com/naudio/NAudio |
 | ModelContextProtocol.Core | 2.4.1 | Apache-2.0 (© Model Context Protocol a Series of LF Projects, LLC.; full text below) | AI helpers: the MCP server side (official C# SDK) — https://github.com/modelcontextprotocol/csharp-sdk |
 | Microsoft.Extensions.AI.Abstractions (10.11.0), Microsoft.Extensions.Logging.Abstractions, System.Net.ServerSentEvents (10.0.14) | (pulled in by ModelContextProtocol.Core) | MIT | Used by the MCP SDK |
+| ZXing.Net | 0.16.11 | Apache-2.0 (© Michael Jahn and the ZXing authors; full text below) | Pairing: draws and reads the QR code — https://github.com/micjahn/ZXing.Net |
 | Concentus | 2.2.3 | BSD-3-Clause (full text below) | Remote screen sound: Opus encode/decode, pure managed C# port of the Opus reference library (no native code used) — https://github.com/lostromb/concentus |
 
 **Map data:** the coastline on the Overview is made with Natural Earth (1:10m countries, public domain) by
@@ -143,7 +145,7 @@ Avalonia), and the same notices apply to it.
 | Xamarin.KotlinX.Serialization.Core.Jvm | 1.10.0.1 | MIT AND Apache-2.0 (bindings MIT; Java/Kotlin library Apache-2.0) | Pulled in by Avalonia.Android (AppCompat, DocumentFile, Window) |
 
 The phone uses the platform's own MediaCodec for H.264 and AudioTrack for sound; Ferry bundles no codec and never
-opens the microphone or camera on the phone either.
+opens the microphone on the phone either. The camera (Camera2) runs only while the pairing scanner is open.
 
 
 ## Concentus 2.2.3 — BSD-3-Clause
@@ -188,7 +190,7 @@ at https://gitlab.xiph.org/xiph/opus/-/tags/v1.5.2, and all binaries are being
 redistributed to you under the same terms of the general Opus license dictated above.
 ```
 
-## Apache License 2.0 — ModelContextProtocol.Core 2.4.1, and the NOTICE of the Android binding packages above
+## Apache License 2.0 — ModelContextProtocol.Core 2.4.1, ZXing.Net 0.16.11, and the NOTICE of the Android binding packages above
 
 © Model Context Protocol a Series of LF Projects, LLC.
 https://github.com/modelcontextprotocol/csharp-sdk

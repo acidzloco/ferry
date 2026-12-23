@@ -82,6 +82,21 @@ public class ScanTests
         Assert.Empty(app.Sites.Sites);
     }
 
+    [Fact]
+    public void Every_code_a_PC_draws_can_be_read()
+    {
+        var random = new Random(15); // among these, a few codes have a pattern the reader trips over
+        for (var i = 0; i < 300; i++)
+        {
+            var (print, token) = (new byte[32], new byte[PairingInvite.TokenBytes]);
+            random.NextBytes(print);
+            random.NextBytes(token);
+            var text = new PairingInvite("Desk PC", [IPAddress.Parse("192.168.1.20")], 2123, CertificateProvider.FormatFingerprint(print), token).ToText();
+            var frame = FakeCamera.Frame(text);
+            Assert.Equal(text, QrCode.Decode(frame.Grey, frame.Width, frame.Height));
+        }
+    }
+
     [AvaloniaTheory]
     [InlineData("https://example.com", "not from Ferry")]
     [InlineData("ferry:pair?v=9&n=x", "newer Ferry")]

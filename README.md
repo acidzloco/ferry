@@ -42,7 +42,7 @@ C++") and `vswhere.exe` on PATH. Or run from source:
 `%AppData%\Ferry\`; saved passwords are encrypted with Windows DPAPI (`secrets.dat`, readable only by your
 Windows account).
 
-## Ferry for Android (0.14.0, test build)
+## Ferry for Android (0.15.0, test build)
 
 The phone app is a **client and, when the owner turns it on, a host**: Home (the live map and your devices), Files (Phone |
 Remote), Queue and Settings, the PS5 browse preset and the remote screen viewer with sound and the monitor picker.
@@ -54,7 +54,9 @@ own AudioPlaybackCapture, never the microphone; Android asks for the RECORD_AUDI
 and the screen itself only runs through the system "Start recording or casting" consent; optional remote control is off
 for every new session and requires both enabling Ferry's Accessibility service in Android settings and turning on
 **Allow control (this session)** while sharing). It has no Push and no AI
-helpers, no camera and never records from a microphone. Android 11 (API 30) or later, arm64.
+helpers and never records from a microphone. The camera is used for one thing, **Scan to pair a PC**: it runs only while
+the scanner is open and its pictures are never saved or sent; a phone without a camera, or a refused permission, still
+has *+ Add site*. Android 11 (API 30) or later, arm64.
 
 **Build** (the one command; Android SDK and the `android` workload needed, see Prerequisites):
 
@@ -62,12 +64,12 @@ helpers, no camera and never records from a microphone. Android 11 (API 30) or l
 dotnet build src/Ferry.Android -c Release
 ```
 
-→ `publish\android-0.14.0\Ferry-0.14.0.apk` and `Ferry-0.14.0.apk.sha256` (`<hex> *Ferry-0.14.0.apk`). Check it with
-`certutil -hashfile publish\android-0.14.0\Ferry-0.14.0.apk SHA256` (or `sha256sum`). The test APK is signed with the
+→ `publish\android-0.15.0\Ferry-0.15.0.apk` and `Ferry-0.15.0.apk.sha256` (`<hex> *Ferry-0.15.0.apk`). Check it with
+`certutil -hashfile publish\android-0.15.0\Ferry-0.15.0.apk SHA256` (or `sha256sum`). The test APK is signed with the
 Android **debug key**; a later release key is yours and comes from environment variables, never from the repo.
 `Ferry.Android` is not in `Ferry.sln`: `dotnet build/test Ferry.sln` keeps working without the Android workload.
 
-**Install:** `adb install -r publish\android-0.14.0\Ferry-0.14.0.apk`, or copy the APK to the phone and open it
+**Install:** `adb install -r publish\android-0.15.0\Ferry-0.15.0.apk`, or copy the APK to the phone and open it
 (allow "install unknown apps" for your file manager once). Sideload only; there is no store listing.
 
 **Phone storage:** Files → ⋮ → *Add folder…* grants a folder through Android's picker (Download, DCIM, an SD card
@@ -92,6 +94,24 @@ only your phone's run counts.
 (`JAVA_HOME`, e.g. Temurin 21). No emulator needed.
 
 ## Using it
+
+### Pair your devices
+
+No address, user name or password to type. On the PC: *Overview* or *Sites* → **Add device**.
+
+- **Phone:** *Home* → *Scan to pair a PC*, point it at the code, *Pair*; then press **Allow** on the PC.
+- **Another PC:** open *Add device* on both and choose one from the list on the other. The chosen PC shows a 6-digit
+  number; type it on the other, then press **Allow** on the PC that showed it.
+
+Each device gets its own account and key, so *Settings* → *Paired devices* → **Remove** cuts off a lost phone without
+changing anyone's password. Ferry keeps the home and the Tailscale address of a paired device and uses the one that
+answers, after its certificate proved it is that device. The code works once, for at most 5 minutes, and only while the
+panel is open; it holds no password. Pairing itself works on the home network or over Tailscale, never from elsewhere.
+
+**Network check** in the same panel says what keeps others out: sharing that is off, a network Windows calls *Public*,
+or Windows Firewall. **Allow…** adds rules for this `Ferry.exe` (home networks and Tailscale only) and switches off
+rules that block it. That button is the only place where Ferry asks for administrator rights, and Windows shows its own
+prompt. *Check* on a saved device tests a real connection and names the likely cause when it fails.
 
 - **Overview** (the start page): a live map. Every saved device is a port, this PC is one too, and each file under way is
   a ferry at its real percentage. **Drop files or folders on a device** (its port, picture or tile) and Ferry sends them:
@@ -454,9 +474,20 @@ host mouse priority, lock, old 0.11 peers both ways, phone picker without contro
 - [ ] Drop on the PS5 with Push on, then with Push off → it arrives; never two connections on the console.
 - [ ] Edit map → own photo → Done → restart Ferry → still there. Back to Malaysia → the ports are where they were.
 
+### Pairing (real devices)
+
+- [ ] Phone, home Wi-Fi: scan → *Pair* → *Allow* on the PC → files and screen both work, nothing typed.
+- [ ] The first scan asks for the camera. Refuse it → Ferry offers to set the PC up by hand. The camera indicator of
+      Android goes off as soon as the code is read, on Back, and when you leave Ferry.
+- [ ] Two PCs: choose, type the number, *Allow* → each shows the other on its map. A wrong number says so.
+- [ ] *Deny*, and closing the panel half-way → nothing new under Paired devices, Users or Sites on either side.
+- [ ] Phone on mobile data with Tailscale on both → the same device connects; back home it uses the home address.
+- [ ] A PC whose firewall blocks Ferry → the check says so → *Allow…* → one Windows prompt → the other device gets in.
+- [ ] *Remove* the phone while it downloads → the download stops, and it can't come back without pairing again.
+
 ### Android (on the phone)
 
-1. Install: `adb install -r Ferry-0.14.0.apk` (or copy and open the APK). First run, no crash, portrait.
+1. Install: `adb install -r Ferry-0.15.0.apk` (or copy and open the APK). First run, no crash, portrait.
 2. Settings → Device check: all six pass (restart once for item 2).
 3. Add the PC (FTPS) → trust prompt → browse → download a 1 GB file to a granted folder; kill Wi-Fi halfway →
    resumes. Upload a folder back. Same with SFTP to a server you have.
@@ -467,7 +498,7 @@ host mouse priority, lock, old 0.11 peers both ways, phone picker without contro
 7. Sound: host sound on → hear it in step; mute → reopen → still muted; another app's sound takes focus → mutes.
 8. Background: start a 1 GB download, screen off → notification shows progress, completes. Viewer → home →
    host shows the viewer left.
-9. `aapt2 dump permissions` on the APK → only the listed permissions: the screen host's FOREGROUND_SERVICE_MEDIA_PROJECTION and RECORD_AUDIO (AudioPlaybackCapture, never a microphone) are there, never CAMERA or FOREGROUND_SERVICE_MICROPHONE.
+9. `aapt2 dump permissions` on the APK → only the listed permissions: the screen host's FOREGROUND_SERVICE_MEDIA_PROJECTION and RECORD_AUDIO (AudioPlaybackCapture, never a microphone) and CAMERA (the pairing scanner, only while it is open) are there, never FOREGROUND_SERVICE_CAMERA or FOREGROUND_SERVICE_MICROPHONE.
 10. Back: viewer → closes the session; Files in a folder → up one; Files at the top → Home; full map → Home; Home → Ferry exits, no hang.
 11. A PS5 site made on the phone opens on the PC with Push off and Browse working; the PC asks for a staging folder
     before Push can be turned on.

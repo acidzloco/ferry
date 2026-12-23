@@ -239,6 +239,7 @@ public sealed class PairingHost(PairingHostOptions options, X509Certificate2 cer
             known(peer);
             if (proof.Token != null && (Invite is not { } invite || !CryptographicOperations.FixedTimeEquals(invite.Token, proof.Token)))
                 throw new PairingException(PairingEnd.WrongCode, "Wrong token.");
+            if (proof.Token != null) peer = peer with { ScannedCode = true };
             await Send(new PairHostProof(key.Sign(Transcript(PairingCrypto.HostRole), _fingerprint)));
             if (proof.Token == null) NumberShown?.Invoke(peer, PairingCrypto.Number(_fingerprint, key.PublicKey, hello.PublicKey, proof.Nonce, nonce));
             await Read<PairConfirm>(options.NumberTimeout);

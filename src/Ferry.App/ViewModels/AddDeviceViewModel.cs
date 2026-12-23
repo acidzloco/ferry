@@ -228,7 +228,8 @@ public sealed partial class AddDeviceViewModel : ObservableObject, IAsyncDisposa
             if (_closed || ct.IsCancellationRequested) { answer.TrySetResult(false); return; }
             _answer = answer;
             Note = null;
-            Message = $"{peer.Name} ({(peer.Kind == SiteKind.Phone ? "phone" : "PC")}) wants to pair with this PC. {Gets()}";
+            Message = (peer.ScannedCode ? $"{peer.Name} ({(peer.Kind == SiteKind.Phone ? "phone" : "PC")}) scanned this code and wants to pair with this PC."
+                : $"Did you just type {Number} on {peer.Name}? Press Allow only then.") + " " + Gets();
             Step = AddDeviceStep.Approve;
         });
         return await answer.Task;

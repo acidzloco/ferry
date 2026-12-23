@@ -29,7 +29,13 @@ Contents: [1. PC setup](#1-pc-setup) · [2. Phone setup](#2-phone-setup) · [3. 
    ![Server page](screenshots/server.png)
 4. **Always on (optional)** — *Server* page → *Always on*: *Start Ferry with Windows* (starts hidden in the tray with
    the server on) and *Keep running in the tray*. The tray icon may be under the ^ arrow next to the clock.
-5. **Connect to other machines** — *Sites* → add a site (PC / PS5 / Phone / Other), then **drop files or folders on
+5. **Connect your devices** — *Overview* → **Add device**. A phone scans the code (section 2). For another PC, open *Add
+   device* on both, choose the other one from the list, type the 6-digit number it shows and press **Allow** there. That
+   is all: no address, user or password. If *Network check* in that window shows an orange dot, press its button; *Allow…*
+   for Windows Firewall brings up one Windows prompt. A PS5 or a server without Ferry is set up by hand (same window, or
+   *Sites*). A lost device: *Settings* → *Paired devices* → **Remove**.
+
+   Then **drop files or folders on
    it** on the **Overview** map. Ferry connects by itself and a ferry shows how far they are. They land in a folder named
    `Ferry` on that device (change it under *Dropped files go to* in the site). Existing files ask first. Ferry only stores
    what it receives; it never opens or runs it. The other device must be receiving: on a PC its *Server* is on, on a
@@ -51,7 +57,8 @@ Everyone else is refused. Plain FTP works only for those; FTPS works for all of 
 Ferry for Android is a client and, when you turn it on, a host: it connects to Ferry on your PC, to other
 FTP/FTPS/SFTP servers and to the PS5, and it can share a folder as an FTP server or share the phone's screen (with the
 phone's app sound, through Android's own capture prompts, and optional per-session remote control via Android
-Accessibility) to Ferry on a PC. It never uses the microphone or the camera.
+Accessibility) to Ferry on a PC. It never uses the microphone. The camera runs only
+while you scan a PC's code, and its pictures are never saved or sent.
 Screen capture only runs while you start sharing, after Android's "Start recording or casting" prompt; remote control
 is always off at the start of a session and only works if you enable **Ferry remote control** in Android Accessibility
 settings (for sideloaded APKs on Android 13+, open App info → ⋮ → *Allow restricted settings* first if the toggle is
@@ -61,12 +68,15 @@ greyed out) and turn on **Allow control (this session)**. Android 11 or later.
 |---|---|---|
 | ![Home](screenshots/android-home.png) | ![Remote files](screenshots/android-files-remote.png) | ![Phone files](screenshots/android-files-phone.png) |
 
-1. **Install** — copy `Ferry-0.14.0.apk` to the phone and open it (allow "install unknown apps" for your file manager
-   once), or from the PC: `adb install -r Ferry-0.14.0.apk`. Check the file's SHA-256 against the `.sha256` next to it.
+1. **Install** — copy `Ferry-0.15.0.apk` to the phone and open it (allow "install unknown apps" for your file manager
+   once), or from the PC: `adb install -r Ferry-0.15.0.apk`. Check the file's SHA-256 against the `.sha256` next to it.
 2. **Give Ferry a folder** — *Files* → ⋮ → *Add folder…* → pick a folder (Download, DCIM, a folder on the SD card) →
    *Use this folder* → *Allow*. Ferry only sees the folders you add; you can remove one in *Settings*. For the whole
    phone storage, *Settings* → *All files access* → *Allow* (off by default).
-3. **Add your PC** — *Home* → *+ Add site*:
+3. **Add your PC** — on the PC open Ferry and press **Add device**. On the phone *Home* → **Scan to pair a PC**, allow the
+   camera, point it at the code, press *Pair*, then press **Allow** on the PC. Done: files and screen both work.
+
+   Without a camera, or for a server that is not Ferry: *Home* → *+ Add site*:
 
    | Field | What to put |
    |---|---|
@@ -95,7 +105,7 @@ greyed out) and turn on **Allow control (this session)**. Android 11 or later.
    ![Device check](screenshots/android-device-check.png)
 
 **Home** shows the live map (tap it for the whole screen, swipe sideways, *Edit map*) and your devices. Tap a device for
-its files, *Screen* for its screen, ⋮ for **Edit** and **Delete**. Back button: the screen viewer or the full map closes;
+its files, *Screen* for its screen, ⋮ for **Edit**, **Check connection** and **Delete**. Back button: the screen viewer or the full map closes;
 in Files it goes up a folder, then to Home; on Home it leaves Ferry.
 
 ---
@@ -213,7 +223,9 @@ Everything AI helpers do is in `%AppData%\Ferry\logs\ai-helpers.log` (no file co
 |---|---|---|
 | `Code: 530 Message: Login incorrect` (then *Not connected*) | The server got your connection but refused the **user name or password**. | Use a **server user** from the PC's *Server* page (not your Windows login), with its password. Forgot it? PC → *Server* → edit the user → set a new password, then on the phone *Home* → ⋮ → *Edit* the site and type it again. Passwords are case-sensitive (user names aren't). |
 | `421` / *connection refused* right after connecting | The PC's server doesn't trust the network you came from. | The phone must be on the **same home Wi-Fi** (a network Windows calls *Private* — Settings → Network → your network → *Private*), or use **Tailscale**. Mobile data or a café Wi-Fi without Tailscale is refused on purpose. |
-| Connect just times out | The phone can't reach the PC at all. | Check the address on the PC's Server page and that the server switch is on. Windows Firewall: allow `Ferry.exe` on **Private** networks (Windows Security → Firewall → Allow an app). Phone and PC on the same Wi-Fi (not a guest network that isolates devices). |
+| Connect just times out | The phone can't reach the PC at all. | Check the address on the PC's Server page and that the server switch is on. On the PC, *Add device* → *Network check* → *Allow…* lets Ferry through Windows Firewall. *Check connection* on the phone (⋮) or *Check* under *Sites* says which part does not answer. Phone and PC on the same Wi-Fi (not a guest network that isolates devices). |
+| *That device no longer lets this one in* | It was removed under *Paired devices* on the other side. | Pair the two again. |
+| *Add device* doesn't list the other PC | It must have *Add device* open too, on the same home network. Some routers and VPNs block this search. | Check that both show an address like `192.168.…`, turn off a VPN that blocks the local network, or set it up by hand under *Sites*. |
 | "This server requires TLS session reuse…" | An FTPS server (e.g. FileZilla Server) insists on a TLS feature Ferry doesn't do from the phone. | Turn off "require TLS session resumption" on that server, or use SFTP. Ferry's own server doesn't need it. |
 | A different fingerprint than the Server page | Someone else answered, or the PC's certificate changed. | Don't trust it. If you renewed the certificate yourself, the new one is on the Server page. |
 

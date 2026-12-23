@@ -3,6 +3,10 @@ namespace Ferry.App.Map;
 /// <summary>A place a device can be put at.</summary>
 public sealed record PortSlot(string Place, MapPoint At, bool IsGold = false);
 
+/// <summary>A place written on the built-in map, device or not. The name goes from <paramref name="At"/> toward
+/// (<paramref name="DirX"/>, <paramref name="DirY"/>).</summary>
+public sealed record PlaceName(string Name, MapPoint At, int DirX, int DirY, bool IsGold = false);
+
 /// <summary>Map space to the control: <c>screen = map * Scale + Offset</c>.</summary>
 public readonly record struct MapView(double Scale, double OffsetX, double OffsetY);
 
@@ -33,8 +37,24 @@ public static class MapLayout
         new("Sibu", Project(111.82, 2.30)),
     ];
 
-    /// <summary>KLCC and Gunung Kinabalu as drawn on the built-in map: cards stay off them.</summary>
-    public static IReadOnlyList<(double X, double Y, double Width, double Height)> Landmarks { get; } = [(134, 310, 24, 36), (872, 184, 42, 26)];
+    /// <summary>KLCC, Gunung Kinabalu and the name of the sea on the built-in map: cards stay off them.</summary>
+    public static IReadOnlyList<(double X, double Y, double Width, double Height)> Landmarks { get; } = [(134, 310, 24, 36), (872, 184, 42, 26), (400, 188, 140, 24)];
+
+    /// <summary>Names always on the built-in map. Labuan's is left out while a device's port there carries it.</summary>
+    public static IReadOnlyList<PlaceName> Places { get; } =
+    [
+        new("Labuan", Project(115.24, 5.28), 0, 1, IsGold: true),
+        new("Kuala Lumpur", Project(101.69, 3.14), 0, 1),
+        new("Langkawi", Project(99.80, 6.42), 0, -1),
+        new("Pulau Pinang", Project(100.28, 5.38), 0, 1),
+    ];
+
+    /// <summary>Roughly Kalimantan and Sumatra: a device's card there would look as if the device were abroad.</summary>
+    public static IReadOnlyList<(double X, double Y, double Width, double Height)> Abroad { get; } =
+    [
+        (505, 455, 555, 165), (715, 428, 345, 192), (790, 362, 270, 258), (850, 305, 210, 315),
+        (-20, 370, 100, 250), (80, 425, 90, 195), (170, 475, 105, 145),
+    ];
 
     /// <summary>Longitude/latitude to map space; the same projection as tools/make_malaysia_map.py.</summary>
     private static MapPoint Project(double lon, double lat) => new(36 + (lon - 99.4) * 49.5, 130 + (7.5 - lat) * 49.5);

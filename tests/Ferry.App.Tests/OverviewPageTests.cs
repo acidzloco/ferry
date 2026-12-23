@@ -88,6 +88,36 @@ public class OverviewPageTests
         window.Close();
     }
 
+    [AvaloniaTheory]
+    [InlineData(1272, 800), InlineData(1920, 1040), InlineData(2560, 1392)]
+    public async Task Cards_stay_in_Malaysia_or_at_sea_and_off_the_place_names(double width, double height)
+    {
+        using var w = new OverviewViewModelTests.World(s =>
+        {
+            for (var i = 1; i <= 6; i++) s.Save($"PC {i}", new ConnectionProfile($"192.168.1.{30 + i}", 2121, Protocol.Ftp, "ali"), kind: SiteKind.PC);
+        });
+        var window = await ShowAlive(w, width, height);
+        var chips = Named<Canvas>(window, "Overlay").Children.OfType<Button>().Where(b => b.Classes.Contains("chip")).ToList();
+        Assert.Equal(5, chips.Count);
+        var view = Named<Ferry.App.Map.FerryMapControl>(window, "MapView").View;
+        // Spots in Kalimantan and Sumatra
+        foreach (var (lon, lat) in new[] { (109.33, -0.03), (113.0, 0.5), (115.5, 1.0), (117.0, 0.5), (117.0, 3.3), (100.0, 2.0), (101.45, 0.5) })
+        {
+            var town = new Point((36 + (lon - 99.4) * 49.5) * view.Scale + view.OffsetX, (130 + (7.5 - lat) * 49.5) * view.Scale + view.OffsetY);
+            Assert.All(chips, c => Assert.False(c.Bounds.Contains(town)));
+        }
+        foreach (var abroad in Ferry.App.Map.MapLayout.Abroad)
+        {
+            var r = new Rect(abroad.X * view.Scale + view.OffsetX, abroad.Y * view.Scale + view.OffsetY, abroad.Width * view.Scale, abroad.Height * view.Scale);
+            Assert.All(chips, c => Assert.False(c.Bounds.Intersects(r), $"{c.Bounds} is abroad"));
+        }
+        foreach (var place in Ferry.App.Map.MapLayout.Places)
+            Assert.All(chips, c => Assert.False(c.Bounds.Intersects(Ferry.App.Map.FerryMapControl.PlaceBox(place, view)), $"a card covers {place.Name}"));
+        if (Environment.GetEnvironmentVariable("FERRY_SCREENSHOTS") is { Length: > 0 } dir)
+            window.CaptureRenderedFrame()?.Save(System.IO.Path.Combine(dir, $"six-{width}.png"), Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
+        window.Close();
+    }
+
     [AvaloniaFact]
     public void Devices_are_checked_only_while_the_page_is_in_sight()
     {

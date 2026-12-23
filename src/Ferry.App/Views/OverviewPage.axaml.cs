@@ -215,7 +215,7 @@ public partial class OverviewPage : UserControl
         }
         var ports = vm.Map.Scene.Ports;
         var cards = vm.Devices.ToDictionary(d => d.Site.Id);
-        var key = $"{MapView.Bounds.Size}|{IsWide}|" + string.Join("|", ports.Select(p =>
+        var key = $"{MapView.Bounds.Size}|{IsWide}|{MapView.Backdrop != null}|" + string.Join("|", ports.Select(p =>
             $"{p.Id}{p.Name}{p.Place}{p.At}{p.IsOnline}{(cards.TryGetValue(p.Id, out var c) ? HashCode.Combine(c, c.Picture) : 0)}"));
         if (key == _overlayKey) return;
         _overlayKey = key;
@@ -228,8 +228,14 @@ public partial class OverviewPage : UserControl
         int Rank(MapPort p) => p.IsThisDevice ? -1 : pictures.IndexOf(p.Id) is >= 0 and var i ? i : int.MaxValue;
         var chosen = IsWide ? ports.Where(p => p.IsThisDevice || p.IsOnline || pictures.Contains(p.Id)).OrderBy(Rank).Take(MaxChips).ToList() : [];
         var avoid = new List<Rect> { new(0, 0, 330, 104), new(MapView.Bounds.Width - 300, 0, 300, 62) }; // headline and buttons
-        foreach (var mark in MapLayout.Landmarks)
-            avoid.Add(new Rect(P(new(mark.X, mark.Y)), new Size(mark.Width * view.Scale, mark.Height * view.Scale)));
+        Rect Area((double X, double Y, double Width, double Height) a) => new(P(new(a.X, a.Y)), new Size(a.Width * view.Scale, a.Height * view.Scale));
+        var abroad = new List<Rect>();
+        if (MapView.Backdrop == null) // on the owner's picture there is no Malaysia to stay in
+        {
+            avoid.AddRange(MapLayout.Landmarks.Select(Area));
+            avoid.AddRange(MapLayout.Places.Select(p => FerryMapControl.PlaceBox(p, view)));
+            abroad.AddRange(MapLayout.Abroad.Select(Area));
+        }
         var home = ports.FirstOrDefault(p => p.IsThisDevice);
         foreach (var p in ports)
         {
@@ -248,7 +254,8 @@ public partial class OverviewPage : UserControl
         Rect?[] places;
         while (true)
         {
-            places = ChipLayout.Place([.. chosen.Select(p => (P(p.At), large.Contains(p.Id) ? PictureSize : ChipSize))], MapView.Bounds.Size, avoid);
+            places = ChipLayout.Place([.. chosen.Select(p => (P(p.At), large.Contains(p.Id) ? PictureSize : ChipSize))], MapView.Bounds.Size, avoid,
+                abroad, mayGoAbroad: large.Count == 0);
             if (large.Count == 0 || places.All(r => r != null)) break;
             large.RemoveAt(large.Count - 1);
         }

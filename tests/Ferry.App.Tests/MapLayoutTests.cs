@@ -14,6 +14,7 @@ public class MapLayoutTests
     public void Twelve_ports_in_order_and_only_Labuan_is_gold()
     {
         Assert.Equal(12, MapLayout.Slots.Count);
+        Assert.Equal(["Kuala Lumpur", "Labuan", "Langkawi", "Pulau Pinang"], MapLayout.Places.Select(p => p.Name).Order());
         Assert.Equal("Kuantan", MapLayout.Slots[0].Place);
         Assert.Equal("Labuan", MapLayout.Slots[1].Place);
         Assert.Equal("Labuan", Assert.Single(MapLayout.Slots, s => s.IsGold).Place);

@@ -202,6 +202,14 @@ public sealed class FerryMapControl : Control
             using (ctx.PushOpacity(1 - age / RingSeconds))
                 ctx.DrawEllipse(null, new Pen(Brush("LandEdge"), 3 * k), P(at), (8 + 34 * age / RingSeconds) * k, (8 + 34 * age / RingSeconds) * k);
 
+        if (Backdrop == null)
+            foreach (var place in MapLayout.Places)
+            {
+                if ((!ShowNames && !place.IsGold) || Scene.Ports.Any(p => p.Place == place.Name)) continue;
+                var text = Text(place.Name, place.IsGold ? 15 : 12.5, place.IsGold ? "Gold" : "Text", place.IsGold);
+                taken.Add(DrawText(ctx, text, PlaceOrigin(place, view, text.Width, text.Height), size));
+            }
+
         foreach (var p in Scene.Ports)
         {
             var c = P(p.At);
@@ -248,6 +256,20 @@ public sealed class FerryMapControl : Control
         var places = PlaceLabels(spots, taken);
         for (var i = 0; i < labels.Count; i++)
             if (places[i] >= 0) DrawText(ctx, labels[i], (places[i] == 0 ? spots[i].Item1 : spots[i].Item2).Position, size);
+    }
+
+    private static Point PlaceOrigin(PlaceName place, MapView view, double width, double height)
+    {
+        double x = place.At.X * view.Scale + view.OffsetX, y = place.At.Y * view.Scale + view.OffsetY, gap = 8 * view.Scale;
+        return new(x + place.DirX * (gap + width / 2) - width / 2, y + place.DirY * (gap + height / 2) - height / 2);
+    }
+
+    /// <summary>About where a place's name is, for keeping cards off it.</summary>
+    internal static Rect PlaceBox(PlaceName place, MapView view)
+    {
+        double width = place.Name.Length * (place.IsGold ? 9 : 7), height = place.IsGold ? 20 : 17;
+        var at = PlaceOrigin(place, view, width, height);
+        return new Rect(Math.Max(4, at.X), Math.Max(2, at.Y), width, height); // drawn text is kept inside the map the same way
     }
 
     /// <summary>For each ferry name: 0 = above the ferry, 1 = below it, -1 = no room (its row still names it).</summary>

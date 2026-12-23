@@ -24,7 +24,7 @@ public sealed class VideoToolboxDecoder : IScreenDecoder
 
     /// <summary>What VideoToolbox said last (self test).</summary>
     internal string Said { get; private set; } = "nothing";
-    internal CVPixelFormatType? Wanted { get; init; } = CVPixelFormatType.CV32BGRA;
+    internal bool EveryUnit { get; init; }
 
     public DecodedFrame? Decode(EncodedFrame frame)
     {
@@ -32,13 +32,15 @@ public sealed class VideoToolboxDecoder : IScreenDecoder
         if (frame.Key && AnnexB.ParameterSets(frame.Data.Span) is { } ps && (_session == null || !ps.Sps.AsSpan().SequenceEqual(_sps))
             && !Create(ps.Sps, ps.Pps)) return Fail(Said);
         if (_session is not { } session || _format is not { } format) { _gate.Reset(); return null; }
-        var data = LengthPrefixed(frame.Data.Span);
+        var data = LengthPrefixed(frame.Data.Span, EveryUnit);
         if (data.Length == 0) return null;
         _picture = null;
         _broken = false;
         _pts = frame.PtsMs;
-        using var block = CMBlockBuffer.FromMemoryBlock(data, 0, 0, out var blockError);
+        // Not FromMemoryBlock(byte[]): it leaves the memory unallocated, and VideoToolbox then reads "bad data".
+        using var block = CMBlockBuffer.FromMemoryBlock(IntPtr.Zero, (nuint)data.Length, null, 0, (nuint)data.Length, CMBlockBufferFlags.AssureMemoryNow, out var blockError);
         if (blockError != CMBlockBufferError.None || block == null) return Fail("block " + blockError);
+        if (block.ReplaceDataBytes(data, 0) is var copied and not CMBlockBufferError.None) return Fail("copy " + copied);
         using var sample = CMSampleBuffer.CreateReady(block, format, 1, null, [(nuint)data.Length], out var sampleError);
         if (sampleError != CMSampleBufferError.None || sample == null) return Fail("sample " + sampleError);
         var status = session.DecodeFrame(sample, 0, IntPtr.Zero, out var info);
@@ -55,7 +57,7 @@ public sealed class VideoToolboxDecoder : IScreenDecoder
         // VideoToolbox wants the parameter sets without their 4-byte start codes.
         _format = CMVideoFormatDescription.FromH264ParameterSets([sps[4..], pps[4..]], 4, out var error);
         if (error != CMFormatDescriptionError.None || _format == null) { Said = "format " + error; return false; }
-        _session = VTDecompressionSession.Create(OnPicture, _format, null, Wanted is { } f ? new CVPixelBufferAttributes { PixelFormatType = f } : null);
+        _session = VTDecompressionSession.Create(OnPicture, _format, null, new CVPixelBufferAttributes { PixelFormatType = CVPixelFormatType.CV32BGRA });
         if (_session == null) Said = "no session";
         _sps = sps;
         return _session != null;
@@ -80,9 +82,9 @@ public sealed class VideoToolboxDecoder : IScreenDecoder
     }
 
     /// <summary>The frame's slices, each after its length instead of a start code.</summary>
-    private static byte[] LengthPrefixed(ReadOnlySpan<byte> annexB)
+    private static byte[] LengthPrefixed(ReadOnlySpan<byte> annexB, bool everyUnit)
     {
-        var units = AnnexB.Units(annexB).Where(u => u.Type is AnnexB.Slice or AnnexB.Idr).ToList();
+        var units = AnnexB.Units(annexB).Where(u => everyUnit || u.Type is AnnexB.Slice or AnnexB.Idr).ToList();
         var result = new byte[units.Sum(u => u.Length + 4)];
         var at = 0;
         foreach (var (_, offset, length) in units)

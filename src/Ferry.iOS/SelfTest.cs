@@ -32,17 +32,16 @@ internal static class SelfTest
         {
             await s.CopyToAsync(clip);
             Say(await Task.Run(() => DeviceChecks.Decoder(p.Decoder, clip.ToArray())));
-            foreach (CoreVideo.CVPixelFormatType? wanted in new CoreVideo.CVPixelFormatType?[]
-                { CoreVideo.CVPixelFormatType.CV32BGRA, CoreVideo.CVPixelFormatType.CV420YpCbCr8BiPlanarFullRange, null })
+            foreach (var every in new[] { false, true })
             {
-                using var d = new Platform.VideoToolboxDecoder { Wanted = wanted };
+                using var d = new Platform.VideoToolboxDecoder { EveryUnit = every };
                 var said = new List<string>();
                 foreach (var u in AnnexB.AccessUnits(clip.ToArray()).Take(3))
                 {
                     try { d.Decode(new EncodedFrame(0, AnnexB.HasIdr(u), u)); } catch (DecoderFailedException) { }
                     said.Add(d.Said);
                 }
-                Console.WriteLine($"SELF-TEST note video as {wanted?.ToString() ?? "any"}: {string.Join(" | ", said)}");
+                Console.WriteLine($"SELF-TEST note video, every unit {every}: {string.Join(" | ", said)}");
             }
         }
         Say(await DeviceChecks.Tone(p.Audio, TimeProvider.System));

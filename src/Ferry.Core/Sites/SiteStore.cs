@@ -119,7 +119,23 @@ public sealed class SiteStore
     }
 
     /// <summary>The profile ready to connect, with its password re-attached.</summary>
-    public ConnectionProfile Resolve(Site site) => site.ProfileWithoutSecret with { Password = _secrets.Get(Key(site.Id)) };
+    public ConnectionProfile Resolve(Site site) => site.ProfileWithoutSecret with
+    {
+        Password = _secrets.Get(Key(site.Id)),
+        OtherHosts = site.DeviceId == null ? null : site.OtherHosts ?? [],
+    };
+
+    /// <summary>LAN discovery saw a paired device at a new home address (DHCP): try that first from now on. A false
+    /// announcement costs a moment, no more: the pin still decides, and the old addresses stay.</summary>
+    public void SeenAt(string deviceId, string host)
+    {
+        const int homeAddresses = 3;
+        if (Sites.FirstOrDefault(s => s.DeviceId == deviceId) is not { } site || site.ProfileWithoutSecret.Host == host) return;
+        string[] all = [host, .. site.Hosts.Where(h => h != host)];
+        bool IsTailscale(string h) => System.Net.IPAddress.TryParse(h, out var ip) && Ferry.Core.Server.NetworkClassifier.IsTailscale(ip);
+        string[] others = [.. all.Where(h => !IsTailscale(h)).Take(homeAddresses).Skip(1), .. all.Where(IsTailscale)];
+        Update(site.Id, s => s with { ProfileWithoutSecret = s.ProfileWithoutSecret with { Host = host }, OtherHosts = others });
+    }
 
     public void UpdatePin(Guid id, string fingerprint) =>
         Update(id, s => s with { ProfileWithoutSecret = s.ProfileWithoutSecret with { PinnedFingerprint = fingerprint } });

@@ -52,7 +52,9 @@ public sealed class DevicePresence(Func<IReadOnlyList<Site>> sites, Func<Guid, b
         return a.Alive ? Presence.Connected : a.Misses >= MissesToOffline ? Presence.Offline : Presence.Saved;
     }
 
-    private bool IsFound(Site site) => IPAddress.TryParse(site.ProfileWithoutSecret.Host, out var ip)
+    private bool IsFound(Site site) => site.DeviceId is { } id && found().Any(h => h.DeviceId == id) || IsFoundAt(site);
+
+    private bool IsFoundAt(Site site) => IPAddress.TryParse(site.ProfileWithoutSecret.Host, out var ip)
         ? found().Any(h => h.Addresses.Any(a => a.Equals(NetworkClassifier.Normalize(ip))))
         : found().Any(h => string.Equals(h.HostName.TrimEnd('.'), site.ProfileWithoutSecret.Host.TrimEnd('.'), StringComparison.OrdinalIgnoreCase));
 
@@ -94,10 +96,13 @@ public sealed class DevicePresence(Func<IReadOnlyList<Site>> sites, Func<Guid, b
     {
         var (host, port) = (site.ProfileWithoutSecret.Host, site.ProfileWithoutSecret.Port);
         var alive = false;
+        var others = new List<Task<bool>>();
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(_life.Token);
         limit.CancelAfter(ConnectLimit);
         try
         {
+            foreach (var other in site.OtherHosts ?? []) // a paired device: home and Tailscale, any one will do
+                if (IPAddress.TryParse(other, out var o) && NetworkClassifier.IsLan(o)) others.Add(_probe(other, port, limit.Token));
             var addresses = IPAddress.TryParse(host, out var ip) ? [ip] : await _resolve(host, limit.Token);
             if (addresses.Length > 0)
             {
@@ -105,6 +110,7 @@ public sealed class DevicePresence(Func<IReadOnlyList<Site>> sites, Func<Guid, b
                 if (!addresses.All(NetworkClassifier.IsLan)) return;
                 alive = await _probe(addresses[0].ToString(), port, limit.Token);
             }
+            alive |= (await Task.WhenAll(others)).Any(a => a);
         }
         catch (Exception e) when (e is SocketException or OperationCanceledException or ArgumentException or IOException)
         {

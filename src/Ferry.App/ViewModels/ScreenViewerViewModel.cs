@@ -15,7 +15,11 @@ public enum ViewerState { Connecting, Waiting, Streaming, Ended, Failed }
 /// <summary>Where to connect: the site's host and screen port, its screen pin, its login to prefill the prompt, and
 /// whether its sound was muted last time and at what level (0–200 %). <paramref name="SiteId"/> = whose last picture to keep.</summary>
 public sealed record ScreenViewerTarget(string Title, string Host, int Port, string? Pin, string? User, string? Password, bool Muted = false,
-    int Volume = 100, Guid? SiteId = null);
+    int Volume = 100, Guid? SiteId = null)
+{
+    /// <summary>A paired device's further addresses (null = not paired).</summary>
+    public IReadOnlyList<string>? OtherHosts { get; init; }
+}
 
 /// <summary>
 /// One "View screen" window: connects (key login first; asks for user/password or a share code only when the host

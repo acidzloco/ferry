@@ -14,11 +14,12 @@ namespace Ferry.Mobile.Services;
 /// <summary>The phone app's composition: stores, log and view models built over what the head supplies.</summary>
 public sealed class MobileComposition
 {
-    private readonly Func<string, int, string?, IScreenConnection> _connect;
+    private readonly Func<string, int, string?, IScreenConnection>? _connect;
 
     /// <summary>The phone's viewer connection: sound and the monitor picker, plus input control only when the user opted in.</summary>
-    public static ScreenClient CreateScreenClient(IPlatform platform, IDialogService dialogs, string deviceName, string host, int port, string? pin, bool wantControl = false) =>
-        new(host, port, pin, new DialogCertificateTrust(dialogs), platform.DeviceKey, deviceName, wantAudio: true, wantMonitors: true, wantControl: wantControl);
+    public static ScreenClient CreateScreenClient(IPlatform platform, IDialogService dialogs, string deviceName, string host, int port, string? pin, bool wantControl = false,
+        IReadOnlyList<string>? otherHosts = null) =>
+        new(host, port, pin, new DialogCertificateTrust(dialogs), platform.DeviceKey, deviceName, wantAudio: true, wantMonitors: true, wantControl: wantControl, otherHosts: otherHosts);
 
     /// <param name="connect">Opens a remote-screen connection (host, port, pin); tests pass a fake. Default: a real
     /// <see cref="ScreenClient"/> signed with the phone's Keystore key, asking for sound.</param>
@@ -41,7 +42,7 @@ public sealed class MobileComposition
         Shell = new ShellViewModel(Dialogs, platform);
         _settingsPath = Path.Combine(platform.Paths.Root, MobileSettings.FileName);
         Settings = MobileSettings.Load(_settingsPath);
-        _connect = connect ?? ((host, port, pin) => CreateScreenClient(platform, Dialogs, DeviceName, host, port, pin, Settings.TouchControl));
+        _connect = connect;
         Discovery = new LanDiscovery(null, Time, discoveryTransport, ownDeviceId: _ownDeviceId = OwnDeviceId(platform)); // browse only until the phone hosts
         Host = new PhoneHost(platform, platform.Paths, Log, () => DeviceName, Time, hostPort ?? PhoneHost.DefaultPort);
         ScreenHost = new PhoneScreenHost(platform, platform.Paths, Log, Ui, Dialogs, Time, screenPort ?? PhoneScreenHost.DefaultPort);
@@ -245,7 +246,8 @@ public sealed class MobileComposition
     /// <paramref name="saveVolume"/>.</summary>
     public void ViewScreen(ScreenViewerTarget target, Action<string> savePin, Action<bool> saveMuted, Action<int> saveVolume)
     {
-        var viewer = new ScreenViewerViewModel(target, pin => _connect(target.Host, target.Port, pin), Platform.Decoder, Dialogs, Ui,
+        var viewer = new ScreenViewerViewModel(target, pin => _connect?.Invoke(target.Host, target.Port, pin)
+                ?? CreateScreenClient(Platform, Dialogs, DeviceName, target.Host, target.Port, pin, Settings.TouchControl, target.OtherHosts), Platform.Decoder, Dialogs, Ui,
             savePin, Time, saveMuted, Platform.Audio, Log, saveVolume,
             keepLast: frame => { if (target.SiteId is { } id) LastScreens.Put(id, frame); });
         _ = Shell.OpenViewerAsync(viewer);

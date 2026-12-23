@@ -68,7 +68,7 @@ public sealed partial class MapViewModel : ObservableObject
 
     /// <summary>The site's saved address is <paramref name="ip"/> (a site saved by name never matches).</summary>
     public static bool IsAt(Site site, IPAddress ip) =>
-        IPAddress.TryParse(site.ProfileWithoutSecret.Host, out var host) && NetworkClassifier.Normalize(host).Equals(NetworkClassifier.Normalize(ip));
+        site.Hosts.Any(h => IPAddress.TryParse(h, out var host) && NetworkClassifier.Normalize(host).Equals(NetworkClassifier.Normalize(ip)));
 
     public void Refresh()
     {

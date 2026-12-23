@@ -26,6 +26,9 @@ public sealed record Site(Guid Id, string Name, ConnectionProfile ProfileWithout
     public string? DeviceId { get; init; }
     /// <summary>A paired device's other addresses, tried after the profile's own (home first, then Tailscale).</summary>
     public IReadOnlyList<string>? OtherHosts { get; init; }
+    /// <summary>Every address it may be at, in the order they are tried.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<string> Hosts => [ProfileWithoutSecret.Host, .. OtherHosts ?? []];
 
     /// <summary>The host's remote-screen certificate, pinned on first accept. Separate from the FTP/SFTP pin: an SFTP
     /// host key is not a TLS certificate. Same canonical format (CertificateProvider.Fingerprint).</summary>

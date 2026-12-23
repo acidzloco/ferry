@@ -17,22 +17,40 @@ public sealed class FtpRemote(ConnectionProfile profile, ICertificateTrust trust
 
     private AsyncFtpClient Client => _client ?? throw new InvalidOperationException("Not connected.");
 
+    /// <summary>The address in use (a paired device may have several).</summary>
+    public string Host { get; private set; } = profile.Host;
+
     public async Task ConnectAsync(CancellationToken ct)
+    {
+        if (profile.OtherHosts is not { } others || _pinned == null)
+        {
+            await ConnectToHostAsync(ct);
+            return;
+        }
+        await Route.ConnectAsync([profile.Host, .. others], profile.Port, profile.Protocol != Protocol.FtpsImplicit, async (host, t) =>
+        {
+            Host = host;
+            await ConnectToHostAsync(t);
+            return true;
+        }, ct);
+    }
+
+    private async Task ConnectToHostAsync(CancellationToken ct)
     {
         var (ok, seen) = await TryConnectAsync(ct);
         if (ok) return;
 
-        if (seen == null) throw new IOException($"Could not connect to {profile.Host}:{profile.Port}.");
-        if (_pinned != null) throw new FingerprintMismatchException(profile.Host, _pinned, seen);
+        if (seen == null) throw new IOException($"Could not connect to {Host}:{profile.Port}.");
+        if (_pinned != null) throw new FingerprintMismatchException(Host, _pinned, seen);
 
         // Unknown certificate: ask the user, then reconnect pinned to what they accepted.
-        if (!await trust.ConfirmUnknownAsync(profile.Host, seen))
-            throw new AuthenticationException($"Certificate of {profile.Host} was not trusted.");
+        if (!await trust.ConfirmUnknownAsync(Host, seen))
+            throw new AuthenticationException($"Certificate of {Host} was not trusted.");
         _pinned = seen;
         (ok, var again) = await TryConnectAsync(ct);
         if (!ok) throw again != null && again != seen
-            ? new FingerprintMismatchException(profile.Host, seen, again)
-            : new IOException($"Could not connect to {profile.Host}:{profile.Port}.");
+            ? new FingerprintMismatchException(Host, seen, again)
+            : new IOException($"Could not connect to {Host}:{profile.Port}.");
     }
 
     /// <returns>ok, plus the certificate fingerprint seen when it was rejected.</returns>
@@ -41,7 +59,7 @@ public sealed class FtpRemote(ConnectionProfile profile, ICertificateTrust trust
         await DisposeClientAsync();
         string? seen = null;
         var rejected = false;
-        var client = new AsyncFtpClient(profile.Host, profile.User, profile.Password ?? "", profile.Port);
+        var client = new AsyncFtpClient(Host, profile.User, profile.Password ?? "", profile.Port);
         client.Encoding = Encoding.UTF8; // homebrew servers (PS5 ftpsrv) often don't advertise UTF8 but use it
         client.Config.EncryptionMode = profile.Protocol switch
         {
@@ -83,10 +101,10 @@ public sealed class FtpRemote(ConnectionProfile profile, ICertificateTrust trust
 
     public async Task<IReadOnlyList<RemoteEntry>> ListAsync(string path, CancellationToken ct)
     {
-        var items = await Guarded(profile.Host, () => Client.GetListing(path, ct));
+        var items = await Guarded(Host, () => Client.GetListing(path, ct));
         var list = items.Where(i => i.Name is not ("." or "..")).Select(ToEntry).ToList();
         // FluentFTP reads "550" on a listing as "no files", so a missing folder looks empty: check it exists.
-        if (list.Count == 0 && !await Guarded(profile.Host, () => Client.DirectoryExists(path, ct)))
+        if (list.Count == 0 && !await Guarded(Host, () => Client.DirectoryExists(path, ct)))
             throw new DirectoryNotFoundException($"Folder not found: {path}");
         return list;
     }
@@ -113,21 +131,21 @@ public sealed class FtpRemote(ConnectionProfile profile, ICertificateTrust trust
         catch (NullReferenceException e) { throw new IOException($"Connection to {host} was lost.", e); }
     }
 
-    private Task Guarded(Func<Task> call) => Guarded(profile.Host, async () => { await call(); return true; });
+    private Task Guarded(Func<Task> call) => Guarded(Host, async () => { await call(); return true; });
 
     public async Task<Stream> OpenReadAsync(string path, long offset, CancellationToken ct) =>
-        new ReplyAwaitingStream(this, ct, await Guarded(profile.Host, () => Client.OpenRead(path, FtpDataType.Binary, offset, true, ct)), Client);
+        new ReplyAwaitingStream(this, ct, await Guarded(Host, () => Client.OpenRead(path, FtpDataType.Binary, offset, true, ct)), Client);
 
     public async Task<Stream> OpenWriteAsync(string path, long offset, CancellationToken ct)
     {
-        if (offset == 0) return new ReplyAwaitingStream(this, ct, await Guarded(profile.Host, () => Client.OpenWrite(path, FtpDataType.Binary, true, ct)), Client);
+        if (offset == 0) return new ReplyAwaitingStream(this, ct, await Guarded(Host, () => Client.OpenWrite(path, FtpDataType.Binary, true, ct)), Client);
         // -1 = server has no SIZE command (homebrew servers): trust the offset, which came from the listing.
-        var size = await Guarded(profile.Host, () => Client.GetFileSize(path, -1, ct));
+        var size = await Guarded(Host, () => Client.GetFileSize(path, -1, ct));
         if (size >= 0 && size != offset)
             throw new IOException($"Cannot resume {path}: remote has {size} bytes, expected {offset}.");
         try
         {
-            return new ReplyAwaitingStream(this, ct, await Guarded(profile.Host, () => Client.OpenAppend(path, FtpDataType.Binary, false, ct)), Client);
+            return new ReplyAwaitingStream(this, ct, await Guarded(Host, () => Client.OpenAppend(path, FtpDataType.Binary, false, ct)), Client);
         }
         catch (FtpCommandException e) when (e.CompletionCode is "500" or "502" or "504")
         {
@@ -144,7 +162,7 @@ public sealed class FtpRemote(ConnectionProfile profile, ICertificateTrust trust
     public async Task DeleteDirectoryAsync(string path, bool recursive, CancellationToken ct)
     {
         if (recursive) { await Guarded(() => Client.DeleteDirectory(path, ct)); return; }
-        var reply = await Guarded(profile.Host, () => Client.Execute("RMD " + path, ct));
+        var reply = await Guarded(Host, () => Client.Execute("RMD " + path, ct));
         if (!reply.Success) throw new IOException($"Cannot remove {path}: {reply.Message}");
     }
 

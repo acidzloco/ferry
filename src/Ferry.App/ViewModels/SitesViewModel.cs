@@ -112,6 +112,10 @@ public sealed partial class SitesViewModel : ObservableObject
     public void RefreshFound()
     {
         var hosts = _discovery?.Hosts ?? [];
+        // A paired device found at another home address: remember it, so it is reached there first.
+        foreach (var h in hosts)
+            if (h.DeviceId.Length > 0 && h.Addresses.Count > 0 && !h.Addresses.Any(a => _store.Sites.Any(s => s.DeviceId == h.DeviceId && s.Hosts.Contains(a.ToString()))))
+                _store.SeenAt(h.DeviceId, h.Addresses[0].ToString());
         Found.Clear();
         foreach (var h in hosts) Found.Add(new FoundHostViewModel(h));
         OnPropertyChanged(nameof(HasFound));
@@ -249,7 +253,7 @@ public sealed partial class SitesViewModel : ObservableObject
         var profile = _store.Resolve(site);
         var target = new ScreenViewerTarget(site.Name, profile.Host, site.ScreenPort, site.ScreenFingerprint,
             string.IsNullOrEmpty(profile.User) ? null : profile.User, profile.Password, site.ScreenMuted,
-            Math.Clamp(site.ScreenVolume, 0, 200), site.Id); // a hand-edited file can't open the viewer outside 0–200 %
+            Math.Clamp(site.ScreenVolume, 0, 200), site.Id) { OtherHosts = profile.OtherHosts }; // a hand-edited file can't open the viewer outside 0–200 %
         _viewScreen(target, pin => _store.UpdateScreen(site.Id, fingerprint: pin), muted => _store.UpdateScreen(site.Id, muted: muted),
             volume => _store.UpdateScreen(site.Id, volume: volume));
     }

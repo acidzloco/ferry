@@ -36,7 +36,7 @@ public sealed class ScreenEndedException(string reason) : IOException($"Screen s
 /// </summary>
 public sealed class ScreenClient(string host, int port, string? pinnedFingerprint, ICertificateTrust trust,
     IDeviceSigner identity, string deviceName, bool wantAudio = false, bool wantMonitors = false, bool wantControl = false,
-    TimeSpan? connectTimeout = null, TimeSpan? handshakeTimeout = null)
+    TimeSpan? connectTimeout = null, TimeSpan? handshakeTimeout = null, IReadOnlyList<string>? otherHosts = null)
     : IScreenConnection
 {
     /// <summary>TCP + TLS + Hello until the host's first answer (challenge, AuthResult or Bye).</summary>
@@ -99,29 +99,10 @@ public sealed class ScreenClient(string host, int port, string? pinnedFingerprin
         var pt = phase.Token;
         string? seen = null;
         ScreenMessage first;
-        _tcp = new TcpClient();
         try
         {
-            await _tcp.ConnectAsync(host, port, pt);
-            _ssl = new SslStream(_tcp.GetStream(), false);
-            try
-            {
-                await _ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
-                {
-                    TargetHost = host,
-                    EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13,
-                    RemoteCertificateValidationCallback = (_, cert, _, _) =>
-                    {
-                        if (cert == null) return false;
-                        seen = ChannelBinding.HostFingerprint(cert);
-                        return pinnedFingerprint == null || string.Equals(seen, pinnedFingerprint, StringComparison.OrdinalIgnoreCase);
-                    },
-                }, pt);
-            }
-            catch (AuthenticationException) when (pinnedFingerprint != null && seen != null)
-            {
-                throw new FingerprintMismatchException(host, pinnedFingerprint, seen);
-            }
+            if (otherHosts == null || pinnedFingerprint == null) await DialAsync(host, pt);
+            else await Route.ConnectAsync([host, .. otherHosts], port, false, async (h, t) => { await DialAsync(h, t); return true; }, pt);
             if (seen == null) throw new AuthenticationException($"{host} sent no certificate.");
             if (pinnedFingerprint == null)
             {
@@ -130,13 +111,43 @@ public sealed class ScreenClient(string host, int port, string? pinnedFingerprin
             }
 
             await SendAsync(new Hello(ScreenProtocol.Version, deviceName, identity.PublicKey) { Features = [.. Features] }, pt);
-            first = await ScreenCodec.ReadAsync(_ssl, pt);
+            first = await ScreenCodec.ReadAsync(_ssl!, pt);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
             TryDisposeSsl();
             throw new TimeoutException($"No answer from {host}:{port} within {_connectTimeout.TotalSeconds:0.#} s.");
         }
+
+        // TCP and TLS to one address; the pin is checked before anything is sent.
+        async Task DialAsync(string address, CancellationToken dt)
+        {
+            TryDisposeSsl();
+            _tcp?.Dispose();
+            _tcp = new TcpClient();
+            await _tcp.ConnectAsync(address, port, dt);
+            _ssl = new SslStream(_tcp.GetStream(), false);
+            seen = null;
+            try
+            {
+                await _ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
+                {
+                    TargetHost = address,
+                    EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13,
+                    RemoteCertificateValidationCallback = (_, cert, _, _) =>
+                    {
+                        if (cert == null) return false;
+                        seen = ChannelBinding.HostFingerprint(cert);
+                        return pinnedFingerprint == null || string.Equals(seen, pinnedFingerprint, StringComparison.OrdinalIgnoreCase);
+                    },
+                }, dt);
+            }
+            catch (AuthenticationException) when (pinnedFingerprint != null && seen != null)
+            {
+                throw new FingerprintMismatchException(address, pinnedFingerprint, seen);
+            }
+        }
+
         var challenge = first switch
         {
             AuthChallenge c => c,
@@ -159,7 +170,7 @@ public sealed class ScreenClient(string host, int port, string? pinnedFingerprin
             ScreenMessage m;
             try
             {
-                m = await ScreenCodec.ReadAsync(_ssl, ct).AsTask().WaitAsync(_handshakeTimeout, ct);
+                m = await ScreenCodec.ReadAsync(_ssl!, ct).AsTask().WaitAsync(_handshakeTimeout, ct);
             }
             catch (TimeoutException)
             {
@@ -179,7 +190,7 @@ public sealed class ScreenClient(string host, int port, string? pinnedFingerprin
                     Config = cfg;
                     status?.Report("Streaming");
                     _heartbeat = HeartbeatAsync(_life.Token);
-                    _reader = Task.Run(() => ReadLoopAsync(_ssl, _life.Token));
+                    _reader = Task.Run(() => ReadLoopAsync(_ssl!, _life.Token));
                     return cfg;
                 case Bye b:
                     throw new ScreenRefusedException(b.Reason);

@@ -388,7 +388,8 @@ public sealed partial class ConnectionViewModel(SiteStore sites, IDialogService 
             catch (Exception e) when (RemoteErrors.IsExpected(e) || e is FingerprintMismatchException)
             {
                 await remote.DisposeAsync();
-                Error = RemoteErrors.Describe(e);
+                Error = profile.OtherHosts != null && e is FluentFTP.Exceptions.FtpAuthenticationException
+                    ? "That device no longer lets this one in. Pair the two again." : RemoteErrors.Describe(e);
                 Failure = e;
                 return null;
             }

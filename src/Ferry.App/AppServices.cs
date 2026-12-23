@@ -99,7 +99,7 @@ public sealed class AppServices
                 var trust = new DialogCertificateTrust(dialogs);
                 showViewer(new ScreenViewerViewModel(target,
                     pin => new Ferry.Screen.Viewer.ScreenClient(target.Host, target.Port, pin, trust, identity.Value, Environment.MachineName,
-                        wantAudio: audioOutput != null, wantMonitors: true, wantControl: true),
+                        wantAudio: audioOutput != null, wantMonitors: true, wantControl: true, otherHosts: target.OtherHosts),
                     decoder, dialogs, ui, savePin, saveMuted: saveMuted, createAudio: audioOutput, log: log, saveVolume: saveVolume,
                     keepLast: frame => { if (target.SiteId is { } id) lastScreens.Put(id, frame); }));
             }, ai.Connections.DropSiteAsync, discovery: discovery, ui: ui),

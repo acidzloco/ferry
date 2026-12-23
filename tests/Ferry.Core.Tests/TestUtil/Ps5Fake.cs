@@ -17,7 +17,7 @@ public sealed class Ps5Fake : IAsyncDisposable
     public const string User = "ps5";
     public const string Pass = "ps5";
 
-    private static int _nextPassive = 43000;
+    private static int _nextPassive = 3000;
     private readonly FtpServer _server;
     private readonly string _data;
     private readonly HashSet<string> _disabled;
@@ -98,7 +98,7 @@ public sealed class Ps5Fake : IAsyncDisposable
         _disabled = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (!appe) _disabled.Add("APPE");
         if (!size) _disabled.Add("SIZE");
-        var first = Interlocked.Add(ref _nextPassive, 100);
+        var first = 40000 + Interlocked.Add(ref _nextPassive, 100) % 10000; // wraps: Windows reserves port blocks above 50000
         var options = new FtpServerOptions
         {
             Port = 0, BindAddress = IPAddress.Loopback, PassiveFirst = first, PassiveLast = first + 99,

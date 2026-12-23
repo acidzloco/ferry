@@ -39,6 +39,15 @@ public class ManifestTests
     }
 
     [Fact]
+    public void Ferry_is_offered_for_one_and_many_shared_files()
+    {
+        // The activity is declared by attributes; the build merges them into the manifest.
+        var source = File.ReadAllText(RepoFile("src/Ferry.Android/MainActivity.cs"));
+        Assert.Contains("[IntentFilter([Intent.ActionSend, Intent.ActionSendMultiple], Categories = [Intent.CategoryDefault], DataMimeType = \"*/*\")]", source);
+        Assert.Equal(1, source.Split("[IntentFilter(").Length - 1);
+    }
+
+    [Fact]
     public void Backup_is_off()
     {
         var app = Manifest().Descendants("application").Single();

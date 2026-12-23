@@ -14,6 +14,7 @@ namespace Ferry.Android;
     ScreenOrientation = ScreenOrientation.Portrait, LaunchMode = LaunchMode.SingleTask,
     ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.ScreenLayout
         | ConfigChanges.SmallestScreenSize | ConfigChanges.UiMode | ConfigChanges.Keyboard | ConfigChanges.KeyboardHidden)]
+[IntentFilter([Intent.ActionSend, Intent.ActionSendMultiple], Categories = [Intent.CategoryDefault], DataMimeType = "*/*")]
 public sealed class MainActivity : AvaloniaMainActivity
 {
     /// <summary>The activity on screen (orientation, full screen, pickers and permission pages need it).</summary>
@@ -24,12 +25,14 @@ public sealed class MainActivity : AvaloniaMainActivity
         Current = this;
         base.OnCreate(savedInstanceState);
         OpenTab(Intent);
+        if (savedInstanceState == null) Platform.IncomingShare.Open(Intent); // not again when Android rebuilds the activity
     }
 
     protected override void OnNewIntent(Intent? intent)
     {
         base.OnNewIntent(intent);
         OpenTab(intent);
+        Platform.IncomingShare.Open(intent);
     }
 
     /// <summary>The transfer notification's tap opens Queue.</summary>

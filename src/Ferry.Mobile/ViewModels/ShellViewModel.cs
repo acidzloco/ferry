@@ -40,6 +40,9 @@ public sealed partial class ShellViewModel(MobileDialogService dialogs, IPlatfor
     /// <summary>Home's own Back handling: the full-screen map (set by the composition).</summary>
     public IBackTarget? HomeBack { get; set; }
 
+    /// <summary>Files are still on their way (set by the composition): Back then leaves Ferry open behind the other apps.</summary>
+    public Func<bool>? IsWorking { get; set; }
+
     /// <summary>The Files page's own Back handling (set by the composition).</summary>
     public IBackTarget? FilesBack { get; set; }
 
@@ -78,6 +81,12 @@ public sealed partial class ShellViewModel(MobileDialogService dialogs, IPlatfor
         if (Tab != MobileTab.Home)
         {
             Tab = MobileTab.Home;
+            return true;
+        }
+        if (IsWorking?.Invoke() == true)
+        {
+            // Finishing would end the permission to read shared files that still wait in Queue.
+            platform.MoveToBack();
             return true;
         }
         return false;

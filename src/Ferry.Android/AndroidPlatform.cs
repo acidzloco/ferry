@@ -273,6 +273,8 @@ public sealed class AndroidPlatform(Context context) : IPlatform
 #pragma warning restore CA1422, CS0618
     });
 
+    public void MoveToBack() => OnActivity(a => a.MoveTaskToBack(true));
+
     /// <summary>Copies the file into the cache share folder and offers it to the share sheet (read-only grant).</summary>
     public void ShareFile(string path) => OnActivity(a =>
     {

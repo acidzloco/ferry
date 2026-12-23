@@ -117,6 +117,7 @@ public sealed class FakePlatform : IPlatform, IDisposable
     public void RequestScreenControlSettings() => ControlSettingsRequests++;
     public Func<IInputInjector>? InputInjectorFactory(Action<string>? log = null) => CanControlScreen ? InputFactory : null;
     public List<string> Calls { get; } = [];
+    public void MoveToBack() => Calls.Add("back");
     public void SetOrientation(Orientation o) => Calls.Add("orientation:" + o);
     public void SetFullScreen(bool on) => Calls.Add("fullscreen:" + on);
     public List<string> Shared { get; } = [];

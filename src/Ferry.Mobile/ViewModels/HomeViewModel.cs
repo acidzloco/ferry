@@ -28,6 +28,9 @@ public sealed partial class HomeDeviceViewModel(SiteRowViewModel row) : Observab
     /// <summary>Its screen when it was last viewed (memory only).</summary>
     [ObservableProperty, NotifyPropertyChangedFor(nameof(HasPicture))] public partial Bitmap? Picture { get; set; }
 
+    /// <summary>Files are held over it: letting go sends them here.</summary>
+    [ObservableProperty] public partial bool IsDropTarget { get; set; }
+
     public bool HasPicture => Picture != null;
     public bool IsOnline => Presence == Presence.Connected;
     public string StatusText => DeviceCardViewModel.StatusOf(Activity, Presence);
@@ -85,11 +88,20 @@ public sealed partial class HomeViewModel : ObservableObject, IBackTarget
     /// <summary>Someone can see Home (the shell sets it): only then devices are checked and the map moves.</summary>
     [ObservableProperty] public partial bool IsActive { get; set; }
 
-    partial void OnIsActiveChanged(bool value)
+    /// <summary>A list of devices to send to is open: they are checked, though Home itself is not in front.</summary>
+    [ObservableProperty] public partial bool IsPicking { get; set; }
+
+    partial void OnIsActiveChanged(bool value) => Watch();
+    partial void OnIsPickingChanged(bool value) => Watch();
+
+    private void Watch()
     {
-        Presence.IsActive = value;
-        if (value) Refresh();
+        Presence.IsActive = IsActive || IsPicking;
+        if (Presence.IsActive) Refresh();
     }
+
+    /// <summary>Where files can go: the connected devices first.</summary>
+    public IReadOnlyList<HomeDeviceViewModel> Targets() => [.. Connected, .. NotConnected];
 
     [RelayCommand]
     private void OpenMap() => IsMapOpen = true;

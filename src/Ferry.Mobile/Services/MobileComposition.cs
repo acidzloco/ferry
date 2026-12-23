@@ -1,3 +1,5 @@
+using Ferry.Core.Push;
+using Ferry.Core.Ai;
 using Ferry.App.Services;
 using Ferry.App.ViewModels;
 using Ferry.Core.Discovery;
@@ -50,8 +52,13 @@ public sealed class MobileComposition
         SitesPage = new SitesViewModel(Sites, Dialogs, ViewScreen, pushAvailable: false, launcher: platform.Launcher,
             discovery: Discovery, ui: Ui);
         Ticker = ticker ?? new AvaloniaTicker();
+        var leases = new SiteLeaseRegistry();
+        var locks = new DestinationLocks();
+        Shared = new SharedFiles(new CurrentFileSystem(PhoneFiles));
+        Sender = new DeviceSender(Sites, () => new ConnectionViewModel(Sites, Dialogs, () => new AppSettings(), leases, ui: Ui, locks: locks, local: Shared),
+            null, Dialogs, Shared);
         FilesPage = new FilesViewModel(Sites, Dialogs, Ticker, () => new AppSettings(), PhoneFiles, platform.Storage,
-            () => Settings.DefaultDownloadRoot, Ui);
+            () => Settings.DefaultDownloadRoot, Ui, Sender, leases, locks);
         PhoneStorage.Changed += () => Ui.Post(FilesPage.OnStorageChanged);
         SettingsPage = new PhoneSettingsViewModel(this, LoadClip);
         KeepAlive = new TransferKeepAlive(platform.KeepAlive, Time);
@@ -73,11 +80,19 @@ public sealed class MobileComposition
         HomePage = new HomeViewModel(DeviceName, SitesPage, FilesPage, () => Host.LiveSessions, Discovery, LastScreens,
             new OverviewMapStore(platform.Paths), Dialogs, Ticker, Ui, Time, probe);
         HomePage.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(HomeViewModel.IsMapOpen)) Shell.FullMap = HomePage.IsMapOpen ? HomePage : null; };
-        void ShowsHome() => HomePage.IsActive = Shell is { IsForeground: true, Tab: MobileTab.Home, Overlay: null };
+        void ShowsHome()
+        {
+            HomePage.IsPicking = Shell.IsForeground && (_sendTo != null || FilesPage.IsDragging);
+            HomePage.IsActive = Shell is { IsForeground: true, Tab: MobileTab.Home, Overlay: null };
+        }
+        _picking = ShowsHome;
         Shell.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName is nameof(ShellViewModel.IsForeground) or nameof(ShellViewModel.Tab) or nameof(ShellViewModel.Overlay)) ShowsHome();
         };
+        FilesPage.Devices = HomePage.Targets;
+        FilesPage.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(FilesViewModel.IsDragging)) ShowsHome(); };
+        Shell.IsWorking = () => FilesPage.Activity().Running > 0;
         Shell.HomePage = HomePage;
         Shell.HomeBack = HomePage;
         Shell.FilesPage = FilesPage;
@@ -90,6 +105,33 @@ public sealed class MobileComposition
 
     /// <summary>LAN discovery: the phone browses for Ferry hosts always, and announces itself while "Share this phone" runs.</summary>
     public LanDiscovery Discovery { get; }
+
+    /// <summary>Sends files to a device from a drag in Files or from another app's Share.</summary>
+    public DeviceSender Sender { get; }
+    public SharedFiles Shared { get; }
+    private readonly Action _picking;
+    private SendToSheet? _sendTo;
+
+    /// <summary>Another app shared files with Ferry: asks which device gets them. UI thread.</summary>
+    public async Task ShareAsync(IReadOnlyList<SharedFile> files)
+    {
+        if (files.Count == 0)
+        {
+            await Dialogs.ShowErrorAsync("Nothing to send", "That share has no file Ferry can read.");
+            return;
+        }
+        var paths = await Task.Run(() => Shared.Add(files));
+        _sendTo?.Cancel(); // a newer share takes its place
+        var sheet = _sendTo = new SendToSheet([.. paths.Select(Shared.FileName)], HomePage.Targets(), (id, ct) => Sender.SendAsync(id, paths, ct));
+        _picking();
+        var sent = await Dialogs.ShowSheetAsync(sheet);
+        if (ReferenceEquals(_sendTo, sheet)) _sendTo = null;
+        _picking();
+        if (!sent) return;
+        await Shell.CloseViewerAsync();
+        HomePage.CloseMapCommand.Execute(null);
+        Shell.Tab = MobileTab.Queue;
+    }
 
     /// <summary>"Share from this phone": the FTP server over one granted folder. Off until the owner starts it.</summary>
     public PhoneHost Host { get; }

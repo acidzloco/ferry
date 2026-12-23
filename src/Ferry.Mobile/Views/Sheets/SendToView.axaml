@@ -1,0 +1,31 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Ferry.Mobile.ViewModels"
+             x:Class="Ferry.Mobile.Views.Sheets.SendToView"
+             x:DataType="vm:SendToSheet">
+  <StackPanel Spacing="14">
+    <TextBlock Classes="sheetTitle" Text="{Binding Title}" />
+    <TextBlock Classes="body" Text="{Binding FilesText}" TextTrimming="CharacterEllipsis" />
+    <TextBlock Classes="body" Text="{x:Static vm:SendToSheet.NoDevicesText}" IsVisible="{Binding HasNoDevices}" />
+    <ItemsControl ItemsSource="{Binding Devices}">
+      <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Spacing="8" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="vm:HomeDeviceViewModel">
+          <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" MinHeight="64" CommandParameter="{Binding}"
+                  Command="{Binding $parent[ItemsControl].((vm:SendToSheet)DataContext).PickCommand}" AutomationProperties.Name="{Binding Name}">
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
+              <Path Data="{Binding Glyph}" Stroke="{DynamicResource Ferry.Mint}" StrokeThickness="1.6" StrokeJoin="Round" StrokeLineCap="Round"
+                    Width="24" Height="24" Stretch="Uniform" VerticalAlignment="Center" />
+              <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                <TextBlock Text="{Binding Name}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource Ferry.Ink}" TextTrimming="CharacterEllipsis" />
+                <TextBlock Text="{Binding StatusText}" FontSize="13" Foreground="{DynamicResource Ferry.Muted}" TextTrimming="CharacterEllipsis" />
+              </StackPanel>
+            </Grid>
+          </Button>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+    <TextBlock Classes="body" Text="{Binding Message}" IsVisible="{Binding HasMessage}" />
+    <Button Content="Cancel" HorizontalAlignment="Stretch" Command="{Binding DismissCommand}" />
+  </StackPanel>
+</UserControl>

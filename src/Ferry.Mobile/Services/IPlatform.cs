@@ -28,6 +28,8 @@ public interface IPlatform
     IReadOnlyList<string> DeclaredPermissions { get; }
     void SetOrientation(Orientation o);
     void SetFullScreen(bool on);
+    /// <summary>Leaves the screen without closing the app.</summary>
+    void MoveToBack() { }
     /// <summary>Hands a file of Ferry's (the log) to the system share sheet.</summary>
     void ShareFile(string path);
     /// <summary>Finds and launches companion apps (chiaki-ng, PXPlay, PS Remote Play, Moonlight, RustDesk).</summary>

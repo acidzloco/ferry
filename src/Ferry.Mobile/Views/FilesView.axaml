@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Ferry.Mobile.ViewModels"
              xmlns:app="using:Ferry.App.ViewModels"
+             xmlns:views="using:Ferry.Mobile.Views"
              x:Class="Ferry.Mobile.Views.FilesView"
              x:DataType="vm:FilesViewModel">
   <UserControl.Styles>
@@ -11,6 +12,20 @@
       <Setter Property="MinHeight" Value="56" />
     </Style>
     <Style Selector="Border.row.selected">
+      <Setter Property="Background" Value="{DynamicResource Ferry.RowSelected}" />
+    </Style>
+    <Style Selector="Border.drop">
+      <Setter Property="Width" Value="88" />
+      <Setter Property="Height" Value="84" />
+      <Setter Property="Margin" Value="0,0,8,8" />
+      <Setter Property="Padding" Value="6" />
+      <Setter Property="CornerRadius" Value="14" />
+      <Setter Property="Background" Value="{DynamicResource Ferry.Card}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Ferry.Line}" />
+      <Setter Property="BorderThickness" Value="2" />
+    </Style>
+    <Style Selector="Border.drop.over">
+      <Setter Property="BorderBrush" Value="{DynamicResource Ferry.Mint}" />
       <Setter Property="Background" Value="{DynamicResource Ferry.RowSelected}" />
     </Style>
     <Style Selector="Button.seg">
@@ -40,6 +55,7 @@
       </Border>
     </DataTemplate>
   </UserControl.DataTemplates>
+  <Panel>
   <Grid RowDefinitions="Auto,Auto,Auto,*,Auto">
     <Grid ColumnDefinitions="*,Auto" Margin="16,12,8,4">
       <TextBlock Classes="pageTitle" Text="{Binding Connection.Title}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
@@ -82,6 +98,7 @@
       <TextBlock Classes="body" Text="{Binding Error}" Foreground="{DynamicResource Ferry.Red}" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" />
       <TextBlock Classes="body" Text="{Binding Active.Error}" Foreground="{DynamicResource Ferry.Red}"
                  IsVisible="{Binding Active.Error, Converter={x:Static ObjectConverters.IsNotNull}}" />
+      <TextBlock Classes="body" Text="{Binding Notice}" IsVisible="{Binding Notice, Converter={x:Static ObjectConverters.IsNotNull}}" />
       <TextBlock Classes="body" Text="Not connected. Tap a device on Home." Margin="0,8"
                  IsVisible="{Binding !Connection.IsConnected}" />
     </StackPanel>
@@ -94,4 +111,31 @@
     <Button Grid.Row="4" Classes="accent" Content="{Binding ActionText}" Command="{Binding ActCommand}"
             HorizontalAlignment="Stretch" Margin="12" />
   </Grid>
+  <!-- While phone files are dragged: the devices they can go to, and the files under the finger. -->
+  <Border x:Name="Strip" VerticalAlignment="Top" Padding="12,16" Background="{DynamicResource Ferry.CardRaised}"
+          BorderBrush="{DynamicResource Ferry.Mint}" BorderThickness="0,0,0,1" IsVisible="{Binding IsDragging}">
+    <StackPanel Spacing="10">
+      <TextBlock Classes="body" Text="{Binding DropText}" TextTrimming="CharacterEllipsis" />
+      <ItemsControl ItemsSource="{Binding DropTargets}">
+        <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:HomeDeviceViewModel">
+            <Border Classes="drop" Classes.over="{Binding IsDropTarget}">
+              <StackPanel VerticalAlignment="Center" Spacing="8">
+                <Path Data="{Binding Glyph}" Stroke="{DynamicResource Ferry.Mint}" StrokeThickness="1.6" StrokeJoin="Round" StrokeLineCap="Round"
+                      Width="26" Height="26" Stretch="Uniform" Opacity="{Binding IsOnline, Converter={x:Static views:FilesView.OnlineOpacity}}" />
+                <TextBlock Text="{Binding Name}" FontSize="13" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis"
+                           Foreground="{DynamicResource Ferry.Ink}" />
+              </StackPanel>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </StackPanel>
+  </Border>
+  <Border x:Name="Ghost" HorizontalAlignment="Left" VerticalAlignment="Top" IsHitTestVisible="False" IsVisible="{Binding IsDragging}"
+          Background="{DynamicResource Ferry.Mint}" CornerRadius="12" Padding="12,8" MaxWidth="220">
+    <TextBlock Text="{Binding DragText}" Foreground="{DynamicResource Ferry.Bg}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+  </Border>
+  </Panel>
 </UserControl>

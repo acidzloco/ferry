@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
@@ -32,11 +33,12 @@ public class ScreenshotTests
     private static void Save(Control root, string dir, string file)
     {
         for (var i = 0; i < 3; i++) { Dispatcher.UIThread.RunJobs(); root.UpdateLayout(); }
-        var size = root.Bounds.Size;
-        using var rtb = new RenderTargetBitmap(new PixelSize((int)Math.Round(size.Width * Scale), (int)Math.Round(size.Height * Scale)),
-            new Vector(96 * Scale, 96 * Scale));
-        rtb.Render(root);
-        rtb.Save(Path.Combine(dir, file), PngBitmapEncoderOptions.Default);
+        // The window itself at a phone's scale: rendering the page into a bitmap hides scaling bugs.
+        var window = (Window)TopLevel.GetTopLevel(root)!;
+        window.SetRenderScaling(Scale);
+        Dispatcher.UIThread.RunJobs();
+        using var shot = window.CaptureRenderedFrame()!;
+        shot.Save(Path.Combine(dir, file), PngBitmapEncoderOptions.Default);
     }
 
     /// <summary>A 320×240 picture in Ferry mint, what the bundled check clip decodes to.</summary>

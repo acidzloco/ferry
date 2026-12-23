@@ -267,6 +267,8 @@ public class DeviceSenderTests
         Assert.Equal("pkg", File.ReadAllText(Path.Combine(ps5.Root, "data", "ferry", "a.pkg")));
         Assert.Equal("bin", File.ReadAllText(Path.Combine(ps5.Root, "data", "ferry", "game", "data", "b.bin")));
         Assert.Equal(1, ps5.MaxConcurrent);
+        // The queue lets go of the connection just after its last file is done.
+        for (var i = 0; i < 250 && w.Leases.Get(site.Id).Holder != null; i++) await Task.Delay(20, Ct);
         Assert.Null(w.Leases.Get(site.Id).Holder);
     }
 

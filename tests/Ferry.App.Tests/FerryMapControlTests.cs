@@ -56,6 +56,24 @@ public class FerryMapControlTests
         window.Close();
     }
 
+    [AvaloniaTheory]
+    [InlineData(1.0, false), InlineData(1.25, false), InlineData(1.5, false), InlineData(2.0, false), InlineData(3.0, true)]
+    public void The_land_lies_under_its_ports_at_every_display_scale(double scaling, bool fitWidth)
+    {
+        var (window, map) = Show(Idle());
+        map.FitWidthMode = fitWidth;
+        window.SetRenderScaling(scaling);
+        using var shot = SkiaSharp.SKBitmap.Decode(Shot(window));
+        Assert.Equal((int)(1060 * scaling), shot.Width);
+        SkiaSharp.SKColor At(double x, double y) => shot.GetPixel(
+            (int)((x * map.View.Scale + map.View.OffsetX) * scaling), (int)((y * map.View.Scale + map.View.OffsetY) * scaling));
+        var land = At(800, 370); // inside Sarawak
+        Assert.True(land.Green > 90, $"no land in Sarawak: {land}");
+        Assert.Equal(land, At(170, 260)); // inside the peninsula
+        Assert.True(At(420, 330).Green < 60, "land in the middle of the sea");
+        window.Close();
+    }
+
     [AvaloniaFact]
     public void Frames_run_only_while_a_ferry_moves_in_sight()
     {

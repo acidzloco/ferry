@@ -314,11 +314,12 @@ public sealed class FerryMapControl : Control
         var key = (pixels, (object)ActualThemeVariant, Backdrop, FitWidthMode, ShowNames);
         if (_land != null && _landKey == key) return;
         _land?.Dispose();
-        _land = new RenderTargetBitmap(pixels, new Vector(96 * scaling, 96 * scaling));
+        // In plain pixels with our own scale: a bitmap with a higher DPI is drawn enlarged on a scaled display.
+        _land = new RenderTargetBitmap(pixels, new Vector(96, 96));
         _landKey = key;
         LandBuilds++;
         using var ctx = _land.CreateDrawingContext();
-        DrawLand(ctx, size);
+        using (ctx.PushTransform(Matrix.CreateScale(pixels.Width / size.Width, pixels.Height / size.Height))) DrawLand(ctx, size);
     }
 
     private void DrawLand(DrawingContext ctx, Size size)

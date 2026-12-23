@@ -187,10 +187,11 @@ public class ScreenshotTests
         await services.Main.Overview.DevicePresence.CheckNowAsync(); // the made-up devices "answer"
         ui.RunAll();
         // One window per page, opened on that page: the sidebar's selection bar has no animation to catch mid-way.
-        void Shoot(string key, string file, int height = 800, int width = 1280)
+        void Shoot(string key, string file, int height = 800, int width = 1280, double scaling = 1)
         {
             services.Main.Go(key);
             var w = new MainWindow { DataContext = services.Main, Width = width, Height = height };
+            w.SetRenderScaling(scaling);
             w.Show();
             Settle();
             w.CaptureRenderedFrame()?.Save(Path.Combine(outDir, file), Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
@@ -223,6 +224,9 @@ public class ScreenshotTests
             services.LastScreens!.Put(seen[i].Id, DemoScreen(phone ? 540 : 960, phone ? 960 : 540, i));
         }
         ui.RunAll();
+        Shoot("overview", "overview-150.png", 800, 1272, 1.5); // scaled displays
+        Shoot("overview", "overview-150-max.png", 1392, 2560, 1.5);
+        Shoot("overview", "overview-ultrawide.png", 1400, 3440);
         Shoot("overview", "overview-pictures.png");
         foreach (var s in seen) services.LastScreens!.Remove(s.Id);
         ui.RunAll();

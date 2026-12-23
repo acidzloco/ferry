@@ -39,7 +39,7 @@ public sealed partial class FilesViewModel : ObservableObject, IBackTarget
         Phone = new PhoneFilesPaneViewModel(dialogs, phoneFiles);
         Remote = new RemotePaneViewModel(Connection, dialogs);
         Queue = new QueueViewModel(ticker, dialogs);
-        Connection.Connected += () => Queue.Attach(Connection.Queue, Connection.KeyOf);
+        Connection.Connected += () => Queue.Attach(Connection.Queue, Connection.KeyOf, Connection.SiteId);
         Connection.Disconnected += () =>
         {
             Queue.Attach(null);

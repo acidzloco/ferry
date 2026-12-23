@@ -8,6 +8,9 @@ using Ferry.Core.Transfer;
 
 namespace Ferry.App.ViewModels;
 
+/// <summary>One file of any of Ferry's queues, as it is now. <paramref name="Site"/> is null for Quick Connect.</summary>
+public sealed record LiveTransfer(Guid? Site, Guid Id, string Name, bool Upload, TransferState State, long Total, long Done, double BytesPerSecond);
+
 /// <summary>
 /// The transfer list. Polls the queue on each UI tick (workers never touch bound collections) and asks the user
 /// about existing targets one at a time; "do this for all" answers the rest of this queue's conflicts.
@@ -27,6 +30,7 @@ public sealed partial class QueueViewModel : ObservableObject
     private readonly Dictionary<Guid, TransferQueue> _aiRows = []; // row id → the AI queue it is in
     private readonly Dictionary<Guid, DestinationKey> _keys = [];  // row id → where it writes (for "cancel the AI's transfer")
     private Func<TransferItem, DestinationKey>? _keyOf;
+    private Guid? _siteId;
     private AiSiteConnections? _ai;
     private DestinationLocks? _locks;
 
@@ -61,9 +65,10 @@ public sealed partial class QueueViewModel : ObservableObject
     }
 
     /// <summary>Shows <paramref name="queue"/> (null = not connected); <paramref name="keyOf"/> says where its items write.</summary>
-    public void Attach(TransferQueue? queue, Func<TransferItem, DestinationKey>? keyOf = null)
+    public void Attach(TransferQueue? queue, Func<TransferItem, DestinationKey>? keyOf = null, Guid? siteId = null)
     {
         _queue = queue;
+        _siteId = siteId;
         _keyOf = keyOf;
         _rows.Clear();
         _pushRows.Clear();
@@ -73,6 +78,19 @@ public sealed partial class QueueViewModel : ObservableObject
         _declined.Clear();
         _forAll = null;
         Summary = "No transfers";
+    }
+
+    /// <summary>Every file of Browse's, Push's and the AI helpers' queues, with the site it goes to or comes from.</summary>
+    public IReadOnlyList<LiveTransfer> LiveItems()
+    {
+        static LiveTransfer Of(Guid? site, TransferItem i) => new(site, i.Id, i.Name, i.Direction == TransferDirection.Upload, i.State,
+            i.TotalBytes, i.TransferredBytes, i.State == TransferState.Running ? i.BytesPerSecond : 0);
+        return
+        [
+            .. (_queue?.Snapshot() ?? []).Select(i => Of(_siteId, i)),
+            .. (_push?.Services ?? []).SelectMany(s => s.Queue.Snapshot().Select(i => Of(s.Site.Id, i))),
+            .. (_ai?.Queues ?? []).SelectMany(a => a.Queue.Snapshot().Select(i => Of(a.Site.Id, i))),
+        ];
     }
 
     internal async Task TickAsync()

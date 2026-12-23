@@ -216,6 +216,9 @@ public sealed partial class ServerViewModel : ObservableObject, IAsyncDisposable
         Stopped();
     }
 
+    /// <summary>Who is connected to this server right now (read on each UI tick by the map).</summary>
+    public IReadOnlyList<SessionInfo> LiveSessions => _server is { } s ? [.. s.Sessions] : [];
+
     /// <summary>The running server (null when stopped), for features that follow its uploads (PS5 push).</summary>
     public event Action<FtpServer?>? ServerChanged;
 

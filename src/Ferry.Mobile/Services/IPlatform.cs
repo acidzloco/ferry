@@ -17,6 +17,8 @@ public interface IPlatform
     /// <summary>This phone's screen-viewer key (Keystore, never exported).</summary>
     IDeviceSigner DeviceKey { get; }
     IStorageAccess Storage { get; }
+    /// <summary>The owner grants folders one by one and may share one (Android). False: Ferry has its own folder only (iOS).</summary>
+    bool HasFolderGrants => true;
     Func<IScreenDecoder> Decoder { get; }
     Func<IAudioOutput> Audio { get; }
     ITransferKeepAlive KeepAlive { get; }

@@ -34,6 +34,8 @@ public sealed partial class PhoneSettingsViewModel : ObservableObject
 
     /// <summary>Who may use this phone, and Remove.</summary>
     public Ferry.App.ViewModels.PairedDevicesViewModel Paired { get; }
+    /// <summary>Folder grants and "Share from this phone" (not on iOS).</summary>
+    public bool HasFolderGrants => _app.Platform.HasFolderGrants;
     public ObservableCollection<GrantedTree> Trees { get; } = [];
     public ObservableCollection<DownloadRootOption> DownloadRoots { get; } = [];
 

@@ -8,7 +8,7 @@
   <ScrollViewer>
     <StackPanel Margin="12" Spacing="10">
       <TextBlock Classes="pageTitle" Text="Settings" Margin="4,4,4,4" />
-      <Border Classes="card">
+      <Border Classes="card" IsVisible="{Binding HasFolderGrants}">
         <StackPanel Spacing="8">
           <TextBlock Text="All files access" FontWeight="SemiBold" Foreground="{DynamicResource Ferry.Ink}" />
           <TextBlock Classes="body" Text="{Binding AllFilesText}" />
@@ -16,7 +16,7 @@
           <Button Content="Turn off" Command="{Binding RequestAllFilesCommand}" IsVisible="{Binding AllFilesGranted}" />
         </StackPanel>
       </Border>
-      <Border Classes="card">
+      <Border Classes="card" IsVisible="{Binding HasFolderGrants}">
         <StackPanel Spacing="8">
           <TextBlock Text="Phone folders" FontWeight="SemiBold" Foreground="{DynamicResource Ferry.Ink}" />
           <ItemsControl ItemsSource="{Binding Trees}">
@@ -37,7 +37,7 @@
                     MinHeight="48" PlaceholderText="The folder open in Files" />
         </StackPanel>
       </Border>
-      <Border Classes="card">
+      <Border Classes="card" IsVisible="{Binding HasFolderGrants}">
         <StackPanel Spacing="8">
           <TextBlock Text="Share from this phone" FontWeight="SemiBold" Foreground="{DynamicResource Ferry.Ink}" />
           <TextBlock Classes="body" Text="Off by default. Only the one folder you pick is shared over FTP (jailed to that folder), with a user and a password. Files in that folder can be read and changed by whoever has the password on this Wi-Fi." />

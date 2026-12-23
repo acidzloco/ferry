@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The iPhone head: views and controls other devices, moves files, scans the pairing code. Needs a Mac with Xcode, so it is
+       not in Ferry.sln; .github/workflows/ios.yml builds it. The .ipa is unsigned: the owner signs it when installing. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-ios</TargetFramework>
+    <SupportedOSPlatformVersion>16.0</SupportedOSPlatformVersion>
+    <OutputType>Exe</OutputType>
+    <ApplicationId>io.github.acidzloco.ferry</ApplicationId>
+    <ApplicationTitle>Ferry</ApplicationTitle>
+    <ApplicationDisplayVersion>$(Version)</ApplicationDisplayVersion>
+    <ApplicationVersion>1501</ApplicationVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <!-- Settings and sites are JSON read by reflection: Ferry's own assemblies are not trimmed. -->
+    <TrimMode>partial</TrimMode>
+    <MtouchInterpreter>-all</MtouchInterpreter>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Ferry.Mobile\Ferry.Mobile.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia.iOS" Version="12.2.2" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,68 @@
+name: iOS
+
+# Builds the iPhone app on a Mac and starts it once in the simulator. The .ipa is unsigned; no Apple account is used here.
+on:
+  push:
+    branches: ['feat/**']
+    paths: ['src/**', 'Directory.Build.props', '.github/workflows/ios.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [ipa, simulator]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Tools
+        run: |
+          dotnet workload install ios
+          dotnet workload list
+          ls -d /Applications/Xcode*.app
+          xcodebuild -version
+      - name: Build for iPhone
+        if: matrix.target == 'ipa'
+        run: |
+          set -o pipefail
+          dotnet build src/Ferry.iOS -c Release -r ios-arm64 -p:EnableCodeSigning=false -p:_RequireCodeSigning=false | tee build.log
+          app=$(find src/Ferry.iOS/bin/Release -name '*.app' -maxdepth 4 | head -1)
+          mkdir -p out/Payload && cp -R "$app" out/Payload/
+          (cd out && zip -qry Ferry.ipa Payload && shasum -a 256 Ferry.ipa | tee Ferry.ipa.sha256 && rm -r Payload && ls -la)
+      - name: Build and start in the simulator
+        if: matrix.target == 'simulator'
+        run: |
+          set -o pipefail
+          dotnet build src/Ferry.iOS -c Debug -r iossimulator-arm64 | tee build.log
+          app=$(find src/Ferry.iOS/bin/Debug -name '*.app' -maxdepth 4 | head -1)
+          mkdir -p out
+          id=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print(next(d['udid'] for v in json.load(sys.stdin)['devices'].values() for d in v if d['name'].startswith('iPhone')))")
+          xcrun simctl boot "$id" && xcrun simctl bootstatus "$id" -b
+          xcrun simctl install "$id" "$app"
+          xcrun simctl launch --stdout="$PWD/out/stdout.txt" --stderr="$PWD/out/stderr.txt" "$id" io.github.acidzloco.ferry
+          sleep 25
+          xcrun simctl io "$id" screenshot out/home.png
+          data=$(xcrun simctl get_app_container "$id" io.github.acidzloco.ferry data)
+          find "$data/Library/Application Support" -type f | sed "s|$data||"; cat "$data/Library/Application Support/Ferry/logs/"*.log || true
+          head -c 6000 out/stderr.txt
+          xcrun simctl spawn "$id" launchctl list | grep io.github.acidzloco.ferry
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ferry-${{ matrix.target }}
+          path: out
+          if-no-files-found: ignore

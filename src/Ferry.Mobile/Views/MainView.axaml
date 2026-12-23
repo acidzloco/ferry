@@ -71,9 +71,12 @@
     <!-- Sheets: the newest on top; the dim layer blocks the page under it. -->
     <Panel Name="SheetLayer" IsVisible="{Binding Dialogs.HasSheet}" Background="{DynamicResource Ferry.Overlay}">
       <Border Classes="sheet" VerticalAlignment="Bottom" MaxHeight="{Binding $parent[Panel].Bounds.Height}">
-        <ScrollViewer>
-          <ContentControl Content="{Binding Dialogs.Top}" />
-        </ScrollViewer>
+        <Panel>
+          <ScrollViewer IsVisible="{Binding !Dialogs.TopScrollsItself}">
+            <ContentControl Content="{Binding Dialogs.ShortTop}" />
+          </ScrollViewer>
+          <ContentControl Content="{Binding Dialogs.LongTop}" IsVisible="{Binding Dialogs.TopScrollsItself}" />
+        </Panel>
       </Border>
     </Panel>
   </Panel>

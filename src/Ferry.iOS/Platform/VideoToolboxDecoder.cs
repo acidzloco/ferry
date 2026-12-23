@@ -22,11 +22,15 @@ public sealed class VideoToolboxDecoder : IScreenDecoder
     private bool _broken;
     private int _next, _failures;
 
+    /// <summary>What VideoToolbox said last (self test).</summary>
+    internal string Said { get; private set; } = "nothing";
+    internal CVPixelFormatType? Wanted { get; init; } = CVPixelFormatType.CV32BGRA;
+
     public DecodedFrame? Decode(EncodedFrame frame)
     {
         if (!_gate.Accept(frame)) return null;
         if (frame.Key && AnnexB.ParameterSets(frame.Data.Span) is { } ps && (_session == null || !ps.Sps.AsSpan().SequenceEqual(_sps))
-            && !Create(ps.Sps, ps.Pps)) return Fail();
+            && !Create(ps.Sps, ps.Pps)) return Fail(Said);
         if (_session is not { } session || _format is not { } format) { _gate.Reset(); return null; }
         var data = LengthPrefixed(frame.Data.Span);
         if (data.Length == 0) return null;
@@ -34,11 +38,13 @@ public sealed class VideoToolboxDecoder : IScreenDecoder
         _broken = false;
         _pts = frame.PtsMs;
         using var block = CMBlockBuffer.FromMemoryBlock(data, 0, 0, out var blockError);
-        if (blockError != CMBlockBufferError.None || block == null) return Fail();
+        if (blockError != CMBlockBufferError.None || block == null) return Fail("block " + blockError);
         using var sample = CMSampleBuffer.CreateReady(block, format, 1, null, [(nuint)data.Length], out var sampleError);
-        if (sampleError != CMSampleBufferError.None || sample == null) return Fail();
-        // Without the asynchronous flag OnPicture has run when DecodeFrame returns.
-        if (session.DecodeFrame(sample, 0, IntPtr.Zero, out _) != VTStatus.Ok || _broken) return Fail();
+        if (sampleError != CMSampleBufferError.None || sample == null) return Fail("sample " + sampleError);
+        var status = session.DecodeFrame(sample, 0, IntPtr.Zero, out var info);
+        if (status != VTStatus.Ok) return Fail($"decode {status} ({(int)status}) {info}");
+        session.WaitForAsynchronousFrames(); // OnPicture has run
+        if (_broken) return Fail(Said);
         _failures = 0;
         return _picture;
     }
@@ -48,18 +54,20 @@ public sealed class VideoToolboxDecoder : IScreenDecoder
         Release();
         // VideoToolbox wants the parameter sets without their 4-byte start codes.
         _format = CMVideoFormatDescription.FromH264ParameterSets([sps[4..], pps[4..]], 4, out var error);
-        if (error != CMFormatDescriptionError.None || _format == null) return false;
-        _session = VTDecompressionSession.Create(OnPicture, _format, null, new CVPixelBufferAttributes { PixelFormatType = CVPixelFormatType.CV32BGRA });
+        if (error != CMFormatDescriptionError.None || _format == null) { Said = "format " + error; return false; }
+        _session = VTDecompressionSession.Create(OnPicture, _format, null, Wanted is { } f ? new CVPixelBufferAttributes { PixelFormatType = f } : null);
+        if (_session == null) Said = "no session";
         _sps = sps;
         return _session != null;
     }
 
     private void OnPicture(IntPtr source, VTStatus status, VTDecodeInfoFlags flags, CVImageBuffer? buffer, CMTime pts, CMTime duration)
     {
-        if (status != VTStatus.Ok) { _broken = true; return; }
-        using var pixels = buffer as CVPixelBuffer; // back to VideoToolbox's small pool at once
-        if (pixels == null) return;
-        if (pixels.Lock(CVPixelBufferLock.ReadOnly) != CVReturn.Success) return;
+        if (status != VTStatus.Ok) { Said = $"picture {status} ({(int)status}) {flags}"; _broken = true; return; }
+        if (buffer is not CVPixelBuffer pixels) { Said = $"picture without pixels ({buffer?.GetType().Name ?? "none"}) {flags}"; return; }
+        Said = $"picture {pixels.Width}x{pixels.Height} {pixels.PixelFormatType}";
+        if (pixels.PixelFormatType != CVPixelFormatType.CV32BGRA) return;
+        if (pixels.Lock(CVPixelBufferLock.ReadOnly) != CVReturn.Success) { Said = "pixels locked"; return; }
         try
         {
             int w = (int)pixels.Width, h = (int)pixels.Height, stride = (int)pixels.BytesPerRow;
@@ -87,8 +95,9 @@ public sealed class VideoToolboxDecoder : IScreenDecoder
     }
 
     /// <summary>Wait for the next keyframe on a fresh session; three in a row means this phone can't.</summary>
-    private DecodedFrame? Fail()
+    private DecodedFrame? Fail(string said)
     {
+        Said = said;
         Release();
         _gate.Reset();
         if (++_failures >= 3) throw new DecoderFailedException("This phone can't decode the host's video.");

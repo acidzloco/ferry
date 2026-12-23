@@ -13,6 +13,7 @@
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <!-- Settings and sites are JSON read by reflection: Ferry's own assemblies are not trimmed. -->
     <TrimMode>partial</TrimMode>
+    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
     <MtouchInterpreter>-all</MtouchInterpreter>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
   </PropertyGroup>

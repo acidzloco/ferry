@@ -7,6 +7,8 @@ using Avalonia.Platform;
 using Ferry.Core.Server;
 using Ferry.Core.Storage;
 using Ferry.Mobile.Services;
+using Ferry.Screen.Host;
+using Ferry.Screen.Viewer;
 
 namespace Ferry.iOS;
 
@@ -30,6 +32,18 @@ internal static class SelfTest
         {
             await s.CopyToAsync(clip);
             Say(await Task.Run(() => DeviceChecks.Decoder(p.Decoder, clip.ToArray())));
+            foreach (CoreVideo.CVPixelFormatType? wanted in new CoreVideo.CVPixelFormatType?[]
+                { CoreVideo.CVPixelFormatType.CV32BGRA, CoreVideo.CVPixelFormatType.CV420YpCbCr8BiPlanarFullRange, null })
+            {
+                using var d = new Platform.VideoToolboxDecoder { Wanted = wanted };
+                var said = new List<string>();
+                foreach (var u in AnnexB.AccessUnits(clip.ToArray()).Take(3))
+                {
+                    try { d.Decode(new EncodedFrame(0, AnnexB.HasIdr(u), u)); } catch (DecoderFailedException) { }
+                    said.Add(d.Said);
+                }
+                Console.WriteLine($"SELF-TEST note video as {wanted?.ToString() ?? "any"}: {string.Join(" | ", said)}");
+            }
         }
         Say(await DeviceChecks.Tone(p.Audio, TimeProvider.System));
         Say(await TlsAsync());

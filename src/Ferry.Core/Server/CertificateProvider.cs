@@ -19,8 +19,8 @@ public static class CertificateProvider
             if (dir != null) Directory.CreateDirectory(dir);
             File.WriteAllBytes(pfxPath, cert.Export(X509ContentType.Pkcs12));
         }
-        // Re-import from PFX so the private key is usable by SslStream on Windows.
-        return X509CertificateLoader.LoadPkcs12FromFile(pfxPath, null, X509KeyStorageFlags.Exportable);
+        // Re-import from PFX so the private key is usable by SslStream on Windows. iOS refuses the Exportable flag.
+        return X509CertificateLoader.LoadPkcs12FromFile(pfxPath, null, OperatingSystem.IsIOS() ? X509KeyStorageFlags.DefaultKeySet : X509KeyStorageFlags.Exportable);
     }
 
     public static string Fingerprint(X509Certificate cert) => FormatFingerprint(SHA256.HashData(cert.GetRawCertData()));

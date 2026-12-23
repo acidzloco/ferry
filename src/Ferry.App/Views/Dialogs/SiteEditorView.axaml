@@ -21,8 +21,11 @@
             </DataTemplate>
           </ComboBox.ItemTemplate>
         </ComboBox>
-    <TextBlock Grid.Row="4" Text="Port" VerticalAlignment="Center" />
-    <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding Port}" Width="120" HorizontalAlignment="Left" />
+    <TextBlock Grid.Row="4" Text="Files port" VerticalAlignment="Center" />
+    <StackPanel Grid.Row="4" Grid.Column="1" Spacing="4">
+      <TextBox Text="{Binding Port}" Width="120" HorizontalAlignment="Left" />
+      <TextBlock Text="{Binding PortWarning}" Foreground="{DynamicResource Ferry.Amber}" TextWrapping="Wrap" IsVisible="{Binding PortWarning, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+    </StackPanel>
     <TextBlock Grid.Row="5" Text="User" VerticalAlignment="Center" />
     <TextBox Grid.Row="5" Grid.Column="1" Text="{Binding User}" PlaceholderText="blank = anonymous" />
     <TextBlock Grid.Row="6" Text="Password" VerticalAlignment="Center" />

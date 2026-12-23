@@ -29,8 +29,9 @@
     </ComboBox>
     <TextBlock Text="Host" />
     <TextBox Text="{Binding Editor.Host}" PlaceholderText="192.168.1.20" />
-    <TextBlock Text="Port" />
+    <TextBlock Text="Files port" />
     <TextBox Text="{Binding Editor.Port}" />
+    <TextBlock Text="{Binding Editor.PortWarning}" Foreground="{DynamicResource Ferry.Amber}" TextWrapping="Wrap" IsVisible="{Binding Editor.PortWarning, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
     <TextBlock Text="User" />
     <TextBox Text="{Binding Editor.User}" />
     <TextBlock Text="Password" />

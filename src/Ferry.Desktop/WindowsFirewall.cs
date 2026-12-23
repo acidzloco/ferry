@@ -23,6 +23,8 @@ internal sealed class WindowsFirewall(string program) : IFirewall
         try
         {
             dynamic policy = Create("HNetCfg.FwPolicy2");
+            if (FirewallRules.BlocksAll((int)policy.CurrentProfileTypes, p => (bool)policy.FirewallEnabled[p] && (bool)policy.BlockAllInboundTraffic[p]))
+                return FirewallState.BlocksAll;
             if (!(bool)policy.FirewallEnabled[FirewallRules.Private]) return FirewallState.Open;
             var rules = new List<FirewallRule>();
             foreach (var rule in policy.Rules)

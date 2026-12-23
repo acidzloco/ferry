@@ -114,7 +114,9 @@ public static class ReachCheck
         if (network == null && !tailscale) all.Add(new(false, "This PC is on no home network or Tailscale."));
         else if (network is NetworkProfile.Public or NetworkProfile.Unknown)
             all.Add(new(false, "Windows treats this network as Public, so Ferry refuses devices on it. If it is your home: Windows Settings → Network → your network → Private."));
-        if (firewall == FirewallState.Blocked) all.Add(new(false, "Windows Firewall blocks this Ferry.", PcFix.AllowFirewall));
+        if (firewall == FirewallState.BlocksAll)
+            all.Add(new(false, "Windows Firewall blocks all incoming connections, so no rule can let Ferry in. Windows Security → Firewall & network protection → the network marked active → untick \"Blocks all incoming connections\"."));
+        else if (firewall == FirewallState.Blocked) all.Add(new(false, "Windows Firewall blocks this Ferry.", PcFix.AllowFirewall));
         else if (firewall == FirewallState.NoRule) all.Add(new(false, "Windows Firewall has not been told to let others reach this Ferry.", PcFix.AllowFirewall));
         if (!filesOn) all.Add(new(false, "File sharing is off.", PcFix.StartFiles));
         if (!screenOn && wantsScreen) all.Add(new(false, "Remote screen is off.", PcFix.StartScreen));

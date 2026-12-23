@@ -8,7 +8,7 @@
     <ApplicationId>io.github.acidzloco.ferry</ApplicationId>
     <ApplicationTitle>Ferry</ApplicationTitle>
     <ApplicationDisplayVersion>$(Version)</ApplicationDisplayVersion>
-    <ApplicationVersion>1501</ApplicationVersion>
+    <ApplicationVersion>1502</ApplicationVersion>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
     <!-- The owner's phone is arm64; one ABI keeps the test APK small. -->
     <RuntimeIdentifiers>android-arm64</RuntimeIdentifiers>

@@ -44,7 +44,8 @@
 
         <StackPanel Spacing="18" IsVisible="{Binding IsDone}">
           <TextBlock x:Name="ResultText" Classes="body" FontSize="15" Text="{Binding Hint}" AutomationProperties.LiveSetting="Polite" />
-          <Button x:Name="DoneButton" Classes="accent" Content="Done" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Command="{Binding CloseCommand}" />
+          <Button x:Name="StartScreenButton" Classes="accent" Content="Start sharing this screen" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Command="{Binding StartScreenCommand}" IsVisible="{Binding CanStartScreen}" />
+          <Button x:Name="DoneButton" Classes.accent="{Binding !CanStartScreen}" Content="Done" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Command="{Binding CloseCommand}" />
         </StackPanel>
 
         <StackPanel Spacing="10" IsVisible="{Binding IsEnded}">

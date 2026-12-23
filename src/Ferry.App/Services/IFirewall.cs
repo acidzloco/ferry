@@ -9,6 +9,8 @@ public enum FirewallState
     NoRule,
     /// <summary>A rule blocks this Ferry.exe; that beats any rule that allows it.</summary>
     Blocked,
+    /// <summary>Windows is set to block every incoming connection; rules do not count, so Allow cannot help.</summary>
+    BlocksAll,
 }
 
 /// <summary>The system firewall, as far as reaching this Ferry goes.</summary>
@@ -34,6 +36,13 @@ public static class FirewallRules
         var mine = inbound.Where(r => IsFor(r, program)).ToList();
         if (mine.Exists(r => IsBlock(r, active))) return FirewallState.Blocked;
         return mine.Exists(r => r.Allows && (r.Profiles & Private) != 0 && AllPorts(r)) ? FirewallState.Open : FirewallState.NoRule;
+    }
+
+    /// <summary>Every network connected now is set to "block all incoming connections".</summary>
+    public static bool BlocksAll(int active, Func<int, bool> profileBlocksAll)
+    {
+        int[] on = [.. new[] { Domain, Private, Public }.Where(p => (active & p) != 0)];
+        return on.Length > 0 && on.All(profileBlocksAll);
     }
 
     /// <summary>An active TCP rule for exactly this program.</summary>

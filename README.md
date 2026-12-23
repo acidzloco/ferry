@@ -42,7 +42,7 @@ C++") and `vswhere.exe` on PATH. Or run from source:
 `%AppData%\Ferry\`; saved passwords are encrypted with Windows DPAPI (`secrets.dat`, readable only by your
 Windows account).
 
-## Ferry for Android (0.15.1, test build)
+## Ferry for Android (0.15.2, test build)
 
 The phone app is a **client and, when the owner turns it on, a host**: Home (the live map and your devices), Files (Phone |
 Remote), Queue and Settings, the PS5 browse preset and the remote screen viewer with sound and the monitor picker.
@@ -64,12 +64,12 @@ has *+ Add site*. Android 11 (API 30) or later, arm64.
 dotnet build src/Ferry.Android -c Release
 ```
 
-→ `publish\android-0.15.1\Ferry-0.15.1.apk` and `Ferry-0.15.1.apk.sha256` (`<hex> *Ferry-0.15.1.apk`). Check it with
-`certutil -hashfile publish\android-0.15.1\Ferry-0.15.1.apk SHA256` (or `sha256sum`). The test APK is signed with the
+→ `publish\android-0.15.2\Ferry-0.15.2.apk` and `Ferry-0.15.2.apk.sha256` (`<hex> *Ferry-0.15.2.apk`). Check it with
+`certutil -hashfile publish\android-0.15.2\Ferry-0.15.2.apk SHA256` (or `sha256sum`). The test APK is signed with the
 Android **debug key**; a later release key is yours and comes from environment variables, never from the repo.
 `Ferry.Android` is not in `Ferry.sln`: `dotnet build/test Ferry.sln` keeps working without the Android workload.
 
-**Install:** `adb install -r publish\android-0.15.1\Ferry-0.15.1.apk`, or copy the APK to the phone and open it
+**Install:** `adb install -r publish\android-0.15.2\Ferry-0.15.2.apk`, or copy the APK to the phone and open it
 (allow "install unknown apps" for your file manager once). Sideload only; there is no store listing.
 
 **Phone storage:** Files → ⋮ → *Add folder…* grants a folder through Android's picker (Download, DCIM, an SD card
@@ -487,7 +487,7 @@ host mouse priority, lock, old 0.11 peers both ways, phone picker without contro
 
 ### Android (on the phone)
 
-1. Install: `adb install -r Ferry-0.15.1.apk` (or copy and open the APK). First run, no crash, portrait.
+1. Install: `adb install -r Ferry-0.15.2.apk` (or copy and open the APK). First run, no crash, portrait.
 2. Settings → Device check: all six pass (restart once for item 2).
 3. Add the PC (FTPS) → trust prompt → browse → download a 1 GB file to a granted folder; kill Wi-Fi halfway →
    resumes. Upload a folder back. Same with SFTP to a server you have.

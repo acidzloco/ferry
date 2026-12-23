@@ -37,6 +37,18 @@ public class ReachCheckTests
     }
 
     [Fact]
+    public void Block_all_incoming_is_told_apart_because_Allow_cannot_help()
+    {
+        Assert.True(FirewallRules.BlocksAll(2 | 4, _ => true));
+        Assert.True(FirewallRules.BlocksAll(2, p => p == 2));
+        Assert.False(FirewallRules.BlocksAll(2 | 4, p => p == 4)); // the home network still lets rules work
+        Assert.False(FirewallRules.BlocksAll(0, _ => true));
+        var found = Assert.Single(ReachCheck.ThisPc(true, true, true, NetworkProfile.Private, true, FirewallState.BlocksAll));
+        Assert.Equal((false, PcFix.None), (found.Ok, found.Fix));
+        Assert.Contains("all incoming connections", found.Text);
+    }
+
+    [Fact]
     public void The_real_firewall_can_be_read()
     {
         if (!OperatingSystem.IsWindows()) return;

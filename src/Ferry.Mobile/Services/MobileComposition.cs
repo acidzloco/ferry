@@ -181,7 +181,8 @@ public sealed class MobileComposition
     /// <summary>"Scan to pair a PC".</summary>
     private void OpenScan()
     {
-        var scan = new ScanViewModel(Pairing, Platform.Camera, PhoneOffer(), Ui, SitesPage.Reload, () => SitesPage.AddCommand.Execute(null));
+        var scan = new ScanViewModel(Pairing, Platform.Camera, PhoneOffer(), Ui, SitesPage.Reload, () => SitesPage.AddCommand.Execute(null),
+            async () => await ScreenHost.StartAsync() ? null : ScreenHost.Error ?? "Screen sharing did not start.");
         _ = Shell.OpenScanAsync(scan);
     }
 

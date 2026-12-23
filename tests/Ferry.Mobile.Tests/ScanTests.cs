@@ -186,6 +186,32 @@ public class ScanTests
     }
 
     [AvaloniaFact]
+    public async Task A_PC_that_may_see_this_screen_gets_a_button_to_start_sharing()
+    {
+        using var platform = new FakePlatform { CanShareScreen = true };
+        await using var pc = new Pc();
+        await pc.Host.StartAsync();
+        var app = Ui.Compose(platform);
+        var w = Ui.Phone(app);
+        var scan = Open(app);
+        platform.FakeCamera.Show(FakeCamera.Frame(pc.Host.Invite!.ToText()));
+        scan.GiveScreen = true;
+        Assert.False(scan.CanStartScreen);
+        await scan.PairCommand.ExecuteAsync(null);
+        Assert.True(scan.CanStartScreen);
+        Assert.Contains("cannot see this screen yet", scan.Hint);
+        Dispatcher.UIThread.RunJobs();
+        w.UpdateLayout();
+        Shot(w, "scan-done-screen.png");
+        Assert.Contains("Start sharing this screen", Ui.ButtonTexts(w));
+        await scan.StartScreenCommand.ExecuteAsync(null); // the owner says no to Android's prompt
+        Assert.Equal(1, platform.ScreenCaptureRequests);
+        Assert.True(scan.CanStartScreen);
+        Assert.Contains("prompt", scan.Hint);
+        w.Close();
+    }
+
+    [AvaloniaFact]
     public async Task A_phone_that_shares_a_folder_gives_the_PC_its_own_account_and_can_take_it_back()
     {
         using var platform = new FakePlatform();

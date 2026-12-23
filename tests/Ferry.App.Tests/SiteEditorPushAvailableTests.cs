@@ -13,6 +13,22 @@ namespace Ferry.App.Tests;
 public class SiteEditorPushAvailableTests
 {
     [Fact]
+    public void Files_and_screen_on_one_port_is_pointed_out_but_can_be_saved()
+    {
+        var e = SiteEditorViewModel.New();
+        (e.Name, e.Host) = ("Rig", "192.168.1.20");
+        Assert.Null(e.PortWarning);
+        var told = new List<string?>();
+        e.PropertyChanged += (_, a) => told.Add(a.PropertyName);
+        e.Port = e.ScreenPort;
+        Assert.Contains("2121", e.PortWarning);
+        Assert.Contains(nameof(e.PortWarning), told);
+        Assert.True(e.IsValid);
+        e.Kind = Ferry.Core.Sites.SiteKind.PS5; // has no screen port
+        Assert.Null(e.PortWarning);
+    }
+
+    [Fact]
     public void A_ps5_site_saves_without_a_staging_folder_when_push_is_not_available()
     {
         var editor = SiteEditorViewModel.Ps5();

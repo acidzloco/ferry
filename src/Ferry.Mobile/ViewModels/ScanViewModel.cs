@@ -28,6 +28,8 @@ public sealed partial class ScanViewModel : ObservableObject, IAsyncDisposable
     private readonly IUiDispatcher _ui;
     private readonly Action _paired;
     private readonly Action _byHand;
+    /// <summary>Starts sharing this screen; null = it runs, else what went wrong.</summary>
+    private readonly Func<Task<string?>> _startScreen;
     private readonly CancellationTokenSource _closed = new();
     private readonly Lock _gate = new();
     private IDisposable? _running;
@@ -36,7 +38,8 @@ public sealed partial class ScanViewModel : ObservableObject, IAsyncDisposable
     private bool _away;
     private PairingInvite? _invite;
 
-    public ScanViewModel(PairingContext pairing, IQrCamera camera, PhoneOffer offer, IUiDispatcher ui, Action paired, Action byHand)
+    public ScanViewModel(PairingContext pairing, IQrCamera camera, PhoneOffer offer, IUiDispatcher ui, Action paired, Action byHand,
+        Func<Task<string?>> startScreen)
     {
         _pairing = pairing;
         _camera = camera;
@@ -44,6 +47,7 @@ public sealed partial class ScanViewModel : ObservableObject, IAsyncDisposable
         _ui = ui;
         _paired = paired;
         _byHand = byHand;
+        _startScreen = startScreen;
         GiveFiles = offer.Folder != null; // on only when the owner already set this phone up to share
         GiveScreen = offer is { CanShareScreen: true, ScreenOn: true };
     }
@@ -95,7 +99,7 @@ public sealed partial class ScanViewModel : ObservableObject, IAsyncDisposable
         if (!_camera.Exists) { End("This phone has no camera Ferry can use. You can set the PC up by hand."); return; }
         if (!await _camera.AllowAsync())
         {
-            End("Ferry may not use the camera, so it cannot read the code. Allow it in Android's settings for Ferry, or set the PC up by hand.");
+            End("Ferry may not use the camera, so it cannot read the code. Allow it in the phone's settings for Ferry, or set the PC up by hand.");
             return;
         }
         if (_closed.IsCancellationRequested) return;
@@ -228,8 +232,23 @@ public sealed partial class ScanViewModel : ObservableObject, IAsyncDisposable
         catch (OperationCanceledException) { result = $"{peer.Name} did not answer the test yet."; }
         List<string> notes = [result ?? $"{peer.Name} shares nothing with this phone, so it is not in the list."];
         if (GiveFiles && !_offer.FilesOn) notes.Add($"{peer.Name} can use this phone's folder while sharing is on: Settings, Share from this phone.");
-        if (GiveScreen && !_offer.ScreenOn) notes.Add($"{peer.Name} can ask to see this screen while screen sharing is on: Settings, Share this phone's screen.");
+        if (GiveScreen && !_offer.ScreenOn)
+        {
+            notes.Insert(0, $"{peer.Name} cannot see this screen yet: sharing is off.");
+            CanStartScreen = true;
+        }
         Hint = string.Join("\n\n", notes);
+    }
+
+    /// <summary>Paired, the PC may see this screen, and sharing is off.</summary>
+    [ObservableProperty] public partial bool CanStartScreen { get; private set; }
+
+    [RelayCommand]
+    private async Task StartScreenAsync()
+    {
+        if (await _startScreen() is { } problem) { Hint = problem; return; }
+        CanStartScreen = false;
+        Hint = "This screen is being shared. The phone asks you before anyone sees it. Stop it under Settings, Share this phone's screen.";
     }
 
     private void End(string why)

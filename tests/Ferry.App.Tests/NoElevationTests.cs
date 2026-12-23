@@ -3,7 +3,7 @@ using System.Xml.Linq;
 
 namespace Ferry.App.Tests;
 
-/// <summary>Ferry never asks for admin rights and never runs what it receives.</summary>
+/// <summary>Ferry never runs what it receives, and asks for admin rights in one place only: the firewall's Allow button.</summary>
 public class NoElevationTests
 {
     [Fact]
@@ -21,7 +21,8 @@ public class NoElevationTests
     [Fact]
     public void The_only_program_Ferry_starts_is_an_installed_streaming_app_for_Play()
     {
-        // Downloaded or received files are never opened or run; no code path asks Windows for elevation.
+        // Downloaded or received files are never opened or run. The one elevation starts Ferry itself with a fixed switch.
+        var firewall = Path.Combine("Ferry.Desktop", "WindowsFirewall.cs");
         var root = Path.Combine(ThemeTests.RepoRoot(), "src");
         var starts = new List<string>();
         foreach (var file in Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories))
@@ -29,6 +30,12 @@ public class NoElevationTests
             var rel = Path.GetRelativePath(root, file);
             if (rel.Split(Path.DirectorySeparatorChar).Any(p => p is "bin" or "obj")) continue;
             var text = File.ReadAllText(file);
+            if (rel == firewall)
+            {
+                Assert.Single(Regex.Matches(text, @"Process\.Start\("));
+                Assert.Contains("Process.Start(new ProcessStartInfo(program, AllowSwitch) { UseShellExecute = true, Verb = \"runas\" })", text);
+                continue;
+            }
             Assert.DoesNotMatch(new Regex(@"""runas""", RegexOptions.IgnoreCase), text);
             Assert.DoesNotContain("ShellExecuteEx", text);
             if (Regex.IsMatch(text, @"Process\.Start\(|UseShellExecute\s*=\s*true|Launcher\.Launch(File|Uri)Async")) starts.Add(rel);

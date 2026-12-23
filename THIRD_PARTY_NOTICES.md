@@ -24,6 +24,9 @@ C# SDK are reproduced in full at the end of this file, as those licenses ask.
 | Microsoft.Extensions.AI.Abstractions (10.11.0), Microsoft.Extensions.Logging.Abstractions, System.Net.ServerSentEvents (10.0.14) | (pulled in by ModelContextProtocol.Core) | MIT | Used by the MCP SDK |
 | Concentus | 2.2.3 | BSD-3-Clause (full text below) | Remote screen sound: Opus encode/decode, pure managed C# port of the Opus reference library (no native code used) — https://github.com/lostromb/concentus |
 
+**Map data:** the coastline on the Overview is made with Natural Earth (1:10m countries, public domain) by
+`tools/make_malaysia_map.py` — https://www.naturalearthdata.com
+
 Remote screen is Ferry's own code. It does not contain code from RustDesk, Moonlight / moonlight-common-c, chiaki or
 any other AGPL/GPL project; it uses Windows APIs (DXGI Desktop Duplication, Media Foundation) directly or through the
 MIT-licensed Vortice bindings above. The H.264 encoders/decoders are the ones Windows ships (Media Foundation);

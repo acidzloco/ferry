@@ -16,8 +16,8 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-26
-    timeout-minutes: 60
+    runs-on: macos-26-intel # the Apple silicon ones were full; the .ipa is the same
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -50,7 +50,7 @@ jobs:
         if: matrix.target == 'simulator'
         run: |
           set -o pipefail
-          dotnet build src/Ferry.iOS -c Debug -r iossimulator-arm64 | tee build.log
+          dotnet build src/Ferry.iOS -c Debug -r iossimulator-$(uname -m | sed 's/x86_64/x64/') | tee build.log
           app=$(find src/Ferry.iOS/bin/Debug -name '*.app' -maxdepth 4 | head -1)
           mkdir -p out
           id=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print(next(d['udid'] for v in json.load(sys.stdin)['devices'].values() for d in v if d['name'].startswith('iPhone')))")

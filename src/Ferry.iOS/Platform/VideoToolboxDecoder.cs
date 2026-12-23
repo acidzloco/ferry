@@ -1,5 +1,4 @@
 using System.Buffers.Binary;
-using System.Runtime.InteropServices;
 using CoreMedia;
 using CoreVideo;
 using Ferry.Screen.Host;
@@ -10,7 +9,7 @@ namespace Ferry.iOS.Platform;
 
 /// <summary>The host's H.264 through VideoToolbox. Input passes a KeyframeGate; the session is made from the first
 /// keyframe's SPS/PPS and again when the SPS changes (new resolution). Output is BGRA in one of 3 pooled buffers.</summary>
-public sealed class VideoToolboxDecoder : IScreenDecoder
+public sealed unsafe class VideoToolboxDecoder : IScreenDecoder
 {
     private readonly KeyframeGate _gate = new();
     private readonly byte[]?[] _pool = new byte[3][];
@@ -24,7 +23,8 @@ public sealed class VideoToolboxDecoder : IScreenDecoder
 
     /// <summary>What VideoToolbox said last (self test).</summary>
     internal string Said { get; private set; } = "nothing";
-    internal bool EveryUnit { get; init; }
+    // The planes as decoded; Ferry's own BT.709 maths makes BGRA of them. VideoToolbox guesses the colours of small pictures.
+    private const CVPixelFormatType Format = CVPixelFormatType.CV420YpCbCr8BiPlanarVideoRange;
 
     public DecodedFrame? Decode(EncodedFrame frame)
     {
@@ -32,7 +32,7 @@ public sealed class VideoToolboxDecoder : IScreenDecoder
         if (frame.Key && AnnexB.ParameterSets(frame.Data.Span) is { } ps && (_session == null || !ps.Sps.AsSpan().SequenceEqual(_sps))
             && !Create(ps.Sps, ps.Pps)) return Fail(Said);
         if (_session is not { } session || _format is not { } format) { _gate.Reset(); return null; }
-        var data = LengthPrefixed(frame.Data.Span, EveryUnit);
+        var data = LengthPrefixed(frame.Data.Span);
         if (data.Length == 0) return null;
         _picture = null;
         _broken = false;
@@ -57,7 +57,7 @@ public sealed class VideoToolboxDecoder : IScreenDecoder
         // VideoToolbox wants the parameter sets without their 4-byte start codes.
         _format = CMVideoFormatDescription.FromH264ParameterSets([sps[4..], pps[4..]], 4, out var error);
         if (error != CMFormatDescriptionError.None || _format == null) { Said = "format " + error; return false; }
-        _session = VTDecompressionSession.Create(OnPicture, _format, null, new CVPixelBufferAttributes { PixelFormatType = CVPixelFormatType.CV32BGRA });
+        _session = VTDecompressionSession.Create(OnPicture, _format, null, new CVPixelBufferAttributes { PixelFormatType = Format });
         if (_session == null) Said = "no session";
         _sps = sps;
         return _session != null;
@@ -68,23 +68,27 @@ public sealed class VideoToolboxDecoder : IScreenDecoder
         if (status != VTStatus.Ok) { Said = $"picture {status} ({(int)status}) {flags}"; _broken = true; return; }
         if (buffer is not CVPixelBuffer pixels) { Said = $"picture without pixels ({buffer?.GetType().Name ?? "none"}) {flags}"; return; }
         Said = $"picture {pixels.Width}x{pixels.Height} {pixels.PixelFormatType}";
-        if (pixels.PixelFormatType != CVPixelFormatType.CV32BGRA) return;
+        if (pixels.PixelFormatType != Format) return;
         if (pixels.Lock(CVPixelBufferLock.ReadOnly) != CVReturn.Success) { Said = "pixels locked"; return; }
         try
         {
-            int w = (int)pixels.Width, h = (int)pixels.Height, stride = (int)pixels.BytesPerRow;
+            int w = (int)pixels.Width, h = (int)pixels.Height;
             var dst = _pool[_next] is { } b && b.Length == w * h * 4 ? b : _pool[_next] = new byte[w * h * 4];
             _next = (_next + 1) % _pool.Length;
-            for (var y = 0; y < h; y++) Marshal.Copy(pixels.BaseAddress + y * stride, dst, y * w * 4, w * 4);
+            int yStride = (int)pixels.GetBytesPerRowOfPlane(0), cStride = (int)pixels.GetBytesPerRowOfPlane(1);
+            var y = new ReadOnlySpan<byte>((void*)pixels.GetBaseAddress(0), yStride * h);
+            var c = new ReadOnlySpan<byte>((void*)pixels.GetBaseAddress(1), cStride * (int)pixels.GetHeightOfPlane(1));
+            PixelSwizzle.Yuv420ToBgra(y, yStride, c, c[1..], cStride, 2, dst, w, h);
             _picture = new DecodedFrame(_pts, w, h, dst);
         }
+        catch (ArgumentException) { Said = "planes too small"; _broken = true; } // nothing may escape into VideoToolbox
         finally { pixels.Unlock(CVPixelBufferLock.ReadOnly); }
     }
 
     /// <summary>The frame's slices, each after its length instead of a start code.</summary>
-    private static byte[] LengthPrefixed(ReadOnlySpan<byte> annexB, bool everyUnit)
+    private static byte[] LengthPrefixed(ReadOnlySpan<byte> annexB)
     {
-        var units = AnnexB.Units(annexB).Where(u => everyUnit || u.Type is AnnexB.Slice or AnnexB.Idr).ToList();
+        var units = AnnexB.Units(annexB).Where(u => u.Type is AnnexB.Slice or AnnexB.Idr).ToList();
         var result = new byte[units.Sum(u => u.Length + 4)];
         var at = 0;
         foreach (var (_, offset, length) in units)

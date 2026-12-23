@@ -35,9 +35,10 @@ public sealed class PairingJoiner(string name, SiteKind kind, IDeviceSigner key,
             using var link = await ConnectAsync(addresses, port, pin, ct);
             return await ExchangeAsync(link, token, agree, ct);
         }
-        catch (Exception e) when (e is IOException or SocketException or AuthenticationException or ObjectDisposedException or CryptographicException)
+        catch (Exception e) when (e is IOException or SocketException or AuthenticationException or CryptographicException
+                                       or UnauthorizedAccessException or ArgumentException or InvalidOperationException) // also: this device could not save its side
         {
-            throw new PairingException(PairingEnd.Failed, "The connection was lost.", e);
+            throw new PairingException(PairingEnd.Failed, "The pairing did not finish.", e);
         }
         catch (OperationCanceledException e)
         {

@@ -26,7 +26,7 @@ public sealed partial class ShellViewModel(MobileDialogService dialogs, IPlatfor
     [ObservableProperty, NotifyPropertyChangedFor(nameof(CurrentPage), nameof(IsHome), nameof(IsFiles), nameof(IsQueue), nameof(IsSettings))]
     public partial MobileTab Tab { get; set; } = MobileTab.Home;
 
-    /// <summary>The screen viewer while it is open (covers the tabs); null otherwise.</summary>
+    /// <summary>The screen viewer or the pairing scanner while it is open (covers the tabs); null otherwise.</summary>
     [ObservableProperty, NotifyPropertyChangedFor(nameof(HasOverlay))] public partial object? Overlay { get; private set; }
     /// <summary>The map over the whole screen while it is open; null otherwise.</summary>
     [ObservableProperty, NotifyPropertyChangedFor(nameof(HasOverlay))] public partial object? FullMap { get; set; }
@@ -35,7 +35,11 @@ public sealed partial class ShellViewModel(MobileDialogService dialogs, IPlatfor
 
     /// <summary>Ferry is on screen (not in the background).</summary>
     [ObservableProperty] public partial bool IsForeground { get; private set; } = true;
-    public void OnForegrounded() => IsForeground = true;
+    public void OnForegrounded()
+    {
+        IsForeground = true;
+        (Overlay as ScanViewModel)?.OnBack();
+    }
 
     /// <summary>Home's own Back handling: the full-screen map (set by the composition).</summary>
     public IBackTarget? HomeBack { get; set; }
@@ -76,6 +80,11 @@ public sealed partial class ShellViewModel(MobileDialogService dialogs, IPlatfor
             _ = CloseViewerAsync();
             return true;
         }
+        if (Overlay is ScanViewModel)
+        {
+            _ = CloseScanAsync();
+            return true;
+        }
         if (HomeBack?.GoBack() == true) return true;
         if (Tab == MobileTab.Files && FilesBack?.GoBack() == true) return true;
         if (Tab != MobileTab.Home)
@@ -96,15 +105,35 @@ public sealed partial class ShellViewModel(MobileDialogService dialogs, IPlatfor
     public void OnBackgrounded()
     {
         IsForeground = false;
+        (Overlay as ScanViewModel)?.OnAway();
         if (Overlay is not ScreenViewerViewModel) return;
         Dialogs.CancelAll();
         _ = CloseViewerAsync();
+    }
+
+    /// <summary>Shows the pairing scanner and starts its camera.</summary>
+    public async Task OpenScanAsync(ScanViewModel scan)
+    {
+        await CloseViewerAsync();
+        await CloseScanAsync();
+        Overlay = scan;
+        scan.CloseRequested += () => { if (ReferenceEquals(Overlay, scan)) _ = CloseScanAsync(); };
+        await scan.StartAsync();
+    }
+
+    /// <summary>Closes the scanner: the camera stops and an unfinished pairing is undone.</summary>
+    public async Task CloseScanAsync()
+    {
+        if (Overlay is not ScanViewModel scan) return;
+        Overlay = null;
+        await scan.DisposeAsync();
     }
 
     /// <summary>Shows the viewer full screen (following the sensor) and connects; returns once it streams or failed.</summary>
     public async Task OpenViewerAsync(ScreenViewerViewModel viewer)
     {
         await CloseViewerAsync();
+        await CloseScanAsync();
         Overlay = viewer;
         viewer.CloseRequested += () => { if (ReferenceEquals(Overlay, viewer)) _ = CloseViewerAsync(); };
         platform.SetOrientation(Orientation.Sensor);

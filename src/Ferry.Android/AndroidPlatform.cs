@@ -32,6 +32,7 @@ public sealed class AndroidPlatform(Context context) : IPlatform
     public Func<IScreenDecoder> Decoder => () => new MediaCodecDecoder();
     public Func<IAudioOutput> Audio => () => new AudioTrackOutput(context);
     public ITransferKeepAlive KeepAlive => _keepAlive.Value;
+    public IQrCamera Camera { get; } = new Platform.QrCamera(context);
     public IAppLauncher Launcher { get; } = new AndroidAppLauncher(context);
 
     public AppPaths Paths { get; } = new(context.FilesDir!.AbsolutePath);

@@ -8,7 +8,7 @@ namespace Ferry.Mobile.ViewModels;
 public sealed partial class SendToSheet(IReadOnlyList<string> names, IReadOnlyList<HomeDeviceViewModel> devices,
     Func<Guid, CancellationToken, Task<SendResult>> send) : SheetViewModel<bool>("Send to", false)
 {
-    public const string NoDevicesText = "Add a device first: Home → + Add site. Then share again.";
+    public const string NoDevicesText = "Add a device first: Home → Scan to pair a PC. Then share again.";
     private readonly CancellationTokenSource _cancel = new();
 
     public string FilesText { get; } = names.Count == 1 ? names[0] : $"{names.Count} files";

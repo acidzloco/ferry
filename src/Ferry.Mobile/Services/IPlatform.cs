@@ -37,6 +37,9 @@ public interface IPlatform
     /// <summary>Android needs a Wi-Fi multicast lock to hear mDNS; desktop platforms return null.</summary>
     IDisposable? HoldMulticast() => null;
 
+    /// <summary>The camera, for the pairing scanner only.</summary>
+    IQrCamera Camera => NoCamera.Instance;
+
     /// <summary>True when this phone can share its screen (MediaProjection + a hardware H.264 encoder).</summary>
     bool CanShareScreen => false;
 

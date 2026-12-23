@@ -31,9 +31,11 @@ public sealed class PhoneScreenHost
     private X509Certificate2? _certificate;
     private SystemAdapterLookup? _adapters;
     private NetworkTrust? _trust;
-    private AllowedDevices? _allowed;
+    private readonly AllowedDevices _allowed;
+    private readonly UserStore _users;
 
     public PhoneScreenHost(IPlatform platform, AppPaths paths, ILog log, IUiDispatcher ui, MobileDialogService dialogs,
+        UserStore users, AllowedDevices allowed,
         TimeProvider? time = null, int port = DefaultPort)
     {
         _platform = platform;
@@ -41,6 +43,8 @@ public sealed class PhoneScreenHost
         _log = log;
         _ui = ui;
         _dialogs = dialogs;
+        _users = users;
+        _allowed = allowed;
         _time = time ?? TimeProvider.System;
         _port = port;
     }
@@ -101,8 +105,7 @@ public sealed class PhoneScreenHost
             Fail("This phone can't share its screen.");
             return false;
         }
-        var users = new UserStore(_paths.Users);
-        if (users.Users.Count == 0)
+        if (_users.Users.Count == 0 && _allowed.Devices.Count == 0)
         {
             Fail("Make the share account first: Settings > Share from this phone (user + password), then start sharing the screen.");
             return false;
@@ -131,7 +134,6 @@ public sealed class PhoneScreenHost
             Fail("Could not load the phone's certificate: " + e.Message);
             return false;
         }
-        _allowed ??= new AllowedDevices(Path.Combine(_paths.Root, "screen-devices.json"));
         _trust ??= new NetworkTrust(_adapters ??= new SystemAdapterLookup(null));
         // Phase 2 sound: the phone's app audio (AudioPlaybackCapture, never the microphone) in the existing wire
         // format; offered only when the platform has a source (audio permission granted on this capture).
@@ -154,7 +156,7 @@ public sealed class PhoneScreenHost
             MinBitrate = 3_000_000, // and a collapse to 1 Mbit/s made the phone encoder drop to a few fps (blocky, frozen)
         };
         // One viewer at a time on a phone: the newest request replaces nothing — ScreenServer refuses a second session.
-        var server = new ScreenServer(options, users, _certificate, _allowed, new ShareCodes(_time), source,
+        var server = new ScreenServer(options, _users, _certificate, _allowed, new ShareCodes(_time), source,
             new SheetApprover(_ui, _dialogs), throttle: null, time: _time, audioFactory: audioFactory, monitors: null,
             inputFactory: inputFactory, guard: null);
         server.Activity += m => _log.Info("screen: " + m);

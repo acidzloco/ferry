@@ -1,0 +1,57 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Ferry.Mobile.ViewModels"
+             xmlns:views="using:Ferry.Mobile.Views"
+             xmlns:ui="using:FluentAvalonia.UI.Controls"
+             x:Class="Ferry.Mobile.Views.ScanView"
+             x:DataType="vm:ScanViewModel"
+             Background="{DynamicResource Ferry.Bg}">
+  <Grid RowDefinitions="Auto,*">
+    <Grid ColumnDefinitions="*,Auto" Margin="16,12,8,8">
+      <TextBlock Classes="pageTitle" Text="Pair a PC" VerticalAlignment="Center" />
+      <Button x:Name="CloseButton" Grid.Column="1" Content="✕" Background="Transparent" Padding="0" Command="{Binding CloseCommand}" AutomationProperties.Name="Close" />
+    </Grid>
+
+    <Grid Grid.Row="1" RowDefinitions="*,Auto" IsVisible="{Binding IsScanning}">
+      <views:CameraView x:Name="Camera" Picture="{Binding Picture}" AutomationProperties.Name="Camera picture" />
+      <StackPanel Grid.Row="1" Margin="16" Spacing="12">
+        <TextBlock x:Name="HintText" Classes="body" FontSize="16" Text="{Binding Hint}" AutomationProperties.LiveSetting="Polite" />
+        <Button Content="No code? Set it up by hand" HorizontalAlignment="Stretch" Command="{Binding ByHandCommand}" />
+      </StackPanel>
+    </Grid>
+
+    <ScrollViewer Grid.Row="1" IsVisible="{Binding IsMessage}">
+      <StackPanel Margin="16,24" Spacing="18">
+        <TextBlock x:Name="MessageText" Classes="sheetTitle" Text="{Binding Message}" AutomationProperties.LiveSetting="Assertive" />
+        <ui:FAProgressRing Width="40" Height="40" HorizontalAlignment="Left" IsVisible="{Binding IsBusy}" IsIndeterminate="{Binding IsBusy}" />
+
+        <StackPanel Spacing="14" IsVisible="{Binding IsConfirm}">
+          <TextBlock Classes="body" Text="The PC then asks its owner to allow this phone, and decides what the phone may use there." />
+          <Border Classes="card">
+            <StackPanel Spacing="4">
+              <TextBlock Text="Let the PC" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource Ferry.Ink}" />
+              <CheckBox x:Name="FilesBox" IsChecked="{Binding GiveFiles}" IsEnabled="{Binding CanGiveFiles}">
+                <TextBlock Text="{Binding FilesText}" TextWrapping="Wrap" />
+              </CheckBox>
+              <CheckBox x:Name="ScreenBox" IsChecked="{Binding GiveScreen}" IsVisible="{Binding CanGiveScreen}">
+                <TextBlock Text="see this screen (this phone still asks you each time)" TextWrapping="Wrap" />
+              </CheckBox>
+            </StackPanel>
+          </Border>
+          <Button x:Name="PairButton" Classes="accent" Content="Pair" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Command="{Binding PairCommand}" />
+          <Button Content="Cancel" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Command="{Binding CloseCommand}" />
+        </StackPanel>
+
+        <StackPanel Spacing="18" IsVisible="{Binding IsDone}">
+          <TextBlock x:Name="ResultText" Classes="body" FontSize="15" Text="{Binding Hint}" AutomationProperties.LiveSetting="Polite" />
+          <Button x:Name="DoneButton" Classes="accent" Content="Done" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Command="{Binding CloseCommand}" />
+        </StackPanel>
+
+        <StackPanel Spacing="10" IsVisible="{Binding IsEnded}">
+          <Button x:Name="AgainButton" Classes="accent" Content="Scan again" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Command="{Binding StartCommand}" />
+          <Button x:Name="ByHandButton" Content="Set it up by hand" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Command="{Binding ByHandCommand}" />
+        </StackPanel>
+      </StackPanel>
+    </ScrollViewer>
+  </Grid>
+</UserControl>

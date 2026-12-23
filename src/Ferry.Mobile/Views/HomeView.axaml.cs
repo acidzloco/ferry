@@ -34,6 +34,7 @@ public partial class HomeView : UserControl
             item.Command = (item.Tag as string) switch
             {
                 "edit" => sites.EditCommand,
+                "check" => sites.CheckCommand,
                 "delete" => sites.DeleteCommand,
                 "play" => sites.LaunchPlayCommand,
                 "rustdesk" => sites.LaunchRustDeskCommand,

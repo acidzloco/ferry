@@ -25,12 +25,15 @@ public sealed partial class PhoneSettingsViewModel : ObservableObject
     {
         _app = app;
         _clip = clip;
+        Paired = new Ferry.App.ViewModels.PairedDevicesViewModel(app.Pairing, app.Dialogs, app.Ui);
         app.PhoneStorage.Changed += () => app.Ui.Post(Refresh);
         app.Host.Changed += () => app.Ui.Post(RefreshHost);
         app.ScreenHost.Changed += () => app.Ui.Post(RefreshScreenHost);
         Refresh();
     }
 
+    /// <summary>Who may use this phone, and Remove.</summary>
+    public Ferry.App.ViewModels.PairedDevicesViewModel Paired { get; }
     public ObservableCollection<GrantedTree> Trees { get; } = [];
     public ObservableCollection<DownloadRootOption> DownloadRoots { get; } = [];
 
@@ -146,8 +149,8 @@ public sealed partial class PhoneSettingsViewModel : ObservableObject
     {
         try
         {
-            var store = new UserStore(_app.Platform.Paths.Users);
-            if (store.Users.Count > 0) return;
+            var store = _app.Users;
+            if (store.Users.Any(u => u.DeviceId == null)) return;
             if (HostPassword.Length < 6) return;
             var user = string.IsNullOrWhiteSpace(HostUser) ? "ferry" : HostUser.Trim();
             HostUser = user;

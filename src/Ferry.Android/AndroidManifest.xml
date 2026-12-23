@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Permissions: only these. Never CAMERA or FOREGROUND_SERVICE_MICROPHONE: Ferry has no camera and never records a
-     microphone. RECORD_AUDIO is requested only because Android requires it for AudioPlaybackCapture (what apps PLAY,
+<!-- Permissions: only these. CAMERA is for the pairing scanner: the camera runs only while the scanner is open, and its
+     pictures stay in memory, never saved or sent. Never FOREGROUND_SERVICE_CAMERA or FOREGROUND_SERVICE_MICROPHONE: Ferry
+     runs no camera behind another app and never records a microphone. RECORD_AUDIO is requested only because Android requires it for AudioPlaybackCapture (what apps PLAY,
      through the same MediaProjection consent as the screen); the system prompt asks the owner on every screen share
      start and a denial just leaves sound off. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
@@ -8,6 +9,9 @@
   <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
   <uses-permission android:name="android.permission.RECORD_AUDIO" />
+  <uses-permission android:name="android.permission.CAMERA" />
+  <uses-feature android:name="android.hardware.camera" android:required="false" />
+  <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
   <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />

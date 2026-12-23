@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Ferry.Mobile.ViewModels"
              xmlns:svc="using:Ferry.Mobile.Services"
+             xmlns:appv="using:Ferry.App.Views"
              x:Class="Ferry.Mobile.Views.SettingsView"
              x:DataType="vm:PhoneSettingsViewModel">
   <ScrollViewer>
@@ -67,6 +68,9 @@
           <Button Content="Enable Accessibility control in Settings…" HorizontalAlignment="Stretch"
                   IsVisible="{Binding ShowEnableControlHint}" Command="{Binding OpenAccessibilitySettingsCommand}" />
         </StackPanel>
+      </Border>
+      <Border Classes="card" x:Name="PairedSection">
+        <appv:PairedDevicesView DataContext="{Binding Paired}" />
       </Border>
       <Border Classes="card">
         <StackPanel Spacing="8">

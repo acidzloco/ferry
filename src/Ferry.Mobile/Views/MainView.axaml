@@ -24,6 +24,7 @@
     <DataTemplate DataType="vm:DeviceCheckViewModel"><views:DeviceCheckView /></DataTemplate>
     <DataTemplate DataType="vm:NoticesSheet"><sheets:NoticesSheetView /></DataTemplate>
     <DataTemplate DataType="app:ScreenViewerViewModel"><views:ViewerView /></DataTemplate>
+    <DataTemplate DataType="vm:ScanViewModel"><views:ScanView /></DataTemplate>
   </UserControl.DataTemplates>
   <Panel>
     <Grid RowDefinitions="*,Auto" IsVisible="{Binding !HasOverlay}">
@@ -65,7 +66,7 @@
     <ContentControl Name="FullMap" Content="{Binding FullMap}" IsVisible="{Binding FullMap, Converter={x:Static ObjectConverters.IsNotNull}}">
       <ContentControl.ContentTemplate><DataTemplate x:DataType="vm:HomeViewModel"><views:MapFullView /></DataTemplate></ContentControl.ContentTemplate>
     </ContentControl>
-    <!-- The screen viewer, full screen over the tabs. -->
+    <!-- The screen viewer or the pairing scanner, full screen over the tabs. -->
     <ContentControl Name="Overlay" Content="{Binding Overlay}" IsVisible="{Binding Overlay, Converter={x:Static ObjectConverters.IsNotNull}}" />
     <!-- Sheets: the newest on top; the dim layer blocks the page under it. -->
     <Panel Name="SheetLayer" IsVisible="{Binding Dialogs.HasSheet}" Background="{DynamicResource Ferry.Overlay}">

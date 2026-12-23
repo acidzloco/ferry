@@ -3,6 +3,8 @@ using Ferry.Core.Ai;
 using Ferry.App.Services;
 using Ferry.App.ViewModels;
 using Ferry.Core.Discovery;
+using Ferry.Core.Server;
+using Ferry.Screen.Auth;
 using Ferry.Core.Sites;
 using Ferry.Core.Storage;
 using Ferry.Mobile.ViewModels;
@@ -44,14 +46,29 @@ public sealed class MobileComposition
         Settings = MobileSettings.Load(_settingsPath);
         _connect = connect;
         Discovery = new LanDiscovery(null, Time, discoveryTransport, ownDeviceId: _ownDeviceId = OwnDeviceId(platform)); // browse only until the phone hosts
-        Host = new PhoneHost(platform, platform.Paths, Log, () => DeviceName, Time, hostPort ?? PhoneHost.DefaultPort);
-        ScreenHost = new PhoneScreenHost(platform, platform.Paths, Log, Ui, Dialogs, Time, screenPort ?? PhoneScreenHost.DefaultPort);
+        Users = LoadUsers(platform.Paths.Users);
+        var allowed = new AllowedDevices(Path.Combine(platform.Paths.Root, "screen-devices.json"));
+        Pairing = new PairingContext
+        {
+            Name = () => DeviceName,
+            Kind = SiteKind.Phone,
+            Users = Users,
+            Allowed = allowed,
+            Paired = new PairedDevices(platform.Paths.Paired, Users, allowed),
+            Sites = Sites,
+            Key = () => platform.DeviceKey,
+            Certificate = () => _certificate ??= CertificateProvider.LoadOrCreate(platform.Paths.Certificate),
+            Discovery = Discovery,
+            Time = Time,
+        };
+        Host = new PhoneHost(platform, platform.Paths, Log, () => DeviceName, Users, Time, hostPort ?? PhoneHost.DefaultPort);
+        ScreenHost = new PhoneScreenHost(platform, platform.Paths, Log, Ui, Dialogs, Users, allowed, Time, screenPort ?? PhoneScreenHost.DefaultPort);
         Host.Changed += AnnouncePhone;
         ScreenHost.Changed += AnnouncePhone;
         PhoneStorage = new PhoneStorage(platform.Storage, () => Settings);
         PhoneStorage.Changed += () => UpdateSettings(PhoneStorage.Pruned);
         SitesPage = new SitesViewModel(Sites, Dialogs, ViewScreen, pushAvailable: false, launcher: platform.Launcher,
-            discovery: Discovery, ui: Ui);
+            discovery: Discovery, ui: Ui) { OpenPairing = OpenScan };
         Ticker = ticker ?? new AvaloniaTicker();
         var leases = new SiteLeaseRegistry();
         var locks = new DestinationLocks();
@@ -132,6 +149,40 @@ public sealed class MobileComposition
         await Shell.CloseViewerAsync();
         HomePage.CloseMapCommand.Execute(null);
         Shell.Tab = MobileTab.Queue;
+    }
+
+    /// <summary>The accounts of this phone: the owner's one and those of paired devices.</summary>
+    public UserStore Users { get; }
+    public PairingContext Pairing { get; }
+    private System.Security.Cryptography.X509Certificates.X509Certificate2? _certificate;
+
+    /// <summary>A damaged account list must not keep Ferry from opening: it is set aside, and nobody can sign in until sharing is set up again.</summary>
+    private UserStore LoadUsers(string path)
+    {
+        try { return new UserStore(path); }
+        catch (Exception e) when (e is System.Text.Json.JsonException or IOException or UnauthorizedAccessException)
+        {
+            Log.Error("The account list could not be read; starting with an empty one", e);
+            try { File.Move(path, path + ".damaged", overwrite: true); }
+            catch (Exception m) when (m is IOException or UnauthorizedAccessException) { File.Delete(path); }
+            return new UserStore(path);
+        }
+    }
+
+    /// <summary>What this phone can give a PC now.</summary>
+    internal PhoneOffer PhoneOffer()
+    {
+        var tree = Settings.HostTreeKey is { } key ? Platform.Storage.PersistedTrees().FirstOrDefault(t => t.Key == key) : null;
+        if (PhoneHost.TreeProblem(tree) != null) tree = null;
+        return new PhoneOffer(tree != null ? PhonePaths.SafScheme + tree.Key : null, tree?.Name, Host.IsRunning ? Host.Port : PhoneHost.DefaultPort,
+            Platform.CanShareScreen, ScreenHost.IsRunning, ScreenHost.IsRunning ? ScreenHost.Port : PhoneScreenHost.DefaultPort, Host.IsRunning);
+    }
+
+    /// <summary>"Scan to pair a PC".</summary>
+    private void OpenScan()
+    {
+        var scan = new ScanViewModel(Pairing, Platform.Camera, PhoneOffer(), Ui, SitesPage.Reload, () => SitesPage.AddCommand.Execute(null));
+        _ = Shell.OpenScanAsync(scan);
     }
 
     /// <summary>"Share from this phone": the FTP server over one granted folder. Off until the owner starts it.</summary>

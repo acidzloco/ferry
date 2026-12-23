@@ -9,6 +9,7 @@
     <!-- The SAF stand-in and '/'-path memory fs, shared with the Core tests. -->
     <Compile Include="..\Ferry.Core.Tests\TestUtil\FakeSafDocuments.cs" Link="TestUtil\FakeSafDocuments.cs" />
     <Compile Include="..\Ferry.Core.Tests\TestUtil\SilentMdns.cs" Link="TestUtil\SilentMdns.cs" />
+    <Compile Include="..\Ferry.Core.Tests\TestUtil\TempDir.cs" Link="TestUtil\TempDir.cs" />
     <Compile Include="..\Ferry.Core.Tests\TestUtil\PathMemoryFileSystem.cs" Link="TestUtil\PathMemoryFileSystem.cs" />
     <None Include="..\..\src\Ferry.Mobile\Assets\check-clip.h264" Link="check-clip.h264" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

@@ -56,6 +56,7 @@
                    to the items when it opens. -->
               <MenuFlyout Opening="OnMenuOpening">
                 <MenuItem Header="Edit" Tag="edit" CommandParameter="{Binding Row}" />
+                <MenuItem Header="Check connection" Tag="check" CommandParameter="{Binding Row}" />
                 <MenuItem Header="Delete" Tag="delete" CommandParameter="{Binding Row}" />
                 <MenuItem Header="{Binding Row.PlayLabel}" Tag="play" CommandParameter="{Binding Row}" IsVisible="{Binding Row.HasPlay}" />
                 <MenuItem Header="RustDesk" Tag="rustdesk" CommandParameter="{Binding Row}" IsVisible="{Binding Row.HasRustDesk}" />
@@ -82,7 +83,7 @@
     </Button>
     <ScrollViewer Grid.Row="1">
       <StackPanel Margin="12,4,12,12" Spacing="8">
-        <TextBlock Classes="body" Text="No sites yet. Add your PC or PS5 below." Margin="4,8" IsVisible="{Binding HasNoSites}" />
+        <TextBlock Classes="body" Text="No devices yet. On your PC open Ferry and press Add device, then scan the code here." Margin="4,8" IsVisible="{Binding HasNoSites}" />
         <ItemsControl x:Name="ConnectedList" ItemsSource="{Binding Connected}" IsVisible="{Binding HasConnected}">
           <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Spacing="8" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
         </ItemsControl>
@@ -111,7 +112,9 @@
             </ItemsControl.ItemTemplate>
           </ItemsControl>
         </StackPanel>
-        <UniformGrid Columns="2" ColumnSpacing="8" Margin="0,4,0,0">
+        <Button x:Name="ScanButton" Classes="accent" Content="Scan to pair a PC" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                Margin="0,4,0,0" Command="{Binding Sites.PairCommand}" />
+        <UniformGrid Columns="2" ColumnSpacing="8">
           <Button Content="+ Add site" HorizontalAlignment="Stretch" Command="{Binding Sites.AddCommand}" />
           <Button Content="+ Add PS5" HorizontalAlignment="Stretch" Command="{Binding Sites.AddPs5Command}" />
         </UniformGrid>

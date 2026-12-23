@@ -14,6 +14,7 @@ public class ManifestTests
         "android.permission.POST_NOTIFICATIONS", "android.permission.WAKE_LOCK",
         "android.permission.CHANGE_WIFI_MULTICAST_STATE", // mDNS LAN discovery (multicast lock)
         "android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION", // screen host Phase 1: only while the owner shares the screen
+        "android.permission.CAMERA", // the pairing scanner, only while it is open
         "android.permission.RECORD_AUDIO", // screen host Phase 2: AudioPlaybackCapture (apps playing, never the microphone)
     ];
 
@@ -27,15 +28,19 @@ public class ManifestTests
     private static XDocument Manifest() => XDocument.Load(RepoFile("src/Ferry.Android/AndroidManifest.xml"));
 
     [Fact]
-    public void The_manifest_has_no_camera_and_no_microphone_service_and_only_listed_permissions()
+    public void The_manifest_has_no_camera_or_microphone_service_and_only_listed_permissions()
     {
         var perms = Manifest().Descendants("uses-permission").Select(e => (string)e.Attribute(AndroidNs + "name")!).ToList();
         Assert.NotEmpty(perms);
         // RECORD_AUDIO is in the list for AudioPlaybackCapture only (never the microphone, and no microphone FGS type);
         // the microphone itself is never an audio source on the phone.
-        Assert.DoesNotContain(perms, p => p is "android.permission.CAMERA" or "android.permission.FOREGROUND_SERVICE_MICROPHONE"
+        Assert.DoesNotContain(perms, p => p is "android.permission.FOREGROUND_SERVICE_MICROPHONE"
             or "android.permission.FOREGROUND_SERVICE_CAMERA");
         Assert.All(perms, p => Assert.Contains(p, Allowed));
+        // CAMERA would otherwise make a camera a condition for installing Ferry.
+        var features = Manifest().Descendants("uses-feature").ToDictionary(e => (string)e.Attribute(AndroidNs + "name")!, e => (string?)e.Attribute(AndroidNs + "required"));
+        Assert.Equal("false", features["android.hardware.camera"]);
+        Assert.Equal("false", features["android.hardware.camera.autofocus"]);
     }
 
     [Fact]

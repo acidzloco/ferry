@@ -76,8 +76,55 @@ public sealed class FakeAudio : IAudioOutput
     public void Dispose() => Disposed = true;
 }
 
+/// <summary>A camera that shows what the test holds in front of it.</summary>
+public sealed class FakeCamera : IQrCamera
+{
+    private Action<CameraFrame>? _frame;
+    private Action<string>? _failed;
+    public bool Exists { get; set; } = true;
+    public bool Allowed { get; set; } = true;
+    public int Asked { get; private set; }
+    public int Starts { get; private set; }
+    public bool Running => _frame != null;
+    public Task<bool> AllowAsync() { Asked++; return Task.FromResult(Allowed); }
+    public IDisposable Start(Action<CameraFrame> frame, Action<string> failed)
+    {
+        Assert.False(Running);
+        (_frame, _failed) = (frame, failed);
+        Starts++;
+        return new Stopper(this);
+    }
+    public void Fail(string why) => _failed?.Invoke(why);
+    public void Show(CameraFrame frame) => _frame?.Invoke(frame);
+    /// <summary>The code as a landscape sensor sees it: turned, on a grey desk.</summary>
+    public static CameraFrame Frame(string text, int rotation = 90)
+    {
+        const int w = 1280, h = 720, square = 8;
+        var code = Ferry.App.Services.QrCode.Encode(text);
+        var n = code.GetLength(0);
+        var grey = new byte[w * h];
+        Array.Fill(grey, (byte)120);
+        var (left, top) = ((w - n * square) / 2, (h - n * square) / 2);
+        for (var y = -4 * square; y < (n + 4) * square; y++)
+            for (var x = -4 * square; x < (n + 4) * square; x++)
+            {
+                if (top + y is < 0 or >= h) continue;
+                var (r, c) = (Math.DivRem(y, square, out _), Math.DivRem(x, square, out _));
+                var dark = y >= 0 && x >= 0 && r < n && c < n && code[n - 1 - c, r];
+                grey[(top + y) * w + left + x] = dark ? (byte)25 : (byte)230;
+            }
+        return new CameraFrame(grey, w, h, rotation);
+    }
+    private sealed class Stopper(FakeCamera camera) : IDisposable
+    {
+        public void Dispose() => (camera._frame, camera._failed) = (null, null);
+    }
+}
+
 public sealed class FakePlatform : IPlatform, IDisposable
 {
+    public FakeCamera FakeCamera { get; } = new();
+    public IQrCamera Camera => FakeCamera;
     private readonly string _root = Path.Combine(Path.GetTempPath(), "ferry-mobile-" + Guid.NewGuid().ToString("N"));
     public FakePlatform()
     {

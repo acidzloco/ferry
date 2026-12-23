@@ -22,6 +22,7 @@ public sealed class PhoneHost : IAsyncDisposable
     private const int PassiveFirst = 40000;
     private const int PassiveLast = 40050;
 
+    private readonly UserStore _users;
     private readonly IPlatform _platform;
     private readonly AppPaths _paths;
     private readonly ILog _log;
@@ -34,13 +35,14 @@ public sealed class PhoneHost : IAsyncDisposable
     private SystemAdapterLookup? _adapters;
     private X509Certificate2? _certificate;
 
-    public PhoneHost(IPlatform platform, AppPaths paths, ILog log, Func<string> deviceName, TimeProvider? time = null,
+    public PhoneHost(IPlatform platform, AppPaths paths, ILog log, Func<string> deviceName, UserStore users, TimeProvider? time = null,
         int port = DefaultPort)
     {
         _platform = platform;
         _paths = paths;
         _log = log;
         _deviceName = deviceName;
+        _users = users;
         _time = time ?? TimeProvider.System;
         _port = port;
     }
@@ -133,12 +135,14 @@ public sealed class PhoneHost : IAsyncDisposable
             Fail("Could not load the phone's server certificate: " + e.Message);
             return false;
         }
-        var users = new UserStore(_paths.Users);
-        foreach (var other in users.Users.Where(u => !string.Equals(u.Name, user.Trim(), StringComparison.OrdinalIgnoreCase)).Select(u => u.Name).ToList())
-            users.Remove(other);
+        // One account of the owner's, next to those of paired devices, which follow the shared folder.
+        foreach (var other in _users.Users.Where(u => u.DeviceId == null && !string.Equals(u.Name, user.Trim(), StringComparison.OrdinalIgnoreCase)).Select(u => u.Name).ToList())
+            _users.Remove(other);
         try
         {
-            users.AddOrUpdate(user.Trim(), password, root, readOnly: false);
+            _users.AddOrUpdate(user.Trim(), password, root, readOnly: false);
+            foreach (var paired in _users.Users.Where(u => u.DeviceId != null && u.RootPath != root))
+                _users.PutForDevice(paired.DeviceId!, paired with { RootPath = root });
         }
         catch (ArgumentException e)
         {
@@ -157,7 +161,7 @@ public sealed class PhoneHost : IAsyncDisposable
             WriteLog = new WriteLog(_paths.ServerWrites),
             FileSystem = fs,
         };
-        var server = new FtpServer(options, users, _certificate);
+        var server = new FtpServer(options, _users, _certificate);
         server.SessionChanged += _ => Changed?.Invoke();
         try
         {

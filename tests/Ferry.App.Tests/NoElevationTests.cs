@@ -23,6 +23,7 @@ public class NoElevationTests
     {
         // Downloaded or received files are never opened or run. The one elevation starts Ferry itself with a fixed switch.
         var firewall = Path.Combine("Ferry.Desktop", "WindowsFirewall.cs");
+        var tailscale = Path.Combine("Ferry.App", "Services", "TailscalePeers.cs");
         var root = Path.Combine(ThemeTests.RepoRoot(), "src");
         var starts = new List<string>();
         foreach (var file in Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories))
@@ -34,6 +35,13 @@ public class NoElevationTests
             {
                 Assert.Single(Regex.Matches(text, @"Process\.Start\("));
                 Assert.Contains("Process.Start(new ProcessStartInfo(program, AllowSwitch) { UseShellExecute = true, Verb = \"runas\" })", text);
+                continue;
+            }
+            if (rel == tailscale)
+            {
+                Assert.Single(Regex.Matches(text, @"Process\.Start\("));
+                Assert.DoesNotMatch(new Regex(@"""runas""", RegexOptions.IgnoreCase), text);
+                Assert.Contains("UseShellExecute = false", text);
                 continue;
             }
             Assert.DoesNotMatch(new Regex(@"""runas""", RegexOptions.IgnoreCase), text);

@@ -744,7 +744,21 @@ public sealed class ScreenServer
                     .Select(m => m with { Name = m.Name.Length > ScreenProtocol.MaxMonitorName ? m.Name[..ScreenProtocol.MaxMonitorName] : m.Name })
                     .ToArray()
                 : [];
-            return new MonitorList(entries, _shownScope.MonitorIndex ?? -1, can);
+            int? fx = null, fy = null, fw = null, fh = null;
+            if (can && _shownScope.MonitorIndex == null && entries.Length > 0 && entries.All(m => m.Width > 0 && m.Height > 0))
+            {
+                fx = entries.Min(m => m.X);
+                fy = entries.Min(m => m.Y);
+                fw = entries.Max(m => m.X + m.Width) - fx.Value;
+                fh = entries.Max(m => m.Y + m.Height) - fy.Value;
+            }
+            return new MonitorList(entries, _shownScope.MonitorIndex ?? -1, can)
+            {
+                FrameX = fx,
+                FrameY = fy,
+                FrameWidth = fw,
+                FrameHeight = fh,
+            };
         }
 
         /// <summary>The host changed its scope or the "viewer may choose" setting.</summary>

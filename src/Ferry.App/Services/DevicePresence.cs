@@ -95,6 +95,7 @@ public sealed class DevicePresence(Func<IReadOnlyList<Site>> sites, Func<Guid, b
     private async Task CheckAsync(Site site)
     {
         var (host, port) = (site.ProfileWithoutSecret.Host, site.ProfileWithoutSecret.Port);
+        var screenPort = SiteKinds.HasScreen(site.Kind) && site.ScreenPort > 0 && site.ScreenPort != port ? site.ScreenPort : (int?)null;
         var alive = false;
         var others = new List<Task<bool>>();
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(_life.Token);
@@ -102,13 +103,19 @@ public sealed class DevicePresence(Func<IReadOnlyList<Site>> sites, Func<Guid, b
         try
         {
             foreach (var other in site.OtherHosts ?? []) // a paired device: home and Tailscale, any one will do
-                if (IPAddress.TryParse(other, out var o) && NetworkClassifier.IsLan(o)) others.Add(_probe(other, port, limit.Token));
+                if (IPAddress.TryParse(other, out var o) && NetworkClassifier.IsLan(o))
+                {
+                    others.Add(_probe(other, port, limit.Token));
+                    if (screenPort is { } sp) others.Add(_probe(other, sp, limit.Token));
+                }
             var addresses = IPAddress.TryParse(host, out var ip) ? [ip] : await _resolve(host, limit.Token);
             if (addresses.Length > 0)
             {
                 // Every address must be local, and the checked address is the one connected to (a name could change).
                 if (!addresses.All(NetworkClassifier.IsLan)) return;
                 alive = await _probe(addresses[0].ToString(), port, limit.Token);
+                if (!alive && screenPort is { } sp)
+                    others.Add(_probe(addresses[0].ToString(), sp, limit.Token));
             }
             alive |= (await Task.WhenAll(others)).Any(a => a);
         }

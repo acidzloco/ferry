@@ -26,6 +26,7 @@ public sealed partial class MapViewModel : ObservableObject
     private readonly Func<IReadOnlyList<LiveTransfer>> _live;
     private readonly Func<IReadOnlyList<SessionInfo>> _sessions;
     private readonly Func<Guid, Presence> _presence;
+    private readonly Func<IReadOnlyList<(Guid Id, string Name, SiteKind Kind, bool Online)>>? _extra;
     private IReadOnlyDictionary<Guid, int> _slots;
     private readonly OverviewMapStore? _store;
     private Dictionary<Guid, DeviceActivity> _activity = [];
@@ -34,7 +35,7 @@ public sealed partial class MapViewModel : ObservableObject
     /// <param name="store">The owner's map: ports the devices had last time and moved ports. New ports are kept there.</param>
     public MapViewModel(string thisName, bool phone, Func<IReadOnlyList<Site>> sites, Func<IReadOnlyList<LiveTransfer>> live,
         Func<IReadOnlyList<SessionInfo>> sessions, Func<Guid, Presence> presence, ITicker ticker,
-        OverviewMapStore? store = null)
+        OverviewMapStore? store = null, Func<IReadOnlyList<(Guid Id, string Name, SiteKind Kind, bool Online)>>? extra = null)
     {
         _thisName = thisName;
         _phone = phone;
@@ -42,6 +43,7 @@ public sealed partial class MapViewModel : ObservableObject
         _live = live;
         _sessions = sessions;
         _presence = presence;
+        _extra = extra;
         _store = store;
         _slots = store?.Slots ?? new Dictionary<Guid, int>();
         ticker.Tick += Refresh;
@@ -73,9 +75,10 @@ public sealed partial class MapViewModel : ObservableObject
     public void Refresh()
     {
         var sites = _sites();
+        var extra = _extra?.Invoke() ?? [];
         var live = _live();
         var known = sites.Select(s => s.Id).ToHashSet();
-        var slots = MapLayout.Assign([.. sites.Select(s => s.Id)], _slots, _phone);
+        var slots = MapLayout.Assign([.. sites.Select(s => s.Id), .. extra.Select(e => e.Id)], _slots, _phone);
         if (slots.Count != _slots.Count || slots.Any(s => !_slots.TryGetValue(s.Key, out var v) || v != s.Value)) _slots = slots;
         if (_store != null && !ReferenceEquals(_slots, _keptSlots))
         {
@@ -91,6 +94,12 @@ public sealed partial class MapViewModel : ObservableObject
                 {
                     SiteKind.PC => DeviceLook.Pc, SiteKind.PS5 => DeviceLook.Ps5, SiteKind.Phone => DeviceLook.Phone, _ => DeviceLook.Other,
                 }, _presence(s.Id) == Presence.Connected));
+        foreach (var e in extra)
+            if (_slots.ContainsKey(e.Id))
+                ports.Add(Port(e.Id, e.Name, e.Kind switch
+                {
+                    SiteKind.PC => DeviceLook.Pc, SiteKind.PS5 => DeviceLook.Ps5, SiteKind.Phone => DeviceLook.Phone, _ => DeviceLook.Other,
+                }, e.Online));
 
         var ferries = live.Where(t => t.State == TransferState.Running && t.Site is { } id && known.Contains(id))
             .Select(t => new MapFerry(t.Id, t.Upload ? Guid.Empty : t.Site!.Value, t.Upload ? t.Site!.Value : Guid.Empty,

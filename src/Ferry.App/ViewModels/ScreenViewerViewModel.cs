@@ -67,14 +67,18 @@ public sealed partial class ScreenViewerViewModel : ObservableObject, IAsyncDisp
     private readonly HashSet<(int Vk, bool Extended)> _keysDown = []; // Enter and numpad Enter are different keys
     private readonly HashSet<MouseButton> _buttonsDown = [];
     private bool _pointerInside;
+    private readonly bool _preferNormalizedGrid;
+    private bool _gridInitialized;
+    private NormalizedGridTile? _activeGridTile;
     public const int SelectDebounceMs = 500;
 
     public ScreenViewerViewModel(ScreenViewerTarget target, Func<string?, IScreenConnection> connect, Func<IScreenDecoder> createDecoder,
         IDialogService dialogs, IUiDispatcher ui, Action<string> savePin, TimeProvider? time = null,
         Action<bool>? saveMuted = null, Func<IAudioOutput>? createAudio = null, ILog? log = null, Action<int>? saveVolume = null,
-        Action<DecodedFrame>? keepLast = null)
+        Action<DecodedFrame>? keepLast = null, bool preferNormalizedGrid = false)
     {
         _keepLast = keepLast;
+        _preferNormalizedGrid = preferNormalizedGrid;
         _target = target;
         _connect = connect;
         _createDecoder = createDecoder;
@@ -179,7 +183,54 @@ public sealed partial class ScreenViewerViewModel : ObservableObject, IAsyncDisp
     [ObservableProperty] public partial int SelectedMonitorChoice { get; set; }
 
     /// <summary>The host lets this viewer pick a monitor.</summary>
-    [ObservableProperty] public partial bool HasMonitorPicker { get; private set; }
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanReturnToAllMonitors))]
+    public partial bool HasMonitorPicker { get; private set; }
+
+    /// <summary>The latest monitor list metadata from the host (null when not offered).</summary>
+    public MonitorList? CurrentMonitorList { get; private set; }
+
+    /// <summary>Normalized grid mode is active for All monitors.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(LayoutToggleText))]
+    public partial bool IsNormalizedGrid { get; set; }
+
+    /// <summary>True when All monitors is active with 2+ monitors and virtual-desktop bounds metadata.</summary>
+    [ObservableProperty] public partial bool CanUseNormalizedGrid { get; private set; }
+
+    public string LayoutToggleText => IsNormalizedGrid ? "True layout" : "Normalized grid";
+    public bool CanReturnToAllMonitors => HasMonitorPicker && SelectedMonitorChoice != 0;
+
+    /// <summary>Clockwise rotation applied to the viewer picture on PC (0, 90, 180, 270).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(RotationText))]
+    public partial int RotationDegrees { get; set; }
+
+    public string RotationText => RotationDegrees == 0 ? "Rotate" : $"Rotate {RotationDegrees}°";
+
+    public event Action? MonitorsLayoutChanged;
+
+    [RelayCommand]
+    private void ToggleNormalizedGrid()
+    {
+        if (CanUseNormalizedGrid) IsNormalizedGrid = !IsNormalizedGrid;
+    }
+
+    [RelayCommand]
+    private void ReturnToAllMonitors()
+    {
+        if (HasMonitorPicker) SelectedMonitorChoice = 0;
+    }
+
+    [RelayCommand]
+    private void Rotate() => RotationDegrees = (RotationDegrees + 90) % 360;
+
+    public void FocusMonitor(int monitorIndex)
+    {
+        if (!HasMonitorPicker) return;
+        var idx = Array.IndexOf(_choiceIndexes, monitorIndex);
+        if (idx > 0) SelectedMonitorChoice = idx;
+    }
 
     /// <summary>The host allows control for this session.</summary>
     [ObservableProperty] public partial bool IsControlAllowed { get; private set; }
@@ -490,6 +541,7 @@ public sealed partial class ScreenViewerViewModel : ObservableObject, IAsyncDisp
         // The host is not trusted to send a sane list: no list, null entries, too many.
         var monitors = (list.Monitors ?? []).Where(m => m != null).Take(ScreenProtocol.MaxMonitors).ToArray();
         var choose = list.CanChoose && monitors.Length > 0;
+        CurrentMonitorList = list;
         _choiceIndexes = [-1, .. monitors.Select(m => m.Index)];
         _syncingChoice = true;
         try
@@ -499,10 +551,19 @@ public sealed partial class ScreenViewerViewModel : ObservableObject, IAsyncDisp
         }
         finally { _syncingChoice = false; }
         HasMonitorPicker = choose;
+        CanUseNormalizedGrid = list.Selected == -1 && list.FrameWidth > 0 && list.FrameHeight > 0 && monitors.Length > 1;
+        if (CanUseNormalizedGrid && !_gridInitialized && _preferNormalizedGrid)
+        {
+            IsNormalizedGrid = true;
+            _gridInitialized = true;
+        }
+        OnPropertyChanged(nameof(CanReturnToAllMonitors));
+        MonitorsLayoutChanged?.Invoke();
     }
 
     partial void OnSelectedMonitorChoiceChanged(int value)
     {
+        OnPropertyChanged(nameof(CanReturnToAllMonitors));
         if (_syncingChoice || value < 0 || value >= _choiceIndexes.Length || _connection is null) return;
         _pendingSelect = _choiceIndexes[value];
         if (_selectScheduled) return; // the scheduled send picks up the latest choice
@@ -565,14 +626,67 @@ public sealed partial class ScreenViewerViewModel : ObservableObject, IAsyncDisp
         MouseButton button = MouseButton.Left, int delta = 0)
     {
         if (!IsControlAllowed || _input is not { } input) return false;
-        var inside = ViewportMap.ToPicture(x, y, boxW, boxH, PictureWidth, PictureHeight);
+
+        if (IsNormalizedGrid && CanUseNormalizedGrid
+            && NormalizedGridLayout.Compute(CurrentMonitorList, boxW, boxH, PictureWidth, PictureHeight) is { } grid)
+        {
+            var hit = grid.ToPicture(x, y);
+            switch (action)
+            {
+                case PointerAction.Move:
+                    if (_buttonsDown.Count > 0 && _activeGridTile != null)
+                    {
+                        var (cx, cy) = grid.ToPictureClamped(x, y, _activeGridTile);
+                        input.Move(cx, cy);
+                        return true;
+                    }
+                    if (hit is not { } p)
+                    {
+                        PointerLeft();
+                        return false;
+                    }
+                    _pointerInside = true;
+                    input.Move(p.X, p.Y);
+                    return true;
+                case PointerAction.Down:
+                    if (hit is not { } d) return false;
+                    _pointerInside = true;
+                    _activeGridTile = d.Tile;
+                    _buttonsDown.Add(button);
+                    input.Post(new Pointer(PointerAction.Down, d.X, d.Y, button, 0));
+                    return true;
+                case PointerAction.Up:
+                    if (!_buttonsDown.Remove(button)) return false;
+                    var (ux, uy) = _activeGridTile != null
+                        ? grid.ToPictureClamped(x, y, _activeGridTile)
+                        : hit is { } u ? (u.X, u.Y) : (0, 0);
+                    if (_buttonsDown.Count == 0) _activeGridTile = null;
+                    input.Post(new Pointer(PointerAction.Up, ux, uy, button, 0));
+                    return true;
+                default:
+                    if (hit is not { } wpt || delta == 0) return false;
+                    input.Post(new Pointer(action, wpt.X, wpt.Y, button, delta));
+                    return true;
+            }
+        }
+
+        var (effW, effH) = RotationDegrees is 90 or 270 ? (PictureHeight, PictureWidth) : (PictureWidth, PictureHeight);
+        var inside = ViewportMap.ToPicture(x, y, boxW, boxH, effW, effH);
+        (int X, int Y) Unrotate(int rx, int ry) => RotationDegrees switch
+        {
+            90 => (ry, ScreenProtocol.MaxCoordinate - rx),
+            180 => (ScreenProtocol.MaxCoordinate - rx, ScreenProtocol.MaxCoordinate - ry),
+            270 => (ScreenProtocol.MaxCoordinate - ry, rx),
+            _ => (rx, ry),
+        };
         switch (action)
         {
             case PointerAction.Move:
                 if (_buttonsDown.Count > 0)
                 {
-                    var (cx, cy) = ViewportMap.ToPictureClamped(x, y, boxW, boxH, PictureWidth, PictureHeight);
-                    input.Move(cx, cy);
+                    var (cx, cy) = ViewportMap.ToPictureClamped(x, y, boxW, boxH, effW, effH);
+                    var (ux, uy) = Unrotate(cx, cy);
+                    input.Move(ux, uy);
                     return true;
                 }
                 if (inside is not { } p)
@@ -581,22 +695,26 @@ public sealed partial class ScreenViewerViewModel : ObservableObject, IAsyncDisp
                     return false;
                 }
                 _pointerInside = true;
-                input.Move(p.X, p.Y);
+                var (mx, my) = Unrotate(p.X, p.Y);
+                input.Move(mx, my);
                 return true;
             case PointerAction.Down:
                 if (inside is not { } d) return false;
                 _pointerInside = true;
                 _buttonsDown.Add(button);
-                input.Post(new Pointer(PointerAction.Down, d.X, d.Y, button, 0));
+                var (dx, dy) = Unrotate(d.X, d.Y);
+                input.Post(new Pointer(PointerAction.Down, dx, dy, button, 0));
                 return true;
             case PointerAction.Up:
                 if (!_buttonsDown.Remove(button)) return false;
-                var (ux, uy) = ViewportMap.ToPictureClamped(x, y, boxW, boxH, PictureWidth, PictureHeight);
-                input.Post(new Pointer(PointerAction.Up, ux, uy, button, 0));
+                var (upx, upy) = ViewportMap.ToPictureClamped(x, y, boxW, boxH, effW, effH);
+                var (rux, ruy) = Unrotate(upx, upy);
+                input.Post(new Pointer(PointerAction.Up, rux, ruy, button, 0));
                 return true;
             default: // wheels
                 if (inside is not { } wpt || delta == 0) return false;
-                input.Post(new Pointer(action, wpt.X, wpt.Y, button, delta));
+                var (wx, wy) = Unrotate(wpt.X, wpt.Y);
+                input.Post(new Pointer(action, wx, wy, button, delta));
                 return true;
         }
     }

@@ -116,7 +116,7 @@ public sealed class AppServices
                 new PairedDevicesViewModel(pairing, dialogs, ui)),
             screenVm,
             m => new OverviewViewModel(m, launcher ?? NoAppLauncher.Instance, machineInfo, ui, () => settings, Save, ticker, discovery, presenceProbe, time, sender.SendAsync, lastScreens,
-                new OverviewMapStore(paths), dialogs),
+                new OverviewMapStore(paths), dialogs, pairing.Paired, new TailscalePeers()),
             push, ai.IsAvailable ? ai : null);
         var sitesVm = main.Sites!;
         void ByHand()

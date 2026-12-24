@@ -56,6 +56,15 @@ public sealed class PairedDevices
         Changed?.Invoke();
     }
 
+    /// <summary>Renames a paired device in paired.json.</summary>
+    public void Rename(string deviceId, string newName)
+    {
+        var clean = newName.Trim();
+        if (clean.Length == 0) return;
+        if (Find(deviceId) is not { } existing || existing.Name == clean) return;
+        Put(deviceId, existing with { Name = clean });
+    }
+
     /// <summary>Takes back everything it was given here; its running file and screen sessions end now.</summary>
     public void Remove(string deviceId)
     {

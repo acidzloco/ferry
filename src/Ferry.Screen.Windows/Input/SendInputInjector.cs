@@ -41,7 +41,7 @@ public static class WindowsMonitors
         {
             var primary = m.Rect.X == 0 && m.Rect.Y == 0;
             return new MonitorEntry(m.Index, $"Monitor {m.Index + 1} — {m.Rect.Width}×{m.Rect.Height}{(primary ? " (main)" : "")}",
-                m.Rect.Width, m.Rect.Height, primary);
+                m.Rect.Width, m.Rect.Height, primary, m.Rect.X, m.Rect.Y);
         }).ToList();
 
     /// <summary>Where a scope lies on the Windows desktop; null if that monitor is gone.</summary>

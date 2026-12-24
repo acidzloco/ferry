@@ -192,6 +192,25 @@ public class FerryMapControlTests
         Assert.Equal([1], FerryMapControl.PlaceLabels([(above, below)], [above]));
     }
 
+    [AvaloniaFact]
+    public void Idle_ferry_bobs_when_disconnected_and_sails_when_connected()
+    {
+        var (window, map) = Show(Idle());
+        Assert.False(map.IsRunning);
+        map.ShowIdleFerry = true;
+        Assert.True(map.IsRunning);
+        var t0 = Shot(window);
+        map.Step(TimeSpan.FromMilliseconds(400));
+        Assert.NotEqual(t0, Shot(window));
+
+        var peer = Guid.NewGuid();
+        map.Scene = new MapScene([.. Ports[..1], Port(peer, "iPhone", 1, online: true)], [], []);
+        map.Step(TimeSpan.FromMilliseconds(500));
+        var sailing = Shot(window);
+        Assert.NotEqual(t0, sailing);
+        window.Close();
+    }
+
     /// <summary>FERRY_SCREENSHOTS=folder writes the map in both themes and both shapes, to look at.</summary>
     [AvaloniaFact]
     public void Screenshots()

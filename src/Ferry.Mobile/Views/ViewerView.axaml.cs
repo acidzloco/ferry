@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -25,6 +26,7 @@ public partial class ViewerView : UserControl
             _lastTouch = (x, y, w, h);
             _vm?.PointerInput(action, x, y, w, h, btn);
         };
+        Picture.TileDoubleTapped += idx => _vm?.FocusMonitor(idx);
         RightClickButton.Click += (_, _) => SendRightClick();
         KeyboardButton.Click += (_, _) => ToggleKeyboard();
         KeyWinButton.Click += (_, _) => TapVk(0x5B, extended: true);
@@ -39,10 +41,34 @@ public partial class ViewerView : UserControl
 
     private void Attach(ScreenViewerViewModel? vm)
     {
-        if (_vm != null) _vm.FrameReady -= Show;
+        if (_vm != null)
+        {
+            _vm.FrameReady -= Show;
+            _vm.PropertyChanged -= OnVmPropertyChanged;
+            _vm.MonitorsLayoutChanged -= SyncGrid;
+        }
         _vm = vm;
-        if (vm != null) vm.FrameReady += Show;
+        if (vm != null)
+        {
+            vm.FrameReady += Show;
+            vm.PropertyChanged += OnVmPropertyChanged;
+            vm.MonitorsLayoutChanged += SyncGrid;
+        }
         if (vm is not { IsControlAllowed: true }) TouchKeyboardBar.IsVisible = false;
+        SyncGrid();
+    }
+
+    private void OnVmPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(ScreenViewerViewModel.IsNormalizedGrid) or nameof(ScreenViewerViewModel.CanUseNormalizedGrid))
+            SyncGrid();
+    }
+
+    private void SyncGrid()
+    {
+        Picture.NormalizedGrid = _vm is { IsNormalizedGrid: true, CanUseNormalizedGrid: true };
+        Picture.MonitorList = _vm?.CurrentMonitorList;
+        Picture.InvalidateVisual();
     }
 
     private void Show(DecodedFrame frame) => Picture.Show(frame);

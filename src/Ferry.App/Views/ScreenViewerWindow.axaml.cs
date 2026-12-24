@@ -1,8 +1,10 @@
+using System.ComponentModel;
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Ferry.App.Services;
@@ -18,15 +20,20 @@ public partial class ScreenViewerWindow : Window
 {
     private ScreenViewerViewModel? _vm;
     private WriteableBitmap? _bitmap;
+    private DecodedFrame? _lastFrame;
+    private readonly GridTileView _gridView = new();
 
     public ScreenViewerWindow()
     {
         InitializeComponent();
+        _gridView.IsVisible = false;
+        PictureHost.Children.Insert(1, _gridView);
         DataContextChanged += (_, _) => Attach(DataContext as ScreenViewerViewModel);
         PictureHost.PointerMoved += OnPointerMoved;
         PictureHost.PointerPressed += OnPointerPressed;
         PictureHost.PointerReleased += OnPointerReleased;
         PictureHost.PointerWheelChanged += OnWheel;
+        PictureHost.DoubleTapped += OnDoubleTapped;
         PictureHost.PointerExited += (_, _) => _vm?.PointerLeft();
         SoundLevelSlider.DoubleTapped += (_, _) => _vm?.ResetSoundLevelCommand.Execute(null);
         // Tunnel: the header's buttons never see a key that went to the host.
@@ -47,12 +54,48 @@ public partial class ScreenViewerWindow : Window
         {
             _vm.FrameReady -= Show;
             _vm.CloseRequested -= Close;
+            _vm.PropertyChanged -= OnVmPropertyChanged;
+            _vm.MonitorsLayoutChanged -= SyncGridMode;
         }
         _vm = vm;
         if (vm != null)
         {
             vm.FrameReady += Show;
             vm.CloseRequested += Close;
+            vm.PropertyChanged += OnVmPropertyChanged;
+            vm.MonitorsLayoutChanged += SyncGridMode;
+        }
+        SyncGridMode();
+    }
+
+    private void OnVmPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(ScreenViewerViewModel.IsNormalizedGrid) or nameof(ScreenViewerViewModel.CanUseNormalizedGrid))
+            SyncGridMode();
+        else if (e.PropertyName == nameof(ScreenViewerViewModel.RotationDegrees) && _lastFrame is { } last)
+            Show(last);
+    }
+
+    private void SyncGridMode()
+    {
+        var gridOn = _vm is { IsNormalizedGrid: true, CanUseNormalizedGrid: true };
+        Picture.IsVisible = !gridOn;
+        _gridView.IsVisible = gridOn;
+        _gridView.MonitorList = _vm?.CurrentMonitorList;
+        _gridView.InvalidateVisual();
+    }
+
+    private void OnDoubleTapped(object? sender, TappedEventArgs e)
+    {
+        if (_vm is not { IsNormalizedGrid: true, CanUseNormalizedGrid: true, HasMonitorPicker: true } vm) return;
+        if (vm.IsControlAllowed) return; // when forwarding input, double-click belongs to the host
+        var p = e.GetPosition(PictureHost);
+        var layout = NormalizedGridLayout.Compute(vm.CurrentMonitorList, PictureHost.Bounds.Width, PictureHost.Bounds.Height,
+            vm.PictureWidth, vm.PictureHeight);
+        if (layout?.HitTest(p.X, p.Y) is { } tile)
+        {
+            vm.FocusMonitor(tile.Monitor.Index);
+            e.Handled = true;
         }
     }
 
@@ -120,17 +163,81 @@ public partial class ScreenViewerWindow : Window
 
     private void Show(DecodedFrame frame)
     {
-        if (_bitmap == null || _bitmap.PixelSize.Width != frame.Width || _bitmap.PixelSize.Height != frame.Height)
+        _lastFrame = frame;
+        var rot = _vm is { IsNormalizedGrid: true, CanUseNormalizedGrid: true } ? 0 : (_vm?.RotationDegrees ?? 0);
+        var (w, h) = rot is 90 or 270 ? (frame.Height, frame.Width) : (frame.Width, frame.Height);
+        if (_bitmap == null || _bitmap.PixelSize.Width != w || _bitmap.PixelSize.Height != h)
         {
-            _bitmap = new WriteableBitmap(new PixelSize(frame.Width, frame.Height), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Opaque);
+            _bitmap = new WriteableBitmap(new PixelSize(w, h), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Opaque);
             Picture.Source = _bitmap;
+            _gridView.Bitmap = _bitmap;
         }
         using (var fb = _bitmap.Lock())
         {
-            var row = frame.Width * 4;
-            for (var y = 0; y < frame.Height; y++)
-                Marshal.Copy(frame.Bgra, y * row, fb.Address + y * fb.RowBytes, row);
+            if (rot == 0)
+            {
+                var row = frame.Width * 4;
+                for (var y = 0; y < frame.Height; y++)
+                    Marshal.Copy(frame.Bgra, y * row, fb.Address + y * fb.RowBytes, row);
+            }
+            else
+            {
+                CopyRotated(frame.Bgra, frame.Width, frame.Height, fb.Address, fb.RowBytes, rot);
+            }
         }
         Picture.InvalidateVisual();
+        if (_gridView.IsVisible) _gridView.InvalidateVisual();
+    }
+
+    private static void CopyRotated(byte[] srcBytes, int sw, int sh, IntPtr dstPtr, int dstStrideBytes, int rot)
+    {
+        var dstStride = dstStrideBytes / 4;
+        var src = MemoryMarshal.Cast<byte, uint>(srcBytes.AsSpan());
+        var dstLen = dstStride * (rot is 90 or 270 ? sw : sh);
+        var buf = new uint[dstLen];
+        if (rot == 90)
+        {
+            for (var y = 0; y < sh; y++)
+                for (var x = 0; x < sw; x++)
+                    buf[x * dstStride + (sh - 1 - y)] = src[y * sw + x];
+        }
+        else if (rot == 180)
+        {
+            for (var y = 0; y < sh; y++)
+                for (var x = 0; x < sw; x++)
+                    buf[(sh - 1 - y) * dstStride + (sw - 1 - x)] = src[y * sw + x];
+        }
+        else if (rot == 270)
+        {
+            for (var y = 0; y < sh; y++)
+                for (var x = 0; x < sw; x++)
+                    buf[(sw - 1 - x) * dstStride + y] = src[y * sw + x];
+        }
+        Marshal.Copy(MemoryMarshal.Cast<uint, int>(buf).ToArray(), 0, dstPtr, dstLen);
+    }
+
+    private sealed class GridTileView : Control
+    {
+        private static readonly Pen TileBorder = new(new SolidColorBrush(Color.FromArgb(90, 255, 255, 255)), 1);
+        public WriteableBitmap? Bitmap { get; set; }
+        public MonitorList? MonitorList { get; set; }
+
+        public override void Render(DrawingContext context)
+        {
+            context.FillRectangle(Brushes.Black, new Rect(Bounds.Size));
+            if (Bitmap == null || MonitorList == null) return;
+            var layout = NormalizedGridLayout.Compute(MonitorList, Bounds.Width, Bounds.Height, Bitmap.PixelSize.Width, Bitmap.PixelSize.Height);
+            if (layout == null) return;
+            using (context.PushRenderOptions(new RenderOptions { BitmapInterpolationMode = BitmapInterpolationMode.HighQuality }))
+            {
+                foreach (var tile in layout.Tiles)
+                {
+                    var src = new Rect(tile.Source.X, tile.Source.Y, tile.Source.Width, tile.Source.Height);
+                    var dst = new Rect(tile.Dest.X, tile.Dest.Y, tile.Dest.Width, tile.Dest.Height);
+                    context.DrawImage(Bitmap, src, dst);
+                    context.DrawRectangle(null, TileBorder, dst);
+                }
+            }
+        }
     }
 }

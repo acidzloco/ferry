@@ -25,6 +25,8 @@ public sealed class FerryMapControl : Control
         AvaloniaProperty.Register<FerryMapControl, int>(nameof(FrameRate), 30);
     public static readonly StyledProperty<bool> ShowNamesProperty =
         AvaloniaProperty.Register<FerryMapControl, bool>(nameof(ShowNames), true);
+    public static readonly StyledProperty<bool> ShowIdleFerryProperty =
+        AvaloniaProperty.Register<FerryMapControl, bool>(nameof(ShowIdleFerry));
 
     private const double RingSeconds = 1.4;
     private const double EasePerSecond = 4;
@@ -42,13 +44,14 @@ public sealed class FerryMapControl : Control
 
     static FerryMapControl()
     {
-        AffectsRender<FerryMapControl>(SceneProperty, BackdropProperty, FitWidthModeProperty, ShowNamesProperty);
+        AffectsRender<FerryMapControl>(SceneProperty, BackdropProperty, FitWidthModeProperty, ShowNamesProperty, ShowIdleFerryProperty);
     }
 
     public FerryMapControl()
     {
         ClipToBounds = true;
         ActualThemeVariantChanged += (_, _) => InvalidateVisual();
+        EffectiveViewportChanged += (_, _) => UpdateTimer();
     }
 
     public MapScene Scene { get => GetValue(SceneProperty); set => SetValue(SceneProperty, value); }
@@ -61,6 +64,8 @@ public sealed class FerryMapControl : Control
     public int FrameRate { get => GetValue(FrameRateProperty); set => SetValue(FrameRateProperty, value); }
     /// <summary>Port and region names. Off: only the gold port's name.</summary>
     public bool ShowNames { get => GetValue(ShowNamesProperty); set => SetValue(ShowNamesProperty, value); }
+    /// <summary>When true and no transfer is running, show an anchored ferry bobbing on the waves (or sailing to a connected port).</summary>
+    public bool ShowIdleFerry { get => GetValue(ShowIdleFerryProperty); set => SetValue(ShowIdleFerryProperty, value); }
 
     /// <summary>How map space lies in this control now.</summary>
     public MapView View => FitWidthMode ? MapLayout.FitWidth(Bounds.Width, Bounds.Height) : MapLayout.Cover(Bounds.Width, Bounds.Height);
@@ -77,7 +82,7 @@ public sealed class FerryMapControl : Control
         if (change.Property == SceneProperty) OnScene(change.GetOldValue<MapScene>(), change.GetNewValue<MapScene>());
         if (change.Property == BoundsProperty || change.Property == FitWidthModeProperty) ViewChanged?.Invoke();
         if (change.Property == SceneProperty || change.Property == AnimateProperty || change.Property == IsVisibleProperty
-            || change.Property == FrameRateProperty) UpdateTimer();
+            || change.Property == FrameRateProperty || change.Property == ShowIdleFerryProperty) UpdateTimer();
     }
 
     private void OnScene(MapScene old, MapScene now)
@@ -123,7 +128,8 @@ public sealed class FerryMapControl : Control
     }
 
     private bool NeedsFrames => Animate && TopLevel.GetTopLevel(this) != null && IsEffectivelyVisible
-        && _window is not { WindowState: WindowState.Minimized } && (Scene.Ferries.Count > 0 || _rings.Count > 0);
+        && _window is not { WindowState: WindowState.Minimized }
+        && (Scene.Ferries.Count > 0 || _rings.Count > 0 || (ShowIdleFerry && Scene.Ports.Any(p => p.IsThisDevice)));
 
     private void UpdateTimer()
     {
@@ -139,7 +145,7 @@ public sealed class FerryMapControl : Control
             return;
         }
         _lastTick = Environment.TickCount64;
-        _timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = interval };
+        _timer = new DispatcherTimer(DispatcherPriority.Render) { Interval = interval };
         _timer.Tick += OnTick;
         _timer.Start();
     }
@@ -241,6 +247,42 @@ public sealed class FerryMapControl : Control
             DrawShip(ctx, s.At, s.Turn, s.Dir, 0.42 * k);
             taken.Add(new Rect(s.At.X - 28 * k, s.At.Y - 22 * k, 56 * k, 28 * k));
         }
+        if (ShowIdleFerry && ships.Count == 0 && Scene.Ports.FirstOrDefault(p => p.IsThisDevice) is { } home)
+        {
+            var others = Scene.Ports.Where(p => !p.IsThisDevice).ToList();
+            if (others.Count == 0)
+            {
+                DrawCannonShip(ctx, home.At, 0, k);
+            }
+            else
+            {
+                var onlineCount = others.Count(p => p.IsOnline);
+                var onlineIdx = 0;
+                var offlineIdx = 0;
+                var step = Math.PI * 2.0 / Math.Max(2, onlineCount);
+                foreach (var target in others)
+                {
+                    if (target.IsOnline)
+                    {
+                        var phase = _clock * 0.65 + onlineIdx * step;
+                        var t = Animate ? 0.5 - 0.5 * Math.Cos(phase) : 0.5;
+                        var goingOut = !Animate || Math.Sin(phase) >= 0;
+                        var routeDir = target.At.X >= home.At.X ? 1 : -1;
+                        var bob = Animate ? Math.Sin(_clock * 2.1 + onlineIdx * 1.3) : 0;
+                        var at = P(MapLayout.At(home.At, target.At, t)) + new Vector(0, bob * 2.0 * k);
+                        var dir = goingOut ? routeDir : -routeDir;
+                        DrawShip(ctx, at, bob * 0.06, dir, 0.38 * k, pirateFlag: true);
+                        taken.Add(new Rect(at.X - 28 * k, at.Y - 22 * k, 56 * k, 28 * k));
+                        onlineIdx++;
+                    }
+                    else
+                    {
+                        DrawCannonShip(ctx, target.At, offlineIdx, k);
+                        offlineIdx++;
+                    }
+                }
+            }
+        }
         var spots = ships.Select(s => (Keep(new Rect(s.At.X - s.Label.Width / 2, s.At.Y - 24 * k - s.Label.Height, s.Label.Width, s.Label.Height), size),
             Keep(new Rect(s.At.X - s.Label.Width / 2, s.At.Y + 9 * k, s.Label.Width, s.Label.Height), size))).ToList();
         var labels = ships.Select(s => s.Label).ToList();
@@ -315,18 +357,123 @@ public sealed class FerryMapControl : Control
         return g;
     }
 
-    private static readonly Geometry Hull = Geometry.Parse("M-62,-16 L68,-18 Q60,4 48,10 L-54,10 Z");
-    private static readonly Geometry Cabin = Geometry.Parse("M-48,-18 L-44,-34 L30,-34 L42,-18 Z M-34,-36 L-30,-48 L10,-48 L18,-36 Z M-20,-50 L-18,-62 L-6,-62 L-6,-50 Z");
+    private static readonly Geometry PirateHull = Geometry.Parse("M-60,-28 L-42,-28 L-36,-14 L42,-14 L58,-22 L76,-28 L56,-8 Q48,8 38,10 L-48,10 Q-58,4 -60,-28 Z");
+    private static readonly Geometry PirateSailMain = Geometry.Parse("M-6,-22 Q10,-46 -4,-72 L20,-70 Q32,-46 18,-22 Z");
+    private static readonly Geometry PirateSailFore = Geometry.Parse("M26,-20 Q38,-38 28,-58 L46,-56 Q56,-38 44,-20 Z");
+    private static readonly IBrush WoodHull = new SolidColorBrush(Color.Parse("#7A4528"));
+    private static readonly IBrush WoodTrim = new SolidColorBrush(Color.Parse("#A96B42"));
+    private static readonly IBrush SailCream = new SolidColorBrush(Color.Parse("#F7F1E5"));
 
-    private void DrawShip(DrawingContext ctx, Point at, double turn, int dir, double scale)
+    private void DrawShip(DrawingContext ctx, Point at, double turn, int dir, double scale, bool pirateFlag = false, double opacity = 1.0)
     {
+        using var op = opacity < 0.99 ? ctx.PushOpacity(opacity) : default;
         using var _ = ctx.PushTransform(Matrix.CreateScale(scale * dir, scale) * Matrix.CreateRotation(turn) * Matrix.CreateTranslation(at.X, at.Y));
         var edge = new Pen(Brush("Halo"), 5, lineJoin: PenLineJoin.Round);
-        ctx.DrawGeometry(Brush("Ferry"), edge, Hull);
-        ctx.DrawGeometry(Brush("Ferry"), edge, Cabin);
-        ctx.DrawGeometry(Brush("Ferry"), null, Hull);
-        ctx.DrawRectangle(Brush("FerryBand"), null, new Rect(-58, -8, 116, 6));
-        for (var x = -36; x <= 24; x += 12) ctx.DrawRectangle(Brush("FerryBand"), null, new Rect(x, -30, 6, 6));
+        var darkEdge = new Pen(new SolidColorBrush(Color.Parse("#3A1E10")), 1.6, lineJoin: PenLineJoin.Round);
+
+        // Halo outline
+        ctx.DrawGeometry(WoodHull, edge, PirateHull);
+        // Masts
+        var mastPen = new Pen(new SolidColorBrush(Color.Parse("#4A2A18")), 3.2, lineCap: PenLineCap.Round);
+        ctx.DrawLine(mastPen, new Point(6, -14), new Point(6, -96));
+        ctx.DrawLine(mastPen, new Point(34, -14), new Point(34, -68));
+
+        // Billowing sails
+        ctx.DrawGeometry(SailCream, darkEdge, PirateSailMain);
+        ctx.DrawGeometry(SailCream, darkEdge, PirateSailFore);
+
+        // Wooden hull + trim + cannon ports
+        ctx.DrawGeometry(WoodHull, darkEdge, PirateHull);
+        ctx.DrawRectangle(WoodTrim, null, new Rect(-46, -6, 82, 4));
+        for (var x = -32; x <= 24; x += 14)
+            ctx.DrawEllipse(Brushes.Black, null, new Point(x, 1), 2.3, 2.3);
+
+        if (pirateFlag)
+        {
+            // Waving Jolly Roger pirate flag on the main mast!
+            var wave = Animate ? Math.Sin(_clock * 6.5) * 2.8 : 0;
+            var flag = new StreamGeometry();
+            using (var s = flag.Open())
+            {
+                s.BeginFigure(new Point(6, -95), true);
+                s.QuadraticBezierTo(new Point(-10, -98 + wave), new Point(-26, -94 - wave));
+                s.LineTo(new Point(-26, -74 - wave));
+                s.QuadraticBezierTo(new Point(-10, -78 + wave), new Point(6, -75));
+                s.EndFigure(true);
+            }
+            ctx.DrawGeometry(Brushes.Black, new Pen(Brushes.White, 1.2), flag);
+            ctx.DrawEllipse(Brushes.White, null, new Point(-10, -86), 4.2, 3.8);
+            ctx.DrawLine(new Pen(Brushes.White, 1.5, lineCap: PenLineCap.Round), new Point(-16, -79), new Point(-4, -83));
+            ctx.DrawLine(new Pen(Brushes.White, 1.5, lineCap: PenLineCap.Round), new Point(-16, -83), new Point(-4, -79));
+        }
+    }
+
+    private void DrawCannonShip(DrawingContext ctx, MapPoint portAt, int index, double k)
+    {
+        var view = View;
+        Point P(MapPoint m) => new(m.X * view.Scale + view.OffsetX, m.Y * view.Scale + view.OffsetY);
+        var angle = Animate ? _clock * 0.8 + index * 1.7 : 0;
+        var driftX = Math.Cos(angle) * 22;
+        var driftY = Math.Sin(angle) * 10;
+        var anchor = new MapPoint(portAt.X + (portAt.X < 400 ? 28 : -28) + driftX, portAt.Y + 14 + driftY);
+        var basePt = P(anchor);
+        var bob = Animate ? Math.Sin(_clock * 2.1 + index) : 0;
+        var dir = !Animate || -Math.Sin(angle) >= 0 ? 1 : -1;
+
+        // 4.2s cannonball cycle: 0..0.38 incoming ball, 0.38..0.60 boom, 0.45..0.85 sinking, 0.85..1.0 resurface
+        var cycle = Animate ? ((_clock + index * 1.35) % 4.2) / 4.2 : 0.1;
+        double sinkY = 0, tilt = bob * 0.09, opacity = 1.0;
+        if (cycle >= 0.45 && cycle < 0.85)
+        {
+            var s = (cycle - 0.45) / 0.40;
+            var sinkCurve = Math.Sin(s * Math.PI);
+            sinkY = sinkCurve * 14 * k;
+            tilt += sinkCurve * 0.42 * dir;
+            opacity = 1.0 - sinkCurve * 0.45;
+        }
+        var shipAt = basePt + new Vector(0, bob * 2.2 * k + sinkY);
+        DrawShip(ctx, shipAt, tilt, dir, 0.38 * k, pirateFlag: false, opacity: opacity);
+
+        if (!Animate) return;
+
+        // Draw the shore/deck cannon firing at the ship
+        var cannonAt = basePt + new Vector(-58 * k * dir, -34 * k);
+        using (ctx.PushTransform(Matrix.CreateScale(k * dir, k) * Matrix.CreateTranslation(cannonAt.X, cannonAt.Y)))
+        {
+            ctx.DrawLine(new Pen(new SolidColorBrush(Color.Parse("#2B2B2B")), 6, lineCap: PenLineCap.Round), new Point(-6, 0), new Point(9, -5));
+            ctx.DrawEllipse(WoodHull, new Pen(Brushes.Black, 1), new Point(-2, 4), 5, 5);
+        }
+
+        if (cycle < 0.12)
+        {
+            // Muzzle flash!
+            var f = 1.0 - cycle / 0.12;
+            using (ctx.PushOpacity(f))
+                ctx.DrawEllipse(Brushes.Orange, new Pen(Brushes.Yellow, 1.5 * k), cannonAt + new Vector(11 * k * dir, -6 * k), 7 * k, 5 * k);
+        }
+
+        if (cycle < 0.38)
+        {
+            // Arcing cannonball from cannon muzzle toward the ship
+            var u = cycle / 0.38;
+            var start = cannonAt + new Vector(9 * k * dir, -5 * k);
+            var bx = start.X + (shipAt.X - start.X) * u;
+            var by = start.Y + (shipAt.Y - 6 * k - start.Y) * u - Math.Sin(u * Math.PI) * 26 * k;
+            ctx.DrawEllipse(new SolidColorBrush(Color.FromArgb(140, 180, 180, 180)), null, new Point(bx - 5 * k * dir, by + 2 * k), 3.5 * k, 3.5 * k);
+            ctx.DrawEllipse(Brushes.Black, new Pen(Brushes.OrangeRed, 1.2 * k), new Point(bx, by), 4.2 * k, 4.2 * k);
+        }
+        else if (cycle < 0.60)
+        {
+            // Boom starburst + water splash ring!
+            var b = (cycle - 0.38) / 0.22;
+            using (ctx.PushOpacity(1.0 - b))
+            {
+                var r = (6 + 18 * b) * k;
+                ctx.DrawEllipse(new SolidColorBrush(Color.FromArgb(200, 255, 140, 0)), new Pen(Brushes.OrangeRed, 2 * k), shipAt + new Vector(0, -6 * k), r, r * 0.75);
+                ctx.DrawEllipse(Brushes.Yellow, null, shipAt + new Vector(0, -6 * k), r * 0.45, r * 0.45);
+                ctx.DrawEllipse(null, new Pen(Brushes.White, 2 * k), basePt + new Vector(0, 6 * k), (8 + 20 * b) * k, (4 + 8 * b) * k);
+            }
+        }
     }
 
     private void EnsureLand(Size size)

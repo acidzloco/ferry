@@ -144,12 +144,14 @@ public class OverviewViewModelTests
         using var w = new World(SeedThree);
         w.Alive.Add("192.168.1.31");
         await w.Overview.DevicePresence.CheckNowAsync();
-        Assert.Equal(["Rig"], w.Overview.Shown.Select(d => d.Name));
+        Assert.Equal(["Rig", "Phone", "PS5"], w.Overview.Shown.Select(d => d.Name));
         Assert.Equal("Connected", w.Card("Rig").StatusText);
         Assert.True(w.Overview.Map.Scene.Ports.Single(p => p.Name == "Rig").IsOnline);
-        Assert.Equal("2 not connected ▸", w.Overview.NotConnectedText);
-        w.Overview.ToggleNotConnectedCommand.Execute(null);
         Assert.Equal("2 not connected ▾", w.Overview.NotConnectedText);
+        w.Overview.ToggleNotConnectedCommand.Execute(null);
+        Assert.Equal("2 not connected ▸", w.Overview.NotConnectedText);
+        Assert.Equal(["Rig"], w.Overview.Shown.Select(d => d.Name));
+        w.Overview.ToggleNotConnectedCommand.Execute(null);
         Assert.Equal(3, w.Overview.Shown.Count);
         Assert.Equal("Rig", w.Overview.Shown[0].Name);
         w.Alive.Clear();

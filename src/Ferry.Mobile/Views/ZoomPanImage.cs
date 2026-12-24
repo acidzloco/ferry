@@ -29,7 +29,11 @@ public sealed class ZoomPanImage : Control
     private bool _moved;
     private bool _pinchUsed;
 
+    private static readonly Pen TileBorder = new(new SolidColorBrush(Color.FromArgb(90, 255, 255, 255)), 1);
+
     public bool TrackpadMode { get; set; } = true;
+    public bool NormalizedGrid { get; set; }
+    public MonitorList? MonitorList { get; set; }
 
     public ZoomPanImage()
     {
@@ -37,7 +41,7 @@ public sealed class ZoomPanImage : Control
         GestureRecognizers.Add(new PinchGestureRecognizer());
         AddHandler(PinchEvent, OnPinch);
         AddHandler(PinchEndedEvent, (_, _) => _pinchStart = 0);
-        DoubleTapped += (_, _) => { if (Zoom > 1) Fit(); };
+        DoubleTapped += OnDoubleTapped;
     }
 
     public bool ControlActive
@@ -47,6 +51,26 @@ public sealed class ZoomPanImage : Control
     }
 
     public event Action<PointerAction, double, double, double, double, Ferry.Screen.Protocol.MouseButton>? PointerInput;
+    public event Action<int>? TileDoubleTapped;
+
+    private void OnDoubleTapped(object? sender, TappedEventArgs e)
+    {
+        if (Zoom > 1)
+        {
+            Fit();
+            return;
+        }
+        if (NormalizedGrid && MonitorList != null && Bitmap != null
+            && NormalizedGridLayout.Compute(MonitorList, Bounds.Width, Bounds.Height, Bitmap.PixelSize.Width, Bitmap.PixelSize.Height) is { } layout)
+        {
+            var pt = e.GetPosition(this);
+            if (layout.HitTest(pt.X, pt.Y) is { } tile)
+            {
+                TileDoubleTapped?.Invoke(tile.Monitor.Index);
+                e.Handled = true;
+            }
+        }
+    }
 
     public WriteableBitmap? Bitmap { get; private set; }
     public double Zoom { get; private set; } = 1;
@@ -206,6 +230,21 @@ public sealed class ZoomPanImage : Control
     {
         context.FillRectangle(Brushes.Black, new Rect(Bounds.Size));
         if (Bitmap == null) return;
+        if (NormalizedGrid && MonitorList != null
+            && NormalizedGridLayout.Compute(MonitorList, Bounds.Width, Bounds.Height, Bitmap.PixelSize.Width, Bitmap.PixelSize.Height) is { } layout)
+        {
+            var mid = new Point(Bounds.Width / 2, Bounds.Height / 2);
+            foreach (var tile in layout.Tiles)
+            {
+                var src = new Rect(tile.Source.X, tile.Source.Y, tile.Source.Width, tile.Source.Height);
+                var dx = (tile.Dest.X - mid.X) * Zoom + mid.X + Offset.X;
+                var dy = (tile.Dest.Y - mid.Y) * Zoom + mid.Y + Offset.Y;
+                var dst = new Rect(dx, dy, tile.Dest.Width * Zoom, tile.Dest.Height * Zoom);
+                context.DrawImage(Bitmap, src, dst);
+                context.DrawRectangle(null, TileBorder, dst);
+            }
+            return;
+        }
         var fit = Fitted();
         var size = new Size(fit.Width * Zoom, fit.Height * Zoom);
         var topLeft = new Point((Bounds.Width - size.Width) / 2 + Offset.X, (Bounds.Height - size.Height) / 2 + Offset.Y);

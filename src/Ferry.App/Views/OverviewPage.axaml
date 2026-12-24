@@ -96,7 +96,7 @@
   <Grid x:Name="Root" RowDefinitions="*,Auto,Auto" Background="Transparent" DragDrop.AllowDrop="True">
     <!-- The live map -->
     <Panel x:Name="MapPanel" ClipToBounds="True">
-      <map:FerryMapControl x:Name="MapView" Scene="{Binding Map.Scene}" />
+      <map:FerryMapControl x:Name="MapView" Scene="{Binding Map.Scene}" ShowIdleFerry="True" />
       <Canvas x:Name="Overlay" />
       <map:MapEditLayer x:Name="EditLayer" IsVisible="False" />
       <Border x:Name="HeadlineBox" HorizontalAlignment="Left" VerticalAlignment="Top" IsHitTestVisible="False">

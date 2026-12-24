@@ -73,7 +73,7 @@
             HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
             AutomationProperties.Name="Open the map">
       <Panel>
-        <map:FerryMapControl x:Name="MapView" Scene="{Binding Map.Scene}" Backdrop="{Binding Edit.Picture}" Animate="{Binding Edit.IsAnimated}"
+        <map:FerryMapControl x:Name="MapView" Scene="{Binding Map.Scene}" Backdrop="{Binding Edit.Picture}" Animate="{Binding Edit.IsAnimated}" ShowIdleFerry="True"
                              FitWidthMode="True" ShowNames="False" FrameRate="20" IsVisible="{Binding IsActive}" />
         <StackPanel HorizontalAlignment="Left" VerticalAlignment="Top" Margin="16,14" IsHitTestVisible="False">
           <TextBlock x:Name="Headline" Text="{Binding Map.Headline}" FontSize="26" FontWeight="SemiBold" Foreground="{DynamicResource Ferry.Ink}" />

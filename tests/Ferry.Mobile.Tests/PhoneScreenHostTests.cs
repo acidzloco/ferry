@@ -104,11 +104,12 @@ public class PhoneScreenHostTests
             Assert.True(tcp.Connected);
         }
 
-        // Stop: off, button says Start again, and the announcement is withdrawn (TTL 0).
+        // Stop: off, button says Start again, and the announcement drops screen back to 0.
         await app.SettingsPage.ToggleScreenCommand.ExecuteAsync(null);
         Assert.False(app.ScreenHost.IsRunning);
         Assert.Equal("Start sharing screen", app.SettingsPage.ScreenButtonText);
-        Assert.Contains(transport.Parsed(), m => m.IsResponse && m.Records.Count > 0 && m.Records.All(r => r.Ttl == 0));
+        Assert.Contains(transport.Parsed().Where(m => m.IsResponse).Skip(before),
+            m => m.Records.Any(r => r is TxtRecord t && t.Values.Contains("screen=0")));
     }
 
     [AvaloniaFact]

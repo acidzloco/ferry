@@ -16,8 +16,12 @@
               <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
               <TextBlock Classes="meta" Text="{Binding Detail}" TextWrapping="Wrap" />
             </StackPanel>
-            <Button Grid.Column="1" Classes="small" Content="Remove" VerticalAlignment="Center" CommandParameter="{Binding}"
-                    Command="{Binding $parent[UserControl].((vm:PairedDevicesViewModel)DataContext).RemoveCommand}" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <Button Classes="ghost small" Content="Rename" CommandParameter="{Binding}"
+                      Command="{Binding $parent[UserControl].((vm:PairedDevicesViewModel)DataContext).RenameCommand}" />
+              <Button Classes="small" Content="Remove" CommandParameter="{Binding}"
+                      Command="{Binding $parent[UserControl].((vm:PairedDevicesViewModel)DataContext).RemoveCommand}" />
+            </StackPanel>
           </Grid>
         </DataTemplate>
       </ItemsControl.ItemTemplate>

@@ -37,11 +37,11 @@ public class OverviewPageTests
         Assert.Contains("Calm", texts);
         Assert.Contains("RIG-4090", texts);
         Assert.Contains("Server off", texts);
-        Assert.DoesNotContain("PS5", texts); // nothing answers: only this PC is in the row
+        foreach (var name in new[] { "Rig", "PS5", "Phone" }) Assert.Contains(name, texts);
         Named<Button>(page, "NotConnectedButton").Command!.Execute(null);
         Dispatcher.UIThread.RunJobs();
         texts = Texts(page).ToList();
-        foreach (var name in new[] { "Rig", "PS5", "Phone" }) Assert.Contains(name, texts);
+        Assert.DoesNotContain("PS5", texts);
         Assert.Contains("AI helpers are off", texts);
         window.Close();
     }
@@ -149,7 +149,7 @@ public class OverviewPageTests
         Assert.All(Named<Canvas>(window, "Overlay").Children.OfType<Button>(), p => Assert.False(p.Bounds.Intersects(addArea)));
         Assert.DoesNotContain(Named<Canvas>(window, "Overlay").Children.OfType<Button>(), b => b.Classes.Contains("chip"));
         var tiles = window.GetVisualDescendants().OfType<DeviceTile>().ToList();
-        Assert.Equal(2, tiles.Count);
+        Assert.Equal(3, tiles.Count);
         Assert.True(tiles[1].TranslatePoint(default, window)!.Value.Y > tiles[0].TranslatePoint(default, window)!.Value.Y);
         window.Width = 1280;
         Dispatcher.UIThread.RunJobs();

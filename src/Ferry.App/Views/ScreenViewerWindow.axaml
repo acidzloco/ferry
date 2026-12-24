@@ -10,7 +10,7 @@
     <!-- Header bar: status on the left (never clipped at its start), actions on the right. -->
     <Border x:Name="HeaderBar" DockPanel.Dock="Top" Background="{DynamicResource Ferry.Sidebar}" Padding="14,8,10,8"
             BorderBrush="{DynamicResource Ferry.Line}" BorderThickness="0,0,0,1">
-      <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="10">
+      <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="8">
         <Panel VerticalAlignment="Center">
           <Ellipse Width="8" Height="8" Fill="{DynamicResource Ferry.Mint}" IsVisible="{Binding IsStreaming}" />
           <Ellipse Width="8" Height="8" Fill="{DynamicResource Ferry.Offline}" IsVisible="{Binding !IsStreaming}" />
@@ -23,10 +23,18 @@
                 ToolTip.Tip="{Binding ControlText}">
           <TextBlock Text="{Binding ControlText}" FontSize="12" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Ferry.Ink}" />
         </Border>
-        <ComboBox x:Name="MonitorPicker" Grid.Column="3" MinWidth="200" IsVisible="{Binding HasMonitorPicker}"
+        <Button x:Name="AllMonitorsButton" Grid.Column="3" Classes="ghost small" Content="All monitors"
+                IsVisible="{Binding CanReturnToAllMonitors}" Command="{Binding ReturnToAllMonitorsCommand}"
+                ToolTip.Tip="Return to All monitors" />
+        <Button x:Name="LayoutToggleButton" Grid.Column="4" Classes="ghost small" Content="{Binding LayoutToggleText}"
+                IsVisible="{Binding CanUseNormalizedGrid}" Command="{Binding ToggleNormalizedGridCommand}"
+                ToolTip.Tip="Switch between True layout and Normalized grid" />
+        <ComboBox x:Name="MonitorPicker" Grid.Column="5" MinWidth="200" IsVisible="{Binding HasMonitorPicker}"
                   ItemsSource="{Binding MonitorNames}" SelectedIndex="{Binding SelectedMonitorChoice}"
                   ToolTip.Tip="Which of the host's monitors to show (the host allows you to choose)" />
-        <Button x:Name="MuteButton" Grid.Column="4" Classes="ghost small" IsVisible="{Binding HasSound}"
+        <Button x:Name="RotateButton" Grid.Column="6" Classes="ghost small" Content="{Binding RotationText}"
+                Command="{Binding RotateCommand}" ToolTip.Tip="Rotate view 90° clockwise (e.g. portrait phone to landscape)" />
+        <Button x:Name="MuteButton" Grid.Column="7" Classes="ghost small" IsVisible="{Binding HasSound}"
                 Command="{Binding ToggleMuteCommand}" ToolTip.Tip="{Binding MuteTip}">
           <StackPanel Orientation="Horizontal" Spacing="6">
             <ui:FASymbolIcon Symbol="Speaker2" FontSize="14" IsVisible="{Binding !IsMuted}" />
@@ -36,12 +44,12 @@
           </StackPanel>
         </Button>
         <!-- Sound level 0–200 % for this site (saved); double-click = back to 100 %. -->
-        <Slider x:Name="SoundLevelSlider" Grid.Column="5" Width="100" Minimum="0" Maximum="200" VerticalAlignment="Center"
+        <Slider x:Name="SoundLevelSlider" Grid.Column="8" Width="100" Minimum="0" Maximum="200" VerticalAlignment="Center"
                 IsVisible="{Binding HasSound}" Value="{Binding SoundLevel}" SmallChange="5" LargeChange="25"
                 IsSnapToTickEnabled="True" TickFrequency="5" ToolTip.Tip="{Binding SoundLevelText}" />
-        <Button x:Name="RefreshButton" Grid.Column="6" Classes="ghost small" Content="Refresh" IsEnabled="{Binding IsStreaming}"
+        <Button x:Name="RefreshButton" Grid.Column="9" Classes="ghost small" Content="Refresh" IsEnabled="{Binding IsStreaming}"
                 Command="{Binding RefreshCommand}" ToolTip.Tip="Ask the host for a fresh full picture" />
-        <Button x:Name="DisconnectButton" Grid.Column="7" Classes="danger small" Content="Disconnect" Command="{Binding DisconnectCommand}" />
+        <Button x:Name="DisconnectButton" Grid.Column="10" Classes="danger small" Content="Disconnect" Command="{Binding DisconnectCommand}" />
       </Grid>
     </Border>
     <Grid x:Name="PictureHost" Background="Transparent" Focusable="True">

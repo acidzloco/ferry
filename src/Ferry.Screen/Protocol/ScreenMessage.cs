@@ -127,13 +127,19 @@ public sealed record Audio(long PtsMs, [property: JsonIgnore] ReadOnlyMemory<byt
 }
 
 /// <param name="Index">The host's capture index (the same as <c>ScreenScope.MonitorIndex</c>).</param>
-public sealed record MonitorEntry(int Index, string Name, int Width, int Height, bool Primary);
+public sealed record MonitorEntry(int Index, string Name, int Width, int Height, bool Primary, int X = 0, int Y = 0);
 
 /// <summary>Host → viewer (only to viewers with <see cref="ScreenProtocol.FeatureMonitors"/>): the monitors the viewer
 /// may pick from, which one is shown (−1 = all) and whether picking is allowed right now.</summary>
 public sealed record MonitorList(MonitorEntry[] Monitors, int Selected, bool CanChoose) : ScreenMessage
 {
     public override MessageType Type => MessageType.MonitorList;
+
+    /// <summary>Combined virtual-desktop rectangle when streaming all monitors (null from older hosts).</summary>
+    public int? FrameX { get; init; }
+    public int? FrameY { get; init; }
+    public int? FrameWidth { get; init; }
+    public int? FrameHeight { get; init; }
 }
 
 /// <summary>Viewer → host: show this monitor (−1 = all). The host answers with a <see cref="MonitorList"/>.</summary>

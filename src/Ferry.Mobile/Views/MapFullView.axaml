@@ -19,8 +19,8 @@
   <Panel>
     <ScrollViewer x:Name="Scroll" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
       <Panel x:Name="MapPanel">
-        <map:FerryMapControl x:Name="MapView" Scene="{Binding Map.Scene}" Backdrop="{Binding Edit.Picture}" Animate="{Binding Edit.IsAnimated}"
-                             FrameRate="20" IsVisible="{Binding IsActive}" />
+        <map:FerryMapControl x:Name="MapView" Scene="{Binding Map.Scene}" Backdrop="{Binding Edit.Picture}" Animate="{Binding Edit.IsAnimated}" ShowIdleFerry="True"
+                             FrameRate="20" />
         <map:MapEditLayer x:Name="EditLayer" IsVisible="False" />
       </Panel>
     </ScrollViewer>

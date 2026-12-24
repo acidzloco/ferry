@@ -46,7 +46,7 @@ public sealed partial class DeviceCardViewModel : ObservableObject
     public OverviewViewModel Owner { get; }
 
     internal DeviceCardViewModel(OverviewViewModel owner, Site site, bool canViewScreen, LaunchApp? play, string? playPath, string? rustDeskPath = null,
-        IReadOnlyList<PlayOptionViewModel>? playOptions = null)
+        IReadOnlyList<PlayOptionViewModel>? playOptions = null, bool isPairedOnly = false)
     {
         Owner = owner;
         Site = site;
@@ -55,19 +55,22 @@ public sealed partial class DeviceCardViewModel : ObservableObject
         PlayPath = playPath;
         RustDeskPath = rustDeskPath;
         PlayOptions = playOptions ?? [];
+        IsPairedOnly = isPairedOnly;
     }
 
     public Site Site { get; }
+    public bool IsPairedOnly { get; }
+    public bool CanOpenFiles => !IsPairedOnly;
     public string Name => Site.Name;
     public SiteKind Kind => Site.Kind;
-    public string Subtitle => Site.ProfileWithoutSecret.Protocol switch
+    public string Subtitle => IsPairedOnly ? "Paired device" : Site.ProfileWithoutSecret.Protocol switch
     {
         Protocol.Ftp => "FTP",
         Protocol.FtpsExplicit => "FTPS",
         Protocol.FtpsImplicit => "FTPS (implicit)",
         _ => "SFTP",
     };
-    public string Address => $"{Site.ProfileWithoutSecret.Host}:{Site.ProfileWithoutSecret.Port}";
+    public string Address => IsPairedOnly ? "Paired" : $"{Site.ProfileWithoutSecret.Host}:{Site.ProfileWithoutSecret.Port}";
     public bool CanViewScreen { get; }
 
     public bool IsPc => Kind == SiteKind.PC;
@@ -90,7 +93,9 @@ public sealed partial class DeviceCardViewModel : ObservableObject
 
     public bool IsOnline => Presence == Presence.Connected;
     /// <summary>What it is doing, or else whether it is there.</summary>
-    public string StatusText => StatusOf(Activity, Presence);
+    public string StatusText => IsPairedOnly && !IsOnline && Activity.Text.Length == 0
+        ? "Paired · not connected"
+        : StatusOf(Activity, Presence);
     public static string StatusOf(DeviceActivity activity, Presence presence) => activity.Text.Length > 0 ? activity.Text : presence switch
     {
         Presence.Connected => "Connected",
@@ -208,6 +213,9 @@ public sealed partial class OverviewViewModel : ObservableObject
     private readonly IUiDispatcher? _ui;
     private readonly Func<AppSettings> _settings;
     private readonly Action<AppSettings> _save;
+    private readonly PairedDevices? _paired;
+    private readonly LanDiscovery? _discovery;
+    private readonly TailscalePeers? _tailscale;
 
     // The menu lists these (Orbit Play next to chiaki-ng); Auto picks in Ps5AutoOrder, where Orbit Play is last:
     // it is a beta client, so it is opt-in only and used automatically just when nothing else is installed.
@@ -221,9 +229,18 @@ public sealed partial class OverviewViewModel : ObservableObject
         Func<AppSettings>? settings = null, Action<AppSettings>? save = null, ITicker? ticker = null, LanDiscovery? discovery = null,
         Func<string, int, CancellationToken, Task<bool>>? probe = null, TimeProvider? time = null,
         Func<Guid, IReadOnlyList<string>, CancellationToken, Task<SendResult>>? send = null, LastScreens? lastScreens = null,
-        OverviewMapStore? mapStore = null, IDialogService? dialogs = null)
+        OverviewMapStore? mapStore = null, IDialogService? dialogs = null, PairedDevices? paired = null, TailscalePeers? tailscale = null)
     {
         _send = send;
+        _paired = paired;
+        _discovery = discovery;
+        _tailscale = tailscale;
+        if (tailscale != null)
+        {
+            tailscale.Changed += OnPresenceChanged;
+            tailscale.RefreshInBackground();
+        }
+        if (paired != null) paired.Changed += () => { if (_ui == null) Refresh(); else _ui.Post(Refresh); };
         _time = time ?? TimeProvider.System;
         _lastScreens = lastScreens;
         if (lastScreens != null) lastScreens.Changed += _ => OnPresenceChanged(); // any thread
@@ -239,7 +256,8 @@ public sealed partial class OverviewViewModel : ObservableObject
         _saved = SavedSites();
         ticker ??= new NoTicker();
         Map = new MapViewModel(machine.Name, false, Saved, () => _main.Browse?.Queue.LiveItems() ?? [],
-            () => _main.Server?.LiveSessions ?? [], DevicePresence.Of, ticker, mapStore);
+            () => _main.Server?.LiveSessions ?? [], PresenceOf, ticker, mapStore,
+            () => [.. Devices.Where(d => d.IsPairedOnly).Select(d => (d.Site.Id, d.Name, d.Kind, d.IsOnline))]);
         if (mapStore != null)
         {
             Edit = new MapEditViewModel(mapStore, Map, dialogs);
@@ -321,7 +339,7 @@ public sealed partial class OverviewViewModel : ObservableObject
     public ObservableCollection<DeviceCardViewModel> Shown { get; } = [];
     public IEnumerable<DeviceCardViewModel> Connected => Devices.Where(d => d.IsOnline);
     public IEnumerable<DeviceCardViewModel> NotConnected => Devices.Where(d => !d.IsOnline);
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(NotConnectedText))] public partial bool ShowNotConnected { get; set; }
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(NotConnectedText))] public partial bool ShowNotConnected { get; set; } = true;
     public bool HasNotConnected => NotConnected.Any();
     public string NotConnectedText => $"{NotConnected.Count()} not connected {(ShowNotConnected ? "▾" : "▸")}";
 
@@ -378,20 +396,51 @@ public sealed partial class OverviewViewModel : ObservableObject
         else _ui.Post(UpdateAll);
     }
 
+    private Presence PresenceOf(Guid id)
+    {
+        var p = DevicePresence.Of(id);
+        if (p == Presence.Connected) return p;
+        if (_saved.FirstOrDefault(s => s.Id == id) is { } site && _tailscale?.IsOnline(site, false) == true)
+            return Presence.Connected;
+        return p;
+    }
+
     private void UpdateAll()
     {
-        Map.Refresh();
         UpdateDevices();
+        Map.Refresh();
     }
+
+    private int _discoveryTick;
 
     private void UpdateDevices()
     {
+        if (DevicePresence.IsActive && ++_discoveryTick % 10 == 1)
+        {
+            _discovery?.Query();
+            _tailscale?.RefreshInBackground();
+        }
         var pictures = false;
         foreach (var card in Devices)
         {
             pictures |= ShowPicture(card);
-            card.Presence = DevicePresence.Of(card.Site.Id);
-            card.Activity = Map.ActivityOf(card.Site.Id);
+            var tsOnline = _tailscale?.IsOnline(card.Site, card.IsPairedOnly) == true;
+            if (card.IsPairedOnly)
+            {
+                var activeScreen = _main.Screen?.IsSharing == true
+                    && string.Equals(_main.Screen.SessionDevice, card.Name, StringComparison.OrdinalIgnoreCase);
+                var discovered = _discovery?.Hosts.Any(h => h.DeviceId == card.Site.DeviceId) == true;
+                var activeFtp = _main.Server?.LiveSessions.Any(s => string.Equals(s.User, card.Name, StringComparison.OrdinalIgnoreCase)
+                    || (card.Site.DeviceId is { } did && s.User?.EndsWith("-" + Ferry.Screen.Auth.DeviceId.Short(did), StringComparison.OrdinalIgnoreCase) == true)) == true;
+                card.Presence = tsOnline || activeScreen || discovered || activeFtp ? Presence.Connected : Presence.Saved;
+                card.Activity = DeviceActivity.None;
+            }
+            else
+            {
+                var p = DevicePresence.Of(card.Site.Id);
+                card.Presence = tsOnline && p != Presence.Connected ? Presence.Connected : p;
+                card.Activity = Map.ActivityOf(card.Site.Id);
+            }
         }
         List<DeviceCardViewModel> shown = [.. Connected, .. ShowNotConnected ? NotConnected : []];
         if (!shown.SequenceEqual(Shown))
@@ -443,6 +492,23 @@ public sealed partial class OverviewViewModel : ObservableObject
                 card.ShowPush(_main.Push?.For(id));
             }
             Devices.Add(card);
+        }
+        if (_paired != null)
+        {
+            var siteDeviceIds = (_main.Sites?.Sites ?? []).Select(r => r.Site.DeviceId).Where(id => id != null).ToHashSet();
+            foreach (var p in _paired.Devices.OrderBy(d => d.Name, StringComparer.CurrentCultureIgnoreCase))
+            {
+                if (siteDeviceIds.Contains(p.DeviceId)) continue;
+                var hash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(p.DeviceId));
+                var syntheticId = new Guid(hash.AsSpan(0, 16));
+                var synthetic = new Site(syntheticId, p.Name,
+                    new ConnectionProfile("", 2121, Protocol.FtpsExplicit, "", null), null, null, null)
+                {
+                    Kind = p.Kind,
+                    DeviceId = p.DeviceId,
+                };
+                Devices.Add(new DeviceCardViewModel(this, synthetic, canViewScreen: false, null, null, isPairedOnly: true));
+            }
         }
         OnPropertyChanged(nameof(HasDevices));
         UpdateAll();

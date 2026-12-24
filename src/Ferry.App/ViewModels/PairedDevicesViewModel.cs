@@ -44,6 +44,15 @@ public sealed partial class PairedDevicesViewModel : ObservableObject
     }
 
     [RelayCommand]
+    private async Task RenameAsync(PairedDeviceRow? row)
+    {
+        if (row == null) return;
+        var next = await _dialogs.PromptAsync("Rename device", row.Name);
+        if (!string.IsNullOrWhiteSpace(next) && next.Trim() != row.Name)
+            await Task.Run(() => _pairing.Paired.Rename(row.DeviceId, next.Trim()));
+    }
+
+    [RelayCommand]
     private async Task RemoveAsync(PairedDeviceRow? row)
     {
         if (row == null || !await _dialogs.ConfirmAsync("Remove device",

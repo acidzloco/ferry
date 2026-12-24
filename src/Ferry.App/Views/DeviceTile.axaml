@@ -32,12 +32,12 @@
                      IsVisible="{Binding HasProgress}" Foreground="{DynamicResource Ferry.Mint}" />
       </Panel>
       <StackPanel Orientation="Horizontal" Spacing="6">
-        <Button Classes="small" Content="Files" Command="{Binding Owner.FilesCommand}" CommandParameter="{Binding}" />
+        <Button Classes="small" Content="Files" IsVisible="{Binding CanOpenFiles}" Command="{Binding Owner.FilesCommand}" CommandParameter="{Binding}" />
         <Button Classes="small" Content="Screen" IsVisible="{Binding CanViewScreen}" ToolTip.Tip="View this device's screen"
                 Command="{Binding Owner.ViewScreenCommand}" CommandParameter="{Binding}" />
         <Button Classes="small" Content="Play" IsVisible="{Binding IsPs5}" IsEnabled="{Binding CanPlay}" ToolTip.Tip="{Binding PlayTooltip}"
                 ToolTip.ShowOnDisabled="True" Command="{Binding Owner.PlayCommand}" CommandParameter="{Binding}" />
-        <Button x:Name="MoreButton" Classes="ghost small" Content="▾" Padding="10,0" ToolTip.Tip="More for this device"
+        <Button x:Name="MoreButton" Classes="ghost small" Content="▾" Padding="10,0" IsVisible="{Binding CanOpenFiles}" ToolTip.Tip="More for this device"
                 AutomationProperties.Name="More for this device">
           <Button.Flyout>
             <Flyout Placement="TopEdgeAlignedLeft">

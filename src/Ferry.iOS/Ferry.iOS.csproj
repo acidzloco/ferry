@@ -8,7 +8,7 @@
     <ApplicationId>io.github.acidzloco.ferry</ApplicationId>
     <ApplicationTitle>Ferry</ApplicationTitle>
     <ApplicationDisplayVersion>$(Version)</ApplicationDisplayVersion>
-    <ApplicationVersion>1502</ApplicationVersion>
+    <ApplicationVersion>1600</ApplicationVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <!-- Settings and sites are JSON read by reflection: Ferry's own assemblies are not trimmed. -->

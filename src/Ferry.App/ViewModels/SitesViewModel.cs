@@ -117,7 +117,8 @@ public sealed partial class SitesViewModel : ObservableObject
             if (h.DeviceId.Length > 0 && h.Addresses.Count > 0 && !h.Addresses.Any(a => _store.Sites.Any(s => s.DeviceId == h.DeviceId && s.Hosts.Contains(a.ToString()))))
                 _store.SeenAt(h.DeviceId, h.Addresses[0].ToString());
         Found.Clear();
-        foreach (var h in hosts) Found.Add(new FoundHostViewModel(h));
+        foreach (var h in hosts)
+            if (h.FtpPort > 0 || h.ScreenPort > 0) Found.Add(new FoundHostViewModel(h));
         OnPropertyChanged(nameof(HasFound));
     }
 

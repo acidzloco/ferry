@@ -204,8 +204,7 @@ public sealed class MobileComposition
         }
     }
 
-    /// <summary>One announcement for this phone: while the FTP host and/or the screen host runs, with the port(s) that are on
-    /// (0 = off); withdrawn (goodbye) when neither is running.</summary>
+    /// <summary>One announcement for this phone: always announces presence while the app is open, plus any active FTP/screen port(s) (0 = off).</summary>
     private void AnnouncePhone()
     {
         try
@@ -213,7 +212,7 @@ public sealed class MobileComposition
             var ftp = Host.IsRunning;
             var screen = ScreenHost.IsRunning;
             MdnsAdvertisement? ad = null;
-            if ((ftp || screen) && _ownDeviceId is { } id)
+            if (_ownDeviceId is { } id)
             {
                 var name = DeviceName;
                 var label = Ferry.Core.Discovery.FerryService.SanitizeLabel(name);
@@ -238,6 +237,7 @@ public sealed class MobileComposition
         {
             _multicast = Platform.HoldMulticast();
             Discovery.Start();
+            AnnouncePhone();
         }
         catch (Exception e) when (e is System.Net.Sockets.SocketException or InvalidOperationException or PlatformNotSupportedException)
         {
@@ -301,7 +301,8 @@ public sealed class MobileComposition
         var viewer = new ScreenViewerViewModel(target, pin => _connect?.Invoke(target.Host, target.Port, pin)
                 ?? CreateScreenClient(Platform, Dialogs, DeviceName, target.Host, target.Port, pin, Settings.TouchControl, target.OtherHosts), Platform.Decoder, Dialogs, Ui,
             savePin, Time, saveMuted, Platform.Audio, Log, saveVolume,
-            keepLast: frame => { if (target.SiteId is { } id) LastScreens.Put(id, frame); });
+            keepLast: frame => { if (target.SiteId is { } id) LastScreens.Put(id, frame); },
+            preferNormalizedGrid: true);
         _ = Shell.OpenViewerAsync(viewer);
     }
 }

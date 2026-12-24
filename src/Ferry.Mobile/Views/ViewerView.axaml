@@ -9,21 +9,25 @@
        of the host's monitors to watch when the host allows it. -->
   <Grid RowDefinitions="Auto,*">
     <Border Background="{DynamicResource Ferry.Sidebar}" Padding="12,4">
-      <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto">
+      <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto,Auto">
         <Ellipse Width="8" Height="8" Margin="0,0,10,0" Fill="{DynamicResource Ferry.Mint}" IsVisible="{Binding IsStreaming}" />
         <Ellipse Width="8" Height="8" Margin="0,0,10,0" Fill="{DynamicResource Ferry.Offline}" IsVisible="{Binding !IsStreaming}" />
         <TextBlock Grid.Column="1" Text="{Binding Title}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
                    Foreground="{DynamicResource Ferry.Ink}" />
-        <ComboBox x:Name="MonitorPicker" Grid.Column="2" MaxWidth="180" Margin="6,0" IsVisible="{Binding HasMonitorPicker}"
+        <Button x:Name="AllMonitorsButton" Grid.Column="2" Content="All monitors" Margin="4,0"
+                IsVisible="{Binding CanReturnToAllMonitors}" Command="{Binding ReturnToAllMonitorsCommand}" Background="Transparent" />
+        <Button x:Name="LayoutToggleButton" Grid.Column="3" Content="{Binding LayoutToggleText}" Margin="4,0"
+                IsVisible="{Binding CanUseNormalizedGrid}" Command="{Binding ToggleNormalizedGridCommand}" Background="Transparent" />
+        <ComboBox x:Name="MonitorPicker" Grid.Column="4" MaxWidth="180" Margin="6,0" IsVisible="{Binding HasMonitorPicker}"
                   ItemsSource="{Binding MonitorNames}" SelectedIndex="{Binding SelectedMonitorChoice}" />
-        <StackPanel Grid.Column="3" Orientation="Horizontal" IsVisible="{Binding HasSound}">
+        <StackPanel Grid.Column="5" Orientation="Horizontal" IsVisible="{Binding HasSound}">
           <Button Content="Mute" Command="{Binding ToggleMuteCommand}" IsVisible="{Binding !IsMuted}" Background="Transparent" />
           <Button Content="Unmute" Command="{Binding ToggleMuteCommand}" IsVisible="{Binding IsMuted}" Background="Transparent" />
           <!-- Sound level 0–200 % for this site (saved); the phone's volume keys still work on top. -->
           <Slider x:Name="SoundLevelSlider" Width="120" Margin="4,0" Minimum="0" Maximum="200" VerticalAlignment="Center"
                   Value="{Binding SoundLevel}" SmallChange="5" LargeChange="25" IsSnapToTickEnabled="True" TickFrequency="5" />
         </StackPanel>
-        <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="2">
+        <StackPanel Grid.Column="6" Orientation="Horizontal" Spacing="2">
           <Button x:Name="RightClickButton" Content="R-Click" IsVisible="{Binding IsControlAllowed}" Background="Transparent" />
           <Button x:Name="KeyboardButton" Content="Keys" IsVisible="{Binding IsControlAllowed}" Background="Transparent" />
           <Button Content="Close" Command="{Binding DisconnectCommand}" Background="Transparent" />

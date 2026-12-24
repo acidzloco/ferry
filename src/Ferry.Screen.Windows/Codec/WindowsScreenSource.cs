@@ -26,7 +26,9 @@ public sealed class WindowsScreenSource : IScreenSource
     private readonly Func<bool> _userDesktopShowing;
 
     public WindowsScreenSource(int fps = 30, int maxLongEdge = 1920, EncoderChoice choice = EncoderChoice.Auto)
-        : this(fps, scope => new DesktopDuplicationCapture(scope, maxLongEdge), choice, null) { }
+        : this(fps, scope => scope.Kind == CaptureSourceKind.Window
+            ? new WindowCapture(scope, maxLongEdge)
+            : new DesktopDuplicationCapture(scope, maxLongEdge), choice, null) { }
 
     internal WindowsScreenSource(int fps, Func<ScreenScope, IFrameProvider> providerFactory, EncoderChoice choice = EncoderChoice.Auto,
         TimeProvider? time = null, Func<bool>? userDesktopShowing = null)
@@ -97,6 +99,9 @@ public sealed class WindowsScreenSource : IScreenSource
 
     /// <summary>Locked, UAC or sign-in screen: the same check the capture uses before showing anything.</summary>
     public bool ScreenLocked => !_userDesktopShowing();
+
+    /// <summary>True when a captured desktop app window closed on the host.</summary>
+    public bool SourceClosed => _frames?.IsClosed == true;
 
     public void SetBitrate(int bps) => _pendingBitrate = bps;
 

@@ -26,8 +26,15 @@ public static class ScreenProtocol
     /// <see cref="Pointer"/>, <see cref="Key"/> and <see cref="ReleaseAll"/> — only while the host allows control.</summary>
     public const string FeatureControl = "control";
 
+    /// <summary>In <see cref="Hello.Features"/>: the viewer understands <see cref="MonitorList.Sources"/> (app windows
+    /// alongside monitors) and may send <see cref="SelectMonitor.SourceId"/>.</summary>
+    public const string FeatureWindows = "windows";
+
     /// <summary>Most monitors a <see cref="MonitorList"/> carries, and the longest name in it.</summary>
     public const int MaxMonitors = 16, MaxMonitorName = 64;
+
+    /// <summary>Most app windows a <see cref="MonitorList.Sources"/> carries, longest title/app name, and concurrent viewer cap.</summary>
+    public const int MaxWindows = 64, MaxWindowTitle = 128, MaxAppName = 64, MaxConcurrentViewers = 8;
 
     /// <summary>Pointer coordinates are normalised to 0..MaxCoordinate over the picture being shown.</summary>
     public const int MaxCoordinate = 65535;
@@ -126,6 +133,22 @@ public sealed record Audio(long PtsMs, [property: JsonIgnore] ReadOnlyMemory<byt
     public override MessageType Type => MessageType.Audio;
 }
 
+public enum CaptureSourceKind { Monitor, Window }
+
+/// <summary>Unified capturable source: either a physical monitor or a user-facing desktop app window.</summary>
+public sealed record CaptureSource(
+    string Id,
+    CaptureSourceKind Kind,
+    string Title,
+    string AppName,
+    int Width,
+    int Height,
+    int MonitorIndex = -1,
+    long WindowHandle = 0,
+    bool Primary = false,
+    int X = 0,
+    int Y = 0);
+
 /// <param name="Index">The host's capture index (the same as <c>ScreenScope.MonitorIndex</c>).</param>
 public sealed record MonitorEntry(int Index, string Name, int Width, int Height, bool Primary, int X = 0, int Y = 0);
 
@@ -140,12 +163,21 @@ public sealed record MonitorList(MonitorEntry[] Monitors, int Selected, bool Can
     public int? FrameY { get; init; }
     public int? FrameWidth { get; init; }
     public int? FrameHeight { get; init; }
+
+    /// <summary>Unified capture sources (physical monitors first, followed by open app windows). Null for older viewers.</summary>
+    public CaptureSource[]? Sources { get; init; }
+
+    /// <summary>Active source identifier (e.g. "monitor:all", "monitor:0", "window:12345"). Null for older viewers.</summary>
+    public string? SelectedSourceId { get; init; }
 }
 
-/// <summary>Viewer → host: show this monitor (−1 = all). The host answers with a <see cref="MonitorList"/>.</summary>
+/// <summary>Viewer → host: show this monitor (−1 = all) or unified <see cref="SourceId"/>. The host answers with a <see cref="MonitorList"/>.</summary>
 public sealed record SelectMonitor(int Index) : ScreenMessage
 {
     public override MessageType Type => MessageType.SelectMonitor;
+
+    /// <summary>Optional unified source id ("monitor:all", "monitor:0", "window:&lt;hwnd&gt;"). Null = legacy monitor index.</summary>
+    public string? SourceId { get; init; }
 }
 
 /// <summary>Host → viewer (only to viewers with <see cref="ScreenProtocol.FeatureControl"/>): control is allowed for

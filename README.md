@@ -24,6 +24,14 @@ AI helpers: [Settings](docs/screenshots/settings-ai.png) · [approval](docs/scre
 **New here? Start with the [user guide](docs/USER-GUIDE.md)** (PC setup, phone setup, remote screen, PS5 push, AI helpers,
 troubleshooting).
 
+## Why Ships on a Map?
+
+Under the hood, Ferry is built for serious daily work: low-latency screen, app-window, and audio streaming over your own LAN or Tailscale mesh, up to 8 concurrent devices, and strict opt-in input control per session.
+
+Most remote-desktop dashboards look like spreadsheets with green and red dots. Ferry takes a different turn on the surface: every connected device sails as its own ship across Borneo (`1 device = 1 ship`). Your main host PC can launch as a Soviet-style aircraft carrier with fighter jets on the ski-jump deck, a phone cruises alongside as a light warship, heavy 4K/backup links can fly an Oil Tanker (VLCC), and your PS5 can even sail on a Borneo *Rakit Buluh* or *Perahu Panjang*. Streaming ships sail their routes, idle devices dock at port, and any device that drops offline takes a cannon shot before respawning on reconnect.
+
+All map art, routes, and ship sprites live in swappable theme packs under [`themes/borneo/`](themes/borneo/). Want to add a new hull, swap Borneo for your own coastline, or switch to a minimal flat theme? See [CONTRIBUTING.md](CONTRIBUTING.md) to open a PR without touching a single line of streaming or networking code.
+
 ## Get it / build it
 
 ```

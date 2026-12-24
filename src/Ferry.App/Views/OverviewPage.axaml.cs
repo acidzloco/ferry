@@ -245,7 +245,7 @@ public partial class OverviewPage : UserControl
             if (home == null || p.IsThisDevice || !p.IsOnline) continue;
             for (var t = 0.06; t < 1; t += 0.06)
             {
-                var r = P(MapLayout.At(home.At, p.At, t));
+                var r = P(MapLayout.At(home.At, p.At, t, seaLanes: MapView.Backdrop == null));
                 avoid.Add(new Rect(r.X - 8, r.Y - 24, 16, 34)); // ferries pass here
             }
         }

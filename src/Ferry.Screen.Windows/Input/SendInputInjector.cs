@@ -24,6 +24,12 @@ public static class PointerMath
                 Axis(y, area.Y, area.Height, virtualScreen.Y, virtualScreen.Height));
     }
 
+    /// <summary>Maps normalized 0..65535 pointer coordinates over a captured window's client rectangle
+    /// (already converted to virtual-desktop screen pixels via <c>GetClientRect</c> + <c>ClientToScreen</c>)
+    /// into SendInput's 0..65535 virtual-desktop space.</summary>
+    public static (int X, int Y) WindowClientToVirtualDesktop(int x, int y, OutputRect clientRectOnScreen, OutputRect virtualScreen) =>
+        ToAbsolute(x, y, clientRectOnScreen, virtualScreen);
+
     /// <summary>The rectangle around all monitors (what an "all monitors" picture shows).</summary>
     public static OutputRect Bounds(IReadOnlyList<OutputRect> monitors)
     {
@@ -44,9 +50,11 @@ public static class WindowsMonitors
                 m.Rect.Width, m.Rect.Height, primary, m.Rect.X, m.Rect.Y);
         }).ToList();
 
-    /// <summary>Where a scope lies on the Windows desktop; null if that monitor is gone.</summary>
+    /// <summary>Where a scope lies on the Windows desktop; null if that monitor or window is gone.</summary>
     public static OutputRect? Area(ScreenScope scope)
     {
+        if (scope.WindowHandle is { } hwnd)
+            return WindowEnumerator.TryGetWindowClientArea(hwnd, out var rect) ? rect : null;
         var all = DxgiDuplicationSet.ListMonitors();
         if (all.Count == 0) return null;
         if (scope.MonitorIndex is { } i) return all.FirstOrDefault(m => m.Index == i)?.Rect;
@@ -59,10 +67,12 @@ public static class WindowsMonitors
 public sealed class SendInputInjector(Func<ScreenScope, OutputRect?>? areaOf = null) : IInputInjector
 {
     private readonly Func<ScreenScope, OutputRect?> _areaOf = areaOf ?? WindowsMonitors.Area;
+    private ScreenScope _scope = ScreenScope.AllMonitors;
     private OutputRect? _area;
 
     public void SetArea(ScreenScope scope)
     {
+        _scope = scope;
         try { _area = _areaOf(scope); }
         catch (Exception) { _area = null; }
     }
@@ -73,8 +83,16 @@ public sealed class SendInputInjector(Func<ScreenScope, OutputRect?>? areaOf = n
 
     public void Pointer(PointerAction action, int x, int y, MouseButton button, int delta)
     {
+        OutputRect? liveArea = _area;
+        if (_scope.Kind == CaptureSourceKind.Window)
+        {
+            // Re-query GetClientRect + ClientToScreen so moving/resizing the app window keeps input aligned.
+            try { liveArea = _areaOf(_scope); }
+            catch (Exception) { liveArea = null; }
+            if (liveArea == null) return; // window minimized or closed: drop safely instead of clicking background
+        }
         var vs = VirtualScreen();
-        Send(BuildPointer(action, x, y, button, delta, _area ?? vs, vs));
+        Send(BuildPointer(action, x, y, button, delta, liveArea ?? vs, vs));
     }
 
     public void Key(int vk, int scan, bool down, bool extended)

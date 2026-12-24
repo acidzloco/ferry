@@ -6,10 +6,42 @@ namespace Ferry.Screen.Host;
 
 public enum ScreenMode { Off, AskEveryTime, OnlyAllowedDevices }
 
-/// <param name="MonitorIndex">null = all monitors.</param>
-public sealed record ScreenScope(int? MonitorIndex)
+/// <param name="MonitorIndex">null = all monitors (unless <paramref name="WindowHandle"/> is set).</param>
+/// <param name="WindowHandle">non-null = capture this specific desktop app window (HWND).</param>
+public sealed record ScreenScope(int? MonitorIndex, long? WindowHandle = null)
 {
     public static readonly ScreenScope AllMonitors = new((int?)null);
+
+    public static ScreenScope ForWindow(long windowHandle) => new(null, windowHandle);
+
+    public CaptureSourceKind Kind => WindowHandle != null ? CaptureSourceKind.Window : CaptureSourceKind.Monitor;
+
+    /// <summary>Stable key for shared encoder fan-out ("monitor:all", "monitor:0", "window:12345").</summary>
+    public string SourceId => WindowHandle is { } h ? $"window:{h}" : MonitorIndex is { } m ? $"monitor:{m}" : "monitor:all";
+
+    public static bool TryParseSourceId(string? sourceId, out ScreenScope scope)
+    {
+        scope = AllMonitors;
+        if (string.IsNullOrWhiteSpace(sourceId)) return false;
+        if (string.Equals(sourceId, "monitor:all", StringComparison.OrdinalIgnoreCase))
+        {
+            scope = AllMonitors;
+            return true;
+        }
+        if (sourceId.StartsWith("monitor:", StringComparison.OrdinalIgnoreCase)
+            && int.TryParse(sourceId.AsSpan("monitor:".Length), out var idx) && idx >= 0)
+        {
+            scope = new ScreenScope(idx);
+            return true;
+        }
+        if (sourceId.StartsWith("window:", StringComparison.OrdinalIgnoreCase)
+            && long.TryParse(sourceId.AsSpan("window:".Length), out var hwnd) && hwnd > 0)
+        {
+            scope = ForWindow(hwnd);
+            return true;
+        }
+        return false;
+    }
 }
 
 public sealed record EncodedFrame(long PtsMs, bool Key, ReadOnlyMemory<byte> Data);
@@ -29,6 +61,9 @@ public interface IScreenSource
     /// it only after <see cref="ScreenServer.SoundPauseGrace"/> (one can be an encoder hiccup). Sources that can't tell say
     /// false.</summary>
     bool ScreenLocked => false;
+
+    /// <summary>True when a captured app window has been closed on the host so viewers can auto-fallback to All monitors.</summary>
+    bool SourceClosed => false;
 }
 
 /// <param name="PtsMs">Ms since this source's <see cref="IAudioSource.Start"/> at the packet's first sample.</param>
@@ -112,6 +147,10 @@ public sealed class ScreenServerOptions
     public bool SendMonitors { get; set; } = true;
     /// <summary>False only to model a host from before input control in tests.</summary>
     public bool SendControl { get; set; } = true;
+    /// <summary>False only to model a host from before per-window capture in tests.</summary>
+    public bool SendWindows { get; set; } = true;
+    /// <summary>Maximum concurrent streaming viewers (1..8). Default 1 for compatibility; the desktop app uses 8.</summary>
+    public int MaxConcurrentViewers { get; set; } = 1;
     /// <summary>Auto-allow control on connect for paired devices in AllowedDevices (unattended access; off by default).</summary>
     public bool AutoAllowControlForAllowedDevices { get; set; }
 }

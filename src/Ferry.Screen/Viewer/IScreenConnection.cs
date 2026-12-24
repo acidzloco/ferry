@@ -46,6 +46,12 @@ public interface IScreenConnection : IAsyncDisposable
     /// <summary>Asks for a monitor (−1 = all). Ignored unless the host sent a monitor list.</summary>
     Task SelectMonitorAsync(int index, CancellationToken ct) => Task.CompletedTask;
 
+    /// <summary>Asks for a unified capture source ("monitor:all", "monitor:0", "window:&lt;hwnd&gt;").</summary>
+    Task SelectSourceAsync(string sourceId, CancellationToken ct) =>
+        ScreenScope.TryParseSourceId(sourceId, out var scope) && scope.Kind == CaptureSourceKind.Monitor
+            ? SelectMonitorAsync(scope.MonitorIndex ?? -1, ct)
+            : Task.CompletedTask;
+
     /// <summary>A <see cref="Pointer"/>, <see cref="Key"/> or <see cref="ReleaseAll"/>. Not sent unless the host has
     /// offered control (an old host would close the connection on an unknown type).</summary>
     Task SendInputAsync(ScreenMessage input, CancellationToken ct) => Task.CompletedTask;

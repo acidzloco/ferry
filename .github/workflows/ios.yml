@@ -4,7 +4,7 @@ name: iOS
 on:
   push:
     branches: ['feat/**']
-    paths: ['src/**', 'Directory.Build.props', '.github/workflows/ios.yml']
+    paths: ['src/**', 'themes/**', 'Directory.Build.props', '.github/workflows/ios.yml']
   workflow_dispatch:
 
 permissions:

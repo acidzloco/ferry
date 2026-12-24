@@ -37,7 +37,7 @@
                 Command="{Binding Owner.ViewScreenCommand}" CommandParameter="{Binding}" />
         <Button Classes="small" Content="Play" IsVisible="{Binding IsPs5}" IsEnabled="{Binding CanPlay}" ToolTip.Tip="{Binding PlayTooltip}"
                 ToolTip.ShowOnDisabled="True" Command="{Binding Owner.PlayCommand}" CommandParameter="{Binding}" />
-        <Button x:Name="MoreButton" Classes="ghost small" Content="▾" Padding="10,0" IsVisible="{Binding CanOpenFiles}" ToolTip.Tip="More for this device"
+        <Button x:Name="MoreButton" Classes="ghost small" Content="▾" Padding="10,0" IsVisible="{Binding HasMoreMenu}" ToolTip.Tip="More for this device"
                 AutomationProperties.Name="More for this device">
           <Button.Flyout>
             <Flyout Placement="TopEdgeAlignedLeft">
@@ -86,7 +86,21 @@
                             Command="{Binding Owner.RescanNowCommand}" CommandParameter="{Binding}" />
                   </StackPanel>
                 </Border>
-                <Button Classes="ghost small" Content="Edit device" HorizontalAlignment="Stretch"
+                <!-- Per-device fleet ship class (saved per device; e.g. Soviet Carrier, Oil Tanker, Rakit Buluh) -->
+                <StackPanel Spacing="4" IsVisible="{Binding HasShipMenu}">
+                  <TextBlock Classes="meta" Text="{Binding ShipLabel, StringFormat='Fleet ship · {0}'}" />
+                  <ItemsControl ItemsSource="{Binding ShipOptions}">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate><WrapPanel ItemSpacing="4" LineSpacing="4" /></ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:ShipOptionViewModel">
+                        <Button Classes="ghost small" Content="{Binding Text}" Command="{Binding ChooseCommand}" />
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+                <Button Classes="ghost small" Content="Edit device" HorizontalAlignment="Stretch" IsVisible="{Binding CanOpenFiles}"
                         Command="{Binding Owner.EditSiteCommand}" CommandParameter="{Binding}" />
               </StackPanel>
             </Flyout>

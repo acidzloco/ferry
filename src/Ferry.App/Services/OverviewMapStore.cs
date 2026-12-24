@@ -25,6 +25,8 @@ public sealed class OverviewMapStore
         public bool Animate { get; set; } = true;
         public Dictionary<Guid, double[]> Ports { get; set; } = [];
         public Dictionary<Guid, double[]> PicturePorts { get; set; } = [];
+        public Dictionary<Guid, string> DeviceShips { get; set; } = [];
+        public string ThemeId { get; set; } = "borneo";
     }
 
     private readonly string _file, _folder;
@@ -52,6 +54,39 @@ public sealed class OverviewMapStore
             _state.Animate = value;
             Changed?.Invoke();
         }
+    }
+
+    public string ThemeId
+    {
+        get => string.IsNullOrWhiteSpace(_state.ThemeId) ? "borneo" : _state.ThemeId;
+        set
+        {
+            var next = string.IsNullOrWhiteSpace(value) ? "borneo" : value.Trim();
+            if (string.Equals(_state.ThemeId, next, StringComparison.OrdinalIgnoreCase)) return;
+            _state.ThemeId = next;
+            Changed?.Invoke();
+        }
+    }
+
+    /// <summary>The owner's chosen ship class for <paramref name="device"/> (null = theme default for its device kind).</summary>
+    public string? ShipOf(Guid device) => _state.DeviceShips.TryGetValue(device, out var id) && !string.IsNullOrWhiteSpace(id) ? id : null;
+
+    /// <summary>Assigns a ship class to a device (saved immediately to overview-map.json).</summary>
+    public void SetShip(Guid device, string? shipId)
+    {
+        if (string.IsNullOrWhiteSpace(shipId))
+        {
+            if (!_state.DeviceShips.Remove(device)) return;
+        }
+        else
+        {
+            var clean = shipId.Trim();
+            if (_state.DeviceShips.TryGetValue(device, out var existing) && string.Equals(existing, clean, StringComparison.OrdinalIgnoreCase))
+                return;
+            _state.DeviceShips[device] = clean;
+        }
+        Save();
+        Changed?.Invoke();
     }
 
     private Dictionary<Guid, double[]> Moved => UseOwnPicture ? _state.PicturePorts : _state.Ports;
@@ -139,6 +174,8 @@ public sealed class OverviewMapStore
                 static Dictionary<Guid, double[]> Good(Dictionary<Guid, double[]>? ports) => (ports ?? []).Where(p => p.Value is { Length: 2 })
                     .ToDictionary(p => p.Key, p => new[] { Math.Clamp(p.Value[0], 0, 1), Math.Clamp(p.Value[1], 0, 1) });
                 read.Slots ??= [];
+                read.DeviceShips ??= [];
+                read.ThemeId = string.IsNullOrWhiteSpace(read.ThemeId) ? "borneo" : read.ThemeId.Trim();
                 (read.Ports, read.PicturePorts) = (Good(read.Ports), Good(read.PicturePorts));
                 _state = read;
             }

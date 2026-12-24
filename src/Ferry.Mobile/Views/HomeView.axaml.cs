@@ -29,8 +29,25 @@ public partial class HomeView : UserControl
 
     private void OnMenuOpening(object? sender, EventArgs e)
     {
-        if (sender is not MenuFlyout menu || Vm?.Sites is not { } sites) return;
+        if (sender is not MenuFlyout menu || Vm is not { } vm) return;
+        var sites = vm.Sites;
         foreach (var item in menu.Items.OfType<MenuItem>())
+        {
+            if (item.Tag is "ship" && item.CommandParameter is Ferry.App.ViewModels.SiteRowViewModel row)
+            {
+                var current = vm.Map.ResolveShip(row.Site.Id, row.Site.Kind);
+                item.Header = $"Fleet ship · {current.Label}";
+                item.Items.Clear();
+                foreach (var ship in vm.Map.Theme.Manifest.Ships)
+                {
+                    var shipId = ship.Id;
+                    var isCurrent = string.Equals(shipId, current.Id, StringComparison.OrdinalIgnoreCase);
+                    var sub = new MenuItem { Header = (isCurrent ? "✓ " : "") + ship.Label };
+                    sub.Click += (_, _) => vm.ChooseDeviceShip(row.Site.Id, shipId);
+                    item.Items.Add(sub);
+                }
+                continue;
+            }
             item.Command = (item.Tag as string) switch
             {
                 "edit" => sites.EditCommand,
@@ -40,5 +57,6 @@ public partial class HomeView : UserControl
                 "rustdesk" => sites.LaunchRustDeskCommand,
                 _ => item.Command,
             };
+        }
     }
 }

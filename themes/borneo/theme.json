@@ -1,0 +1,81 @@
+{
+  "id": "borneo",
+  "name": "Borneo Fleet",
+  "map": "map.svg",
+  "routes": "routes.json",
+  "accessibility": {
+    "reducedMotion": false,
+    "highContrastOutlines": true
+  },
+  "defaultsByDeviceKind": {
+    "desktop": "carrier_ussr",
+    "laptop": "pirate_ship",
+    "tablet": "ferry",
+    "phone": "warship_light",
+    "ps5": "rakit_buluh",
+    "other": "perahu_panjang"
+  },
+  "states": {
+    "streaming": "sail",
+    "idle": "dock",
+    "offline": "cannon_hit"
+  },
+  "ships": [
+    {
+      "id": "carrier_ussr",
+      "label": "Soviet Carrier",
+      "sprite": "ships/carrier_ussr.svg",
+      "anchor": [0.5, 0.5],
+      "scale": 1.35
+    },
+    {
+      "id": "tanker",
+      "label": "Oil Tanker (VLCC)",
+      "sprite": "ships/tanker.svg",
+      "anchor": [0.5, 0.5],
+      "scale": 1.25
+    },
+    {
+      "id": "warship_light",
+      "label": "Light Warship",
+      "sprite": "ships/warship_light.svg",
+      "anchor": [0.5, 0.5],
+      "scale": 0.9
+    },
+    {
+      "id": "pirate_ship",
+      "label": "Pirate Ship",
+      "sprite": "ships/pirate_ship.svg",
+      "anchor": [0.5, 0.5],
+      "scale": 1.0
+    },
+    {
+      "id": "ferry",
+      "label": "Ferry",
+      "sprite": "ships/ferry.svg",
+      "anchor": [0.5, 0.5],
+      "scale": 1.0
+    },
+    {
+      "id": "speedboat",
+      "label": "Speedboat",
+      "sprite": "ships/speedboat.svg",
+      "anchor": [0.5, 0.5],
+      "scale": 0.8
+    },
+    {
+      "id": "rakit_buluh",
+      "label": "Rakit Buluh",
+      "sprite": "ships/rakit_buluh.svg",
+      "anchor": [0.5, 0.5],
+      "scale": 0.9
+    },
+    {
+      "id": "perahu_panjang",
+      "label": "Perahu Panjang",
+      "sprite": "ships/perahu_panjang.svg",
+      "anchor": [0.5, 0.5],
+      "scale": 0.95
+    }
+  ]
+}

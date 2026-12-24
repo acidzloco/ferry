@@ -36,7 +36,8 @@ public sealed class ScreenEndedException(string reason) : IOException($"Screen s
 /// </summary>
 public sealed class ScreenClient(string host, int port, string? pinnedFingerprint, ICertificateTrust trust,
     IDeviceSigner identity, string deviceName, bool wantAudio = false, bool wantMonitors = false, bool wantControl = false,
-    TimeSpan? connectTimeout = null, TimeSpan? handshakeTimeout = null, IReadOnlyList<string>? otherHosts = null)
+    TimeSpan? connectTimeout = null, TimeSpan? handshakeTimeout = null, IReadOnlyList<string>? otherHosts = null,
+    bool wantWindows = false)
     : IScreenConnection
 {
     /// <summary>TCP + TLS + Hello until the host's first answer (challenge, AuthResult or Bye).</summary>
@@ -79,6 +80,7 @@ public sealed class ScreenClient(string host, int port, string? pinnedFingerprin
         .. wantAudio ? [ScreenProtocol.FeatureAudio] : Array.Empty<string>(),
         .. wantMonitors ? [ScreenProtocol.FeatureMonitors] : Array.Empty<string>(),
         .. wantControl ? [ScreenProtocol.FeatureControl] : Array.Empty<string>(),
+        .. wantWindows ? [ScreenProtocol.FeatureWindows] : Array.Empty<string>(),
     ];
 
     /// <summary>The last monitor list the host sent (null: no picker offered).</summary>
@@ -283,6 +285,15 @@ public sealed class ScreenClient(string host, int port, string? pinnedFingerprin
 
     public Task SelectMonitorAsync(int index, CancellationToken ct) =>
         Monitors is { CanChoose: true } ? SendAsync(new SelectMonitor(index), ct) : Task.CompletedTask;
+
+    public Task SelectSourceAsync(string sourceId, CancellationToken ct)
+    {
+        if (Monitors is not { CanChoose: true }) return Task.CompletedTask;
+        var idx = ScreenScope.TryParseSourceId(sourceId, out var scope) && scope.Kind == CaptureSourceKind.Monitor
+            ? scope.MonitorIndex ?? -1
+            : -1;
+        return SendAsync(new SelectMonitor(idx) { SourceId = sourceId }, ct);
+    }
 
     public Task SendInputAsync(ScreenMessage input, CancellationToken ct)
     {

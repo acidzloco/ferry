@@ -173,5 +173,46 @@ public class ViewerTests
         using var platform = new FakePlatform();
         var client = Services.MobileComposition.CreateScreenClient(platform, new Services.MobileDialogService(new ImmediateUi()), "Phone", "192.168.1.20", 2122, null, wantControl: true);
         Assert.Contains(ScreenProtocol.FeatureControl, client.Features);
+        Assert.Contains(ScreenProtocol.FeatureWindows, client.Features);
+    }
+
+    [AvaloniaFact]
+    public async Task Portrait_top_bar_ellipsizes_long_window_titles_without_pushing_mute_off_screen()
+    {
+        using var platform = new FakePlatform();
+        var connection = new FakeConnection();
+        var app = Ui.Compose(platform, (_, _, _) => connection, new FakeTimeProvider());
+        var site = app.Sites.Save("Trading PC", new ConnectionProfile("192.168.1.20", 21, Protocol.Ftp, "ali"), kind: SiteKind.PC);
+        app.Sites.UpdateScreen(site.Id, fingerprint: "AB:CD");
+        app.SitesPage.Reload();
+        var w = Ui.Phone(app); // 412x915 portrait
+        app.SitesPage.ViewScreenCommand.Execute(app.SitesPage.Sites.Single());
+        var viewer = Assert.IsType<ScreenViewerViewModel>(app.Shell.Overlay);
+        await Until(() => viewer.State == ViewerState.Streaming);
+
+        connection.RaiseAudioState(new AudioState(true));
+        await Until(() => viewer.HasSound);
+        var longWindow = "MetaTrader 5 Terminal — Extremely Long Chart Window Title With Indicators And Workspace Details That Should Never Clip Mute";
+        connection.RaiseMonitors(new MonitorList(
+            [new MonitorEntry(0, "Monitor 1 — 1920×1080 (main)", 1920, 1080, true)], -1, true)
+        {
+            SelectedSourceId = "window:555",
+            Sources =
+            [
+                new CaptureSource("monitor:0", CaptureSourceKind.Monitor, "Monitor 1 — 1920×1080 (main)", "", 1920, 1080, MonitorIndex: 0, Primary: true),
+                new CaptureSource("window:555", CaptureSourceKind.Window, longWindow, "terminal64", 1280, 720, WindowHandle: 555),
+            ],
+        });
+        Dispatcher.UIThread.RunJobs();
+        w.UpdateLayout();
+
+        var picker = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(w).OfType<Avalonia.Controls.ComboBox>().Single(c => c.Name == "MonitorPicker");
+        var mute = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(w).OfType<Avalonia.Controls.Button>().Single(b => b.Name == "MuteButton");
+        Assert.True(picker.IsVisible);
+        Assert.True(picker.Bounds.Width <= 136 + 0.5, $"MonitorPicker grew too wide: {picker.Bounds.Width}");
+        Assert.True(mute.IsEffectivelyVisible);
+        var muteRight = mute.TranslatePoint(new Avalonia.Point(mute.Bounds.Width, 0), w)!.Value.X;
+        Assert.True(muteRight <= w.Bounds.Width + 0.5, $"Mute button pushed off-screen in portrait: {muteRight} > {w.Bounds.Width}");
+        viewer.DisconnectCommand.Execute(null);
     }
 }

@@ -43,6 +43,7 @@ public sealed partial class HomeDeviceViewModel(SiteRowViewModel row) : Observab
 public sealed partial class HomeViewModel : ObservableObject, IBackTarget
 {
     private readonly LastScreens _screens;
+    private readonly OverviewMapStore _mapStore;
     private readonly Func<IReadOnlyList<LiveTransfer>> _live;
     private readonly IUiDispatcher _ui;
 
@@ -52,6 +53,7 @@ public sealed partial class HomeViewModel : ObservableObject, IBackTarget
     {
         Sites = sites;
         _screens = screens;
+        _mapStore = mapStore;
         _ui = ui;
         _live = files.Queue.LiveItems;
         IReadOnlyList<Site> Saved() => [.. Sites.Sites.Select(r => r.Site)];
@@ -120,6 +122,12 @@ public sealed partial class HomeViewModel : ObservableObject, IBackTarget
         if (Edit.IsEditing) Edit.CancelCommand.Execute(null);
         else CloseMap();
         return true;
+    }
+
+    public void ChooseDeviceShip(Guid deviceId, string shipId)
+    {
+        _mapStore.SetShip(deviceId, shipId);
+        Refresh();
     }
 
     private void Post() => _ui.Post(Refresh);

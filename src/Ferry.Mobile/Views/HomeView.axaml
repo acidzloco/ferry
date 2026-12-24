@@ -55,6 +55,7 @@
               <!-- The menu lives in a popup outside the page, where $parent finds nothing: the page's commands are handed
                    to the items when it opens. -->
               <MenuFlyout Opening="OnMenuOpening">
+                <MenuItem Header="Fleet ship" Tag="ship" CommandParameter="{Binding Row}" />
                 <MenuItem Header="Edit" Tag="edit" CommandParameter="{Binding Row}" />
                 <MenuItem Header="Check connection" Tag="check" CommandParameter="{Binding Row}" />
                 <MenuItem Header="Delete" Tag="delete" CommandParameter="{Binding Row}" />

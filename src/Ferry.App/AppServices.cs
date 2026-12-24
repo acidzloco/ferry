@@ -51,7 +51,8 @@ public sealed class AppServices
         Func<Ferry.Screen.Host.IInputInjector>? inputInjector = null, Ferry.Screen.Host.IHostInputGuard? inputGuard = null,
         Func<Ferry.Core.Discovery.IMdnsTransport>? discoveryTransport = null,
         Func<string, int, CancellationToken, Task<bool>>? presenceProbe = null, IFirewall? firewall = null,
-        Action<Func<AddDeviceViewModel>>? showAddDevice = null)
+        Action<Func<AddDeviceViewModel>>? showAddDevice = null,
+        Func<IReadOnlyList<Ferry.Screen.Protocol.CaptureSource>>? windowSources = null)
     {
         time ??= TimeProvider.System;
         log ??= new FileLog(paths.Logs);
@@ -93,7 +94,7 @@ public sealed class AppServices
             time, discoveryTransport);
         var lastScreens = new LastScreens(time ?? TimeProvider.System, sites);
         var screenVm = new RemoteScreenViewModel(paths, () => settings, Save, users, ui, dialogs, log, screenSource, monitors, trust, ticker,
-            audioSource: audioSource, monitorEntries: monitorEntries, inputInjector: inputInjector, inputGuard: inputGuard);
+            audioSource: audioSource, monitorEntries: monitorEntries, inputInjector: inputInjector, inputGuard: inputGuard, windowSources: windowSources);
         var pairing = new PairingContext
         {
             Name = () => machineInfo.Name, Users = users, Allowed = screenVm.Allowed, Paired = new PairedDevices(paths.Paired, users, screenVm.Allowed),
@@ -108,7 +109,7 @@ public sealed class AppServices
                 var trust = new DialogCertificateTrust(dialogs);
                 showViewer(new ScreenViewerViewModel(target,
                     pin => new Ferry.Screen.Viewer.ScreenClient(target.Host, target.Port, pin, trust, identity.Value, Environment.MachineName,
-                        wantAudio: audioOutput != null, wantMonitors: true, wantControl: true, otherHosts: target.OtherHosts),
+                        wantAudio: audioOutput != null, wantMonitors: true, wantControl: true, otherHosts: target.OtherHosts, wantWindows: true),
                     decoder, dialogs, ui, savePin, saveMuted: saveMuted, createAudio: audioOutput, log: log, saveVolume: saveVolume,
                     keepLast: frame => { if (target.SiteId is { } id) lastScreens.Put(id, frame); }));
             }, ai.Connections.DropSiteAsync, discovery: discovery, ui: ui),

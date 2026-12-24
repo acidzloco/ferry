@@ -98,4 +98,42 @@ public class MapLayoutTests
         Assert.True(Geometry.Parse(malaysia).Bounds.Width > 800);
         Assert.True(Geometry.Parse(neighbours).Bounds.Width > 800);
     }
+
+    [AvaloniaFact]
+    public void Sea_routes_to_Penang_and_Langkawi_round_southern_Johor_and_stay_off_Malaysia_land()
+    {
+        var (malaysiaSvg, neighboursSvg) = MalaysiaMap.Paths;
+        var malaysia = Geometry.Parse(malaysiaSvg);
+        var neighbours = Geometry.Parse(neighboursSvg);
+
+        var kuantan = MapLayout.Slots[0].At;
+        var labuan = MapLayout.Slots[1].At;
+        var kuching = MapLayout.Slots[2].At;
+        var kotaBharu = MapLayout.Slots[8].At;
+        var penang = MapLayout.Places.Single(p => p.Name == "Pulau Pinang").At;
+        var langkawi = MapLayout.Places.Single(p => p.Name == "Langkawi").At;
+
+        foreach (var (from, to) in new[] { (kuantan, penang), (kuantan, langkawi), (labuan, penang), (kuching, langkawi), (kotaBharu, penang) })
+        {
+            // Symmetry: forward and reverse share the exact same maritime lane
+            var fwd = MapLayout.At(from, to, 0.35);
+            var rev = MapLayout.At(to, from, 0.65);
+            Assert.Equal(fwd.X, rev.X, 0.5);
+            Assert.Equal(fwd.Y, rev.Y, 0.5);
+
+            // Must sail south around Johor (Y > 435) before heading up Selat Melaka
+            var pts = MapLayout.RoutePoints(from, to);
+            Assert.Contains(pts, p => p.Y > 435);
+
+            // Interior samples (away from the coastal port dots themselves) must stay off Malaysia AND neighbour land!
+            for (var t = 0.08; t <= 0.92; t += 0.04)
+            {
+                var pt = MapLayout.At(from, to, t);
+                Assert.False(malaysia.FillContains(new Avalonia.Point(pt.X, pt.Y)),
+                    $"Route {from}->{to} crossed Malaysia land at t={t:0.00} ({pt.X:0.0}, {pt.Y:0.0})");
+                Assert.False(neighbours.FillContains(new Avalonia.Point(pt.X, pt.Y)),
+                    $"Route {from}->{to} crossed neighbour land at t={t:0.00} ({pt.X:0.0}, {pt.Y:0.0})");
+            }
+        }
+    }
 }

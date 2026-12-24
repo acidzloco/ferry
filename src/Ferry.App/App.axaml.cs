@@ -53,6 +53,9 @@ public partial class App : Application
     /// <summary>The monitors for the viewer-side picker (Windows); null where screen sharing isn't available.</summary>
     public static Func<IReadOnlyList<Ferry.Screen.Protocol.MonitorEntry>>? ListMonitorEntries { get; set; }
 
+    /// <summary>User-facing desktop app windows for per-window capture (Windows); null on other platforms.</summary>
+    public static Func<IReadOnlyList<Ferry.Screen.Protocol.CaptureSource>>? ListWindowSources { get; set; }
+
     /// <summary>Input injection for "Allow control for this session" (Windows SendInput); null = no control offered.</summary>
     public static Func<Ferry.Screen.Host.IInputInjector>? CreateInputInjector { get; set; }
 
@@ -133,7 +136,7 @@ public partial class App : Application
             dialogs, ApplyTheme, startup: CreateStartup?.Invoke(), trust: CreateNetworkTrust?.Invoke(),
             screenSource: CreateScreenSource, monitors: ListMonitors, decoder: CreateDecoder,
             audioSource: CreateAudioSource, audioOutput: CreateAudioOutput,
-            monitorEntries: ListMonitorEntries, inputInjector: CreateInputInjector, inputGuard: CreateInputGuard?.Invoke(),
+            monitorEntries: ListMonitorEntries, windowSources: ListWindowSources, inputInjector: CreateInputInjector, inputGuard: CreateInputGuard?.Invoke(),
             firewall: CreateFirewall?.Invoke(), showAddDevice: create => Views.AddDeviceWindow.Open(window, create),
             createMcpPipe: CreateMcpPipe, processes: CreateProcessInfo?.Invoke(),
             launcher: CreateLauncher?.Invoke(), machine: Services.MachineInfo.Detect(GpuName), showViewer: vm =>

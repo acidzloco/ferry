@@ -46,7 +46,8 @@ public sealed partial class DeviceCardViewModel : ObservableObject
     public OverviewViewModel Owner { get; }
 
     internal DeviceCardViewModel(OverviewViewModel owner, Site site, bool canViewScreen, LaunchApp? play, string? playPath, string? rustDeskPath = null,
-        IReadOnlyList<PlayOptionViewModel>? playOptions = null, bool isPairedOnly = false)
+        IReadOnlyList<PlayOptionViewModel>? playOptions = null, bool isPairedOnly = false,
+        string? shipLabel = null, IReadOnlyList<ShipOptionViewModel>? shipOptions = null)
     {
         Owner = owner;
         Site = site;
@@ -56,7 +57,14 @@ public sealed partial class DeviceCardViewModel : ObservableObject
         RustDeskPath = rustDeskPath;
         PlayOptions = playOptions ?? [];
         IsPairedOnly = isPairedOnly;
+        ShipLabel = shipLabel ?? "";
+        ShipOptions = shipOptions ?? [];
     }
+
+    public string ShipLabel { get; }
+    public IReadOnlyList<ShipOptionViewModel> ShipOptions { get; }
+    public bool HasShipMenu => ShipOptions.Count > 1;
+    public bool HasMoreMenu => CanOpenFiles || HasShipMenu;
 
     public Site Site { get; }
     public bool IsPairedOnly { get; }
@@ -198,6 +206,18 @@ public sealed partial class PlayOptionViewModel(LaunchApp app, string path, bool
     private void Choose() => choose(App);
 }
 
+/// <summary>One selectable ship class in a device card's menu.</summary>
+public sealed partial class ShipOptionViewModel(string shipId, string label, bool isCurrent, Action<string> choose)
+{
+    public string ShipId { get; } = shipId;
+    public string Label { get; } = label;
+    public bool IsCurrent { get; } = isCurrent;
+    public string Text => (IsCurrent ? "✓ " : "") + Label;
+
+    [RelayCommand]
+    private void Choose() => choose(ShipId);
+}
+
 /// <summary>A staged file held back because its upload to Ferry's server stopped part-way.</summary>
 public sealed class HeldFileViewModel(DeviceCardViewModel card, string name)
 {
@@ -216,6 +236,7 @@ public sealed partial class OverviewViewModel : ObservableObject
     private readonly PairedDevices? _paired;
     private readonly LanDiscovery? _discovery;
     private readonly TailscalePeers? _tailscale;
+    private readonly OverviewMapStore? _mapStore;
 
     // The menu lists these (Orbit Play next to chiaki-ng); Auto picks in Ps5AutoOrder, where Orbit Play is last:
     // it is a beta client, so it is opt-in only and used automatically just when nothing else is installed.
@@ -235,6 +256,7 @@ public sealed partial class OverviewViewModel : ObservableObject
         _paired = paired;
         _discovery = discovery;
         _tailscale = tailscale;
+        _mapStore = mapStore;
         if (tailscale != null)
         {
             tailscale.Changed += OnPresenceChanged;
@@ -484,7 +506,9 @@ public sealed partial class OverviewViewModel : ObservableObject
                 playPath = null;
             }
             var rustDesk = row.Site.Kind == SiteKind.PC ? _launcher.Find(LaunchApp.RustDesk) : null;
-            var card = new DeviceCardViewModel(this, row.Site, row.CanViewScreen, play, playPath, rustDesk, playOptions);
+            var (shipLabel, shipOptions) = ShipMenuFor(row.Site.Id, row.Site.Kind);
+            var card = new DeviceCardViewModel(this, row.Site, row.CanViewScreen, play, playPath, rustDesk, playOptions,
+                shipLabel: shipLabel, shipOptions: shipOptions);
             if (card.IsPs5)
             {
                 var id = card.Site.Id;
@@ -507,7 +531,9 @@ public sealed partial class OverviewViewModel : ObservableObject
                     Kind = p.Kind,
                     DeviceId = p.DeviceId,
                 };
-                Devices.Add(new DeviceCardViewModel(this, synthetic, canViewScreen: false, null, null, isPairedOnly: true));
+                var (pShipLabel, pShipOptions) = ShipMenuFor(synthetic.Id, synthetic.Kind);
+                Devices.Add(new DeviceCardViewModel(this, synthetic, canViewScreen: false, null, null, isPairedOnly: true,
+                    shipLabel: pShipLabel, shipOptions: pShipOptions));
             }
         }
         OnPropertyChanged(nameof(HasDevices));
@@ -541,6 +567,26 @@ public sealed partial class OverviewViewModel : ObservableObject
         var installed = Ps5LauncherOrder.Where(a => _launcher.Find(a) != null).ToList();
         if (installed.Count < 2) return [];
         return [.. installed.Select(a => new PlayOptionViewModel(a, _launcher.Find(a)!, a == current, ChoosePs5Launcher))];
+    }
+
+    private (string Label, IReadOnlyList<ShipOptionViewModel> Options) ShipMenuFor(Guid deviceId, SiteKind kind)
+    {
+        var current = Map.ResolveShip(deviceId, kind);
+        var options = _mapStore == null
+            ? Array.Empty<ShipOptionViewModel>()
+            : Map.Theme.Manifest.Ships
+                .Select(s => new ShipOptionViewModel(s.Id, s.Label,
+                    string.Equals(s.Id, current.Id, StringComparison.OrdinalIgnoreCase),
+                    chosen => ChooseDeviceShip(deviceId, chosen)))
+                .ToArray();
+        return (current.Label, options);
+    }
+
+    public void ChooseDeviceShip(Guid deviceId, string shipId)
+    {
+        if (_mapStore == null) return;
+        _mapStore.SetShip(deviceId, shipId);
+        Refresh();
     }
 
     /// <summary>Picking from the menu: save the choice, rebuild the card (current marked); nothing is started.</summary>

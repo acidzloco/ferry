@@ -5,6 +5,7 @@ using Ferry.App.Services;
 using Ferry.Core.Server;
 using Ferry.Core.Sites;
 using Ferry.Core.Transfer;
+using Ferry.Themes;
 
 namespace Ferry.App.ViewModels;
 
@@ -29,13 +30,15 @@ public sealed partial class MapViewModel : ObservableObject
     private readonly Func<IReadOnlyList<(Guid Id, string Name, SiteKind Kind, bool Online)>>? _extra;
     private IReadOnlyDictionary<Guid, int> _slots;
     private readonly OverviewMapStore? _store;
+    private readonly LoadedFleetTheme _theme;
     private Dictionary<Guid, DeviceActivity> _activity = [];
     private HashSet<Guid> _sailing = [];
 
     /// <param name="store">The owner's map: ports the devices had last time and moved ports. New ports are kept there.</param>
     public MapViewModel(string thisName, bool phone, Func<IReadOnlyList<Site>> sites, Func<IReadOnlyList<LiveTransfer>> live,
         Func<IReadOnlyList<SessionInfo>> sessions, Func<Guid, Presence> presence, ITicker ticker,
-        OverviewMapStore? store = null, Func<IReadOnlyList<(Guid Id, string Name, SiteKind Kind, bool Online)>>? extra = null)
+        OverviewMapStore? store = null, Func<IReadOnlyList<(Guid Id, string Name, SiteKind Kind, bool Online)>>? extra = null,
+        LoadedFleetTheme? theme = null)
     {
         _thisName = thisName;
         _phone = phone;
@@ -45,10 +48,35 @@ public sealed partial class MapViewModel : ObservableObject
         _presence = presence;
         _extra = extra;
         _store = store;
+        _theme = theme ?? FleetThemeLoader.Default;
         _slots = store?.Slots ?? new Dictionary<Guid, int>();
         ticker.Tick += Refresh;
         Refresh();
     }
+
+    public LoadedFleetTheme Theme => _theme;
+
+    public static string DeviceKindOf(DeviceLook look) => look switch
+    {
+        DeviceLook.Pc => "desktop",
+        DeviceLook.Phone => "phone",
+        DeviceLook.Ps5 => "ps5",
+        _ => "other",
+    };
+
+    public static string DeviceKindOf(SiteKind kind) => kind switch
+    {
+        SiteKind.PC => "desktop",
+        SiteKind.Phone => "phone",
+        SiteKind.PS5 => "ps5",
+        _ => "other",
+    };
+
+    public ShipDefinition ResolveShip(Guid deviceId, DeviceLook look) =>
+        _theme.ResolveShip(_store?.ShipOf(deviceId), DeviceKindOf(look));
+
+    public ShipDefinition ResolveShip(Guid deviceId, SiteKind kind) =>
+        _theme.ResolveShip(_store?.ShipOf(deviceId), DeviceKindOf(kind));
 
     /// <summary>This device is a phone (its home port is Labuan).</summary>
     public bool IsPhone => _phone;
@@ -101,14 +129,17 @@ public sealed partial class MapViewModel : ObservableObject
                     SiteKind.PC => DeviceLook.Pc, SiteKind.PS5 => DeviceLook.Ps5, SiteKind.Phone => DeviceLook.Phone, _ => DeviceLook.Other,
                 }, e.Online));
 
+        var portShips = ports.ToDictionary(p => p.Id, p => p.ShipId);
         var ferries = live.Where(t => t.State == TransferState.Running && t.Site is { } id && known.Contains(id))
             .Select(t => new MapFerry(t.Id, t.Upload ? Guid.Empty : t.Site!.Value, t.Upload ? t.Site!.Value : Guid.Empty,
-                t.Total > 0 ? Math.Clamp((double)t.Done / t.Total, 0, 1) : null, t.Name)).ToList();
+                t.Total > 0 ? Math.Clamp((double)t.Done / t.Total, 0, 1) : null, t.Name,
+                portShips.GetValueOrDefault(t.Site!.Value))).ToList();
         foreach (var s in _sessions())
         {
             if (s.CurrentTransfer is not { Length: > 0 } what || sites.FirstOrDefault(x => IsAt(x, s.Remote.Address)) is not { } site) continue;
             var receiving = what[0] == '⬆'; // the other side uploads to this device
-            ferries.Add(new MapFerry(s.Id, receiving ? site.Id : Guid.Empty, receiving ? Guid.Empty : site.Id, null, receiving ? "receiving" : "sending"));
+            ferries.Add(new MapFerry(s.Id, receiving ? site.Id : Guid.Empty, receiving ? Guid.Empty : site.Id, null, receiving ? "receiving" : "sending",
+                portShips.GetValueOrDefault(site.Id)));
         }
 
         _activity = sites.ToDictionary(s => s.Id, s => Activity(s.Id, live, ferries));
@@ -138,7 +169,8 @@ public sealed partial class MapViewModel : ObservableObject
         // A moved port, or one on the owner's picture, isn't Labuan or Kuching any more: it goes by its device's name.
         var moved = _store?.PortAt(id) is { } p ? new MapPoint(p.X * MapLayout.Width, p.Y * MapLayout.Height) : (MapPoint?)null;
         var renamed = moved != null || _store?.UseOwnPicture == true;
-        return new MapPort(id, name, renamed ? "" : slot.Place, moved ?? slot.At, look, online, id == Guid.Empty, slot.IsGold && !renamed);
+        var shipId = ResolveShip(id, look).Id;
+        return new MapPort(id, name, renamed ? "" : slot.Place, moved ?? slot.At, look, online, id == Guid.Empty, slot.IsGold && !renamed, shipId);
     }
 
     private static DeviceActivity Activity(Guid site, IReadOnlyList<LiveTransfer> live, IReadOnlyList<MapFerry> ferries)

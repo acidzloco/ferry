@@ -29,9 +29,21 @@
         <Button x:Name="LayoutToggleButton" Grid.Column="4" Classes="ghost small" Content="{Binding LayoutToggleText}"
                 IsVisible="{Binding CanUseNormalizedGrid}" Command="{Binding ToggleNormalizedGridCommand}"
                 ToolTip.Tip="Switch between True layout and Normalized grid" />
-        <ComboBox x:Name="MonitorPicker" Grid.Column="5" MinWidth="200" IsVisible="{Binding HasMonitorPicker}"
-                  ItemsSource="{Binding MonitorNames}" SelectedIndex="{Binding SelectedMonitorChoice}"
-                  ToolTip.Tip="Which of the host's monitors to show (the host allows you to choose)" />
+        <ComboBox x:Name="MonitorPicker" Grid.Column="5" MinWidth="110" MaxWidth="190" IsVisible="{Binding HasMonitorPicker}"
+                  ItemsSource="{Binding SourceChoices}" SelectedIndex="{Binding SelectedMonitorChoice}"
+                  ToolTip.Tip="Pick a monitor or open app window on the host">
+          <ComboBox.Styles>
+            <Style Selector="ComboBoxItem" x:DataType="vm:SourceChoiceItem">
+              <Setter Property="IsEnabled" Value="{Binding IsSelectable}" />
+            </Style>
+          </ComboBox.Styles>
+          <ComboBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:SourceChoiceItem">
+              <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" Opacity="{Binding LabelOpacity}"
+                         ToolTip.Tip="{Binding Label}" />
+            </DataTemplate>
+          </ComboBox.ItemTemplate>
+        </ComboBox>
         <Button x:Name="RotateButton" Grid.Column="6" Classes="ghost small" Content="{Binding RotationText}"
                 Command="{Binding RotateCommand}" ToolTip.Tip="Rotate view 90° clockwise (e.g. portrait phone to landscape)" />
         <Button x:Name="MuteButton" Grid.Column="7" Classes="ghost small" IsVisible="{Binding HasSound}"

@@ -18,13 +18,24 @@
                 IsVisible="{Binding CanReturnToAllMonitors}" Command="{Binding ReturnToAllMonitorsCommand}" Background="Transparent" />
         <Button x:Name="LayoutToggleButton" Grid.Column="3" Content="{Binding LayoutToggleText}" Margin="4,0"
                 IsVisible="{Binding CanUseNormalizedGrid}" Command="{Binding ToggleNormalizedGridCommand}" Background="Transparent" />
-        <ComboBox x:Name="MonitorPicker" Grid.Column="4" MaxWidth="180" Margin="6,0" IsVisible="{Binding HasMonitorPicker}"
-                  ItemsSource="{Binding MonitorNames}" SelectedIndex="{Binding SelectedMonitorChoice}" />
+        <ComboBox x:Name="MonitorPicker" Grid.Column="4" MaxWidth="136" Margin="4,0" IsVisible="{Binding HasMonitorPicker}"
+                  ItemsSource="{Binding SourceChoices}" SelectedIndex="{Binding SelectedMonitorChoice}">
+          <ComboBox.Styles>
+            <Style Selector="ComboBoxItem" x:DataType="vm:SourceChoiceItem">
+              <Setter Property="IsEnabled" Value="{Binding IsSelectable}" />
+            </Style>
+          </ComboBox.Styles>
+          <ComboBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:SourceChoiceItem">
+              <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" Opacity="{Binding LabelOpacity}" />
+            </DataTemplate>
+          </ComboBox.ItemTemplate>
+        </ComboBox>
         <StackPanel Grid.Column="5" Orientation="Horizontal" IsVisible="{Binding HasSound}">
-          <Button Content="Mute" Command="{Binding ToggleMuteCommand}" IsVisible="{Binding !IsMuted}" Background="Transparent" />
-          <Button Content="Unmute" Command="{Binding ToggleMuteCommand}" IsVisible="{Binding IsMuted}" Background="Transparent" />
+          <Button x:Name="MuteButton" Content="Mute" Command="{Binding ToggleMuteCommand}" IsVisible="{Binding !IsMuted}" Background="Transparent" />
+          <Button x:Name="UnmuteButton" Content="Unmute" Command="{Binding ToggleMuteCommand}" IsVisible="{Binding IsMuted}" Background="Transparent" />
           <!-- Sound level 0–200 % for this site (saved); the phone's volume keys still work on top. -->
-          <Slider x:Name="SoundLevelSlider" Width="120" Margin="4,0" Minimum="0" Maximum="200" VerticalAlignment="Center"
+          <Slider x:Name="SoundLevelSlider" Width="88" Margin="4,0" Minimum="0" Maximum="200" VerticalAlignment="Center"
                   Value="{Binding SoundLevel}" SmallChange="5" LargeChange="25" IsSnapToTickEnabled="True" TickFrequency="5" />
         </StackPanel>
         <StackPanel Grid.Column="6" Orientation="Horizontal" Spacing="2">

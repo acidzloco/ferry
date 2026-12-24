@@ -23,7 +23,6 @@ public sealed class ScreenServer
     private readonly string _fingerprint;
     private readonly AllowedDevices _allowed;
     private readonly ShareCodes _codes;
-    private readonly Func<IScreenSource> _sourceFactory;
     private readonly IScreenApprover _approver;
     private readonly LoginThrottle _throttle;
     /// <summary>The session clock that stamps the wire timeline (video and sound). Injected in tests.</summary>
@@ -34,12 +33,14 @@ public sealed class ScreenServer
     private readonly TimeProvider _time;
     private readonly Func<IAudioSource>? _audioFactory;
     private readonly Func<IReadOnlyList<MonitorEntry>>? _monitors;
+    private readonly Func<IReadOnlyList<CaptureSource>>? _windows;
     private readonly Func<IInputInjector>? _inputFactory;
     private readonly IHostInputGuard? _guard;
+    private readonly SharedSourcePool _sources;
     private readonly Lock _gate = new();
     private TcpListener? _listener;
     private CancellationTokenSource? _listening;
-    private Session? _session; // holds the single slot from a successful login until the session ends
+    private readonly List<Session> _sessions = []; // active viewer slots (1..MaxConcurrentViewers)
     private readonly Dictionary<IPAddress, int> _pending = [];
     private int _pendingTotal;
     private int _trustErrorLogged;
@@ -47,16 +48,18 @@ public sealed class ScreenServer
     public ScreenServer(ScreenServerOptions options, UserStore users, X509Certificate2 certificate, AllowedDevices allowed,
         ShareCodes codes, Func<IScreenSource> sourceFactory, IScreenApprover approver, LoginThrottle? throttle = null,
         TimeProvider? time = null, Func<IAudioSource>? audioFactory = null,
-        Func<IReadOnlyList<MonitorEntry>>? monitors = null, Func<IInputInjector>? inputFactory = null, IHostInputGuard? guard = null)
+        Func<IReadOnlyList<MonitorEntry>>? monitors = null, Func<IInputInjector>? inputFactory = null, IHostInputGuard? guard = null,
+        Func<IReadOnlyList<CaptureSource>>? windows = null)
     {
         _audioFactory = audioFactory;
         _monitors = monitors;
+        _windows = windows;
         _inputFactory = inputFactory;
         _guard = guard;
         if (guard != null)
         {
-            guard.StopRequested += () => CurrentSession()?.StopControl("stop hotkey");
-            guard.LocalMouse += () => CurrentSession()?.HostMouseMoved();
+            guard.StopRequested += () => { foreach (var s in SnapshotSessions()) s.StopControl("stop hotkey"); };
+            guard.LocalMouse += () => { foreach (var s in SnapshotSessions()) s.HostMouseMoved(); };
         }
         _time = time ?? TimeProvider.System;
         _options = options;
@@ -65,7 +68,7 @@ public sealed class ScreenServer
         _fingerprint = ChannelBinding.HostFingerprint(certificate);
         _allowed = allowed;
         _codes = codes;
-        _sourceFactory = sourceFactory;
+        _sources = new SharedSourcePool(sourceFactory);
         _approver = approver;
         _throttle = throttle ?? new LoginThrottle();
         _allowed.Revoked += OnRevoked;
@@ -79,14 +82,20 @@ public sealed class ScreenServer
     /// <summary>The bound port (0 when not listening).</summary>
     public int Port { get; private set; }
 
-    /// <summary>The streaming session, if any (sessions still logging in or awaiting approval are not "active").</summary>
-    public ScreenSessionInfo? Active { get { lock (_gate) return _session?.Info; } }
+    /// <summary>The first streaming session, if any (sessions still logging in or awaiting approval are not "active").</summary>
+    public ScreenSessionInfo? Active { get { lock (_gate) return _sessions.FirstOrDefault(s => s.Streamed)?.Info; } }
 
-    /// <summary>The viewing session is getting this PC's sound right now.</summary>
-    public bool ActiveHasSound { get { lock (_gate) return _session?.HasSound == true; } }
+    /// <summary>All currently streaming sessions (up to <see cref="ScreenServerOptions.MaxConcurrentViewers"/>).</summary>
+    public IReadOnlyList<ScreenSessionInfo> ActiveSessions { get { lock (_gate) return [.. _sessions.Where(s => s.Streamed).Select(s => s.Info!)]; } }
 
-    /// <summary>Counters of the streaming session, or null.</summary>
-    public ScreenStats? Stats { get { lock (_gate) return _session is { Streamed: true } s ? s.Stats : null; } }
+    /// <summary>Number of currently active shared capture/encoder sessions (keyed by SourceId).</summary>
+    public int ActiveSourceCount => _sources.ActiveSourceCount;
+
+    /// <summary>Any viewing session is getting this PC's sound right now.</summary>
+    public bool ActiveHasSound { get { lock (_gate) return _sessions.Any(s => s.HasSound); } }
+
+    /// <summary>Counters of the primary streaming session, or null.</summary>
+    public ScreenStats? Stats { get { lock (_gate) return _sessions.FirstOrDefault(s => s.Streamed)?.Stats; } }
 
     public Task StartAsync(CancellationToken ct)
     {
@@ -104,9 +113,10 @@ public sealed class ScreenServer
         return Task.CompletedTask;
     }
 
-    public Task StopAsync()
+    public async Task StopAsync()
     {
         // The reason first: cancelling the listener also cancels the session, which would then end without a Bye.
+        var active = SnapshotSessions();
         EndSession("remote screen turned off");
         TcpListener? listener;
         lock (_gate)
@@ -118,7 +128,11 @@ public sealed class ScreenServer
             Port = 0;
         }
         listener?.Stop();
-        return Task.CompletedTask;
+        if (active.Count > 0)
+        {
+            try { await Task.WhenAll(active.Select(s => s.Cleaned)).WaitAsync(TimeSpan.FromSeconds(3)); }
+            catch { /* best effort */ }
+        }
     }
 
     public async Task ApplyModeAsync(ScreenMode mode)
@@ -131,52 +145,57 @@ public sealed class ScreenServer
     /// <summary>Ends the current session (also one waiting for approval).</summary>
     public void StopSharing() => EndSession("stopped by host");
 
-    /// <summary>Changes what is shared; a running session restarts its capture with the new scope (a viewer's own pick
+    /// <summary>Changes what is shared; running sessions restart their capture with the new scope (a viewer's own pick
     /// only survives while the host shares all monitors and lets viewers choose).</summary>
     public void SetScope(ScreenScope scope)
     {
         _options.Scope = scope;
-        CurrentSession()?.OnHostPolicyChanged(restart: true);
+        foreach (var s in SnapshotSessions()) s.OnHostPolicyChanged(restart: true);
     }
 
     /// <summary>"Viewer may choose monitor" on or off; a viewer's pick is dropped when it goes off.</summary>
     public void SetViewerMayChooseMonitor(bool allowed)
     {
         _options.ViewerMayChooseMonitor = allowed;
-        CurrentSession()?.OnHostPolicyChanged(restart: false);
+        foreach (var s in SnapshotSessions()) s.OnHostPolicyChanged(restart: false);
     }
 
-    /// <summary>The streaming viewer can be given control (it asked for the feature and this PC can inject input).</summary>
-    public bool ActiveCanControl { get { lock (_gate) return _session is { Streamed: true, WantsControl: true }; } }
+    /// <summary>A streaming viewer can be given control (it asked for the feature and this PC can inject input).</summary>
+    public bool ActiveCanControl { get { lock (_gate) return _sessions.Any(s => s is { Streamed: true, WantsControl: true }); } }
 
-    /// <summary>The streaming viewer controls this PC's mouse and keyboard right now.</summary>
-    public bool ControlActive { get { lock (_gate) return _session?.ControlOn == true; } }
+    /// <summary>A streaming viewer controls this PC's mouse and keyboard right now.</summary>
+    public bool ControlActive { get { lock (_gate) return _sessions.Any(s => s.ControlOn); } }
 
-    /// <summary>"Allow control for this session" — for the current session only; it is off again for the next one.
+    /// <summary>"Allow control for this session" — for the current session(s) only; it is off again for the next one.
     /// Returns false when there is no session that can be given control (or its screen is paused).</summary>
     public bool SetControl(bool allow)
     {
-        var s = CurrentSession();
-        if (s == null) return false;
-        if (allow) return s.StartControl();
-        s.StopControl("stopped by host");
+        var sessions = SnapshotSessions();
+        if (sessions.Count == 0) return false;
+        if (allow)
+        {
+            var any = false;
+            foreach (var s in sessions) any |= s.StartControl();
+            return any;
+        }
+        foreach (var s in sessions) s.StopControl("stopped by host");
         return true;
     }
 
-    private Session? CurrentSession() { lock (_gate) return _session; }
+    private List<Session> SnapshotSessions() { lock (_gate) return [.. _sessions]; }
+
+    private int MaxViewers => Math.Clamp(_options.MaxConcurrentViewers, 1, ScreenProtocol.MaxConcurrentViewers);
 
     private void OnRevoked(AllowedDevice device)
     {
-        lock (_gate)
-            if (_session?.DeviceKey != device.PublicKeySpki) return;
-        EndSession("device revoked");
+        List<Session> matches;
+        lock (_gate) matches = [.. _sessions.Where(s => s.DeviceKey == device.PublicKeySpki)];
+        foreach (var s in matches) s.End("device revoked");
     }
 
     private void EndSession(string reason)
     {
-        Session? s;
-        lock (_gate) s = _session;
-        s?.End(reason);
+        foreach (var s in SnapshotSessions()) s.End(reason);
     }
 
     private async Task AcceptLoopAsync(TcpListener listener, CancellationToken ct)
@@ -269,7 +288,8 @@ public sealed class ScreenServer
             {
                 WantsPaused = _options.SendPaused && hello.Features?.Contains(ScreenProtocol.FeaturePaused) == true,
                 WantsAudio = _options.SendAudio && hello.Features?.Contains(ScreenProtocol.FeatureAudio) == true,
-                WantsMonitors = _options.SendMonitors && _monitors != null && hello.Features?.Contains(ScreenProtocol.FeatureMonitors) == true,
+                WantsMonitors = _options.SendMonitors && (_monitors != null || _windows != null) && hello.Features?.Contains(ScreenProtocol.FeatureMonitors) == true,
+                WantsWindows = _options.SendWindows && _windows != null && hello.Features?.Contains(ScreenProtocol.FeatureWindows) == true,
                 WantsControl = _options.SendControl && _inputFactory != null && hello.Features?.Contains(ScreenProtocol.FeatureControl) == true,
             };
             await session.RunAsync();
@@ -290,22 +310,22 @@ public sealed class ScreenServer
             if (session != null)
             {
                 await session.CleanupAsync(); // while the TLS stream is still open, so Bye can be sent
-                lock (_gate) if (_session == session) _session = null;
+                lock (_gate) _sessions.Remove(session);
                 if (session.Streamed) ActiveChanged?.Invoke();
             }
             if (ssl != null) try { await ssl.DisposeAsync(); } catch { /* closing anyway */ }
         }
     }
 
-    private bool SlotTaken() { lock (_gate) return _session != null; }
+    private bool SlotTaken() { lock (_gate) return _sessions.Count >= MaxViewers; }
 
-    /// <summary>Claims the single viewer slot (after a successful login).</summary>
+    /// <summary>Claims one viewer slot (up to <see cref="MaxViewers"/>) after a successful login.</summary>
     private bool TryClaim(Session s)
     {
         lock (_gate)
         {
-            if (_session != null) return false;
-            _session = s;
+            if (_sessions.Count >= MaxViewers) return false;
+            _sessions.Add(s);
             return true;
         }
     }
@@ -369,9 +389,12 @@ public sealed class ScreenServer
             .. WantsControl ? [MessageType.Pointer, MessageType.Key, MessageType.ReleaseAll] : Array.Empty<MessageType>(),
         ]);
         private readonly CancellationTokenSource _loop = CancellationTokenSource.CreateLinkedTokenSource(serverCt);
+        private readonly TaskCompletionSource _cleaned = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private volatile string? _endReason;
         private volatile bool _aborted;
-        private IScreenSource? _source;
+        private SharedSourcePool.SourceLease? _lease;
+
+        public Task Cleaned => _cleaned.Task;
         /// <summary>Every write to the viewer goes through this (audio lane first).</summary>
         private readonly SessionWriter _writer = new(ssl, abort, server._time);
         private long _lastHeardTicks = Environment.TickCount64;
@@ -407,12 +430,15 @@ public sealed class ScreenServer
         /// <summary>The viewer understands the monitor picker (and this host can list its monitors).</summary>
         public bool WantsMonitors { get; init; }
 
+        /// <summary>The viewer understands per-window capture sources alongside monitors.</summary>
+        public bool WantsWindows { get; init; }
+
         /// <summary>The viewer can control (and this host can inject input). Control itself stays off until allowed.</summary>
         public bool WantsControl { get; init; }
 
-        // Monitor picker. The host's scope is the upper bound: a viewer's pick counts only while CanChoose.
+        // Monitor & window picker. The host's scope is the upper bound: a viewer's pick counts only while CanChoose.
         private readonly Lock _choice = new();
-        private int? _viewerChoice; // -1 = all monitors
+        private ScreenScope? _viewerChoice;
         private ScreenScope _shownScope = ScreenScope.AllMonitors;
         private long? _lastSelectMs;
         private volatile bool _listDirty;
@@ -430,11 +456,9 @@ public sealed class ScreenServer
 
         private long NowMs => (long)(server._time.GetTimestamp() * 1000.0 / server._time.TimestampFrequency);
 
-        private bool CanChoose => server._options.ViewerMayChooseMonitor && server._options.Scope.MonitorIndex == null;
+        private bool CanChoose => server._options.ViewerMayChooseMonitor && server._options.Scope == ScreenScope.AllMonitors;
 
-        private ScreenScope Effective => CanChoose && _viewerChoice is { } c
-            ? (c < 0 ? ScreenScope.AllMonitors : new ScreenScope(c))
-            : server._options.Scope;
+        private ScreenScope Effective => CanChoose && _viewerChoice is { } c ? c : server._options.Scope;
 
         // Sound: one capture at a time, started only while the picture flows and the desktop shows.
         private IAudioSource? _audio;
@@ -569,13 +593,13 @@ public sealed class ScreenServer
             }
             ct.ThrowIfCancellationRequested();
 
-            // Approved: only now does anything get captured.
+            // Approved: only now does anything get captured (lazily via SharedSourcePool keyed by SourceId).
             PendingScope = null;
             VideoConfig config;
             try
             {
-                _source = server._sourceFactory();
-                config = _source.Start(o.Scope, _rate.Current);
+                _lease = server._sources.Subscribe(o.Scope, _rate.Current);
+                config = _lease.Config;
                 _clockStart = server._time.GetTimestamp(); // SessionMs = 0 = the first source's own pts 0
             }
             catch (Exception e) when (e is not OperationCanceledException)
@@ -610,10 +634,14 @@ public sealed class ScreenServer
                 {
                     if (Interlocked.Exchange(ref PendingScope, null) is { } next)
                     {
-                        _source.Stop();
-                        _source = server._sourceFactory();
+                        _lease.Dispose();
+                        _lease = null;
                         VideoConfig changed;
-                        try { changed = _source.Start(next, _rate.Current); }
+                        try
+                        {
+                            _lease = server._sources.Subscribe(next, _rate.Current);
+                            changed = _lease.Config;
+                        }
                         catch (Exception e) when (e is not OperationCanceledException)
                         {
                             var fallback = o.Scope;
@@ -623,12 +651,14 @@ public sealed class ScreenServer
                                 End("screen unavailable");
                                 break;
                             }
-                            // A viewer's pick that can't be captured (unplugged): back to what the host shares.
+                            // A viewer's pick that can't be captured (unplugged monitor / closed window): back to what the host shares.
                             server.Log($"Remote screen: {Label(next)} is not available ({e.Message}) — showing {Label(fallback)}");
                             lock (_choice) { _viewerChoice = null; _switchNote = null; }
-                            try { _source.Stop(); } catch { /* it never started */ }
-                            _source = server._sourceFactory();
-                            try { changed = _source.Start(fallback, _rate.Current); }
+                            try
+                            {
+                                _lease = server._sources.Subscribe(fallback, _rate.Current);
+                                changed = _lease.Config;
+                            }
                             catch (Exception again) when (again is not OperationCanceledException)
                             {
                                 server.Log($"Remote screen: can't capture the chosen screen: {again.Message}");
@@ -642,7 +672,7 @@ public sealed class ScreenServer
                         lock (_control)
                         {
                             _shownScope = next;
-                            _router?.SetArea(next); // lifts held input, then maps to the new monitor
+                            _router?.SetArea(next); // lifts held input, then maps to the new monitor/window
                         }
                         // A fresh capture (and hardware encoder) has no picture for a frame or two: not a pause.
                         sentAny = false;
@@ -650,7 +680,7 @@ public sealed class ScreenServer
                         _missingSince = null;
                         SetWindow(changed);
                         await Send(changed);
-                        _source.RequestKeyframe();
+                        _lease.RequestKeyframe();
                         // The new source counts from 0 again: map it to now on the session clock, so time spent
                         // restarting the capture shows on the timeline (and stays in step with sound).
                         lock (_flow) { _inFlight.Clear(); _ptsBase = startedAt; _needKey = true; }
@@ -667,12 +697,27 @@ public sealed class ScreenServer
                     }
                     if (WindowFull)
                     {
-                        // The viewer is behind (slow link): wait for an ack instead of capturing a frame to throw away.
+                        // The viewer is behind (slow link): wait for an ack instead of sending a frame to throw away.
                         await _room.WaitAsync(50, ct);
                         await UpdateSoundAsync(frameSent: false);
                         continue;
                     }
-                    var frame = await _source.NextAsync(ct);
+                    SourceEvent ev;
+                    try { ev = await _lease.NextAsync(ct); }
+                    catch (System.Threading.Channels.ChannelClosedException)
+                    {
+                        ev = new SourceEvent(null, _lease.SourceClosed, _lease.ScreenLocked);
+                    }
+                    // Captured app window closed on host -> auto-fallback to All monitors (or host scope).
+                    if (ev.SourceClosed && _shownScope.Kind == CaptureSourceKind.Window)
+                    {
+                        var fallback = o.Scope;
+                        server.Log($"Remote screen: {name}: captured window closed — falling back to {Label(fallback)}");
+                        lock (_choice) { _viewerChoice = null; _switchNote = null; }
+                        PendingScope = fallback;
+                        continue;
+                    }
+                    var frame = ev.Frame;
                     if (frame == null)
                     {
                         // Locked, UAC / sign-in screen, monitor gone: tell the viewer rather than freeze if it lasts.
@@ -686,11 +731,12 @@ public sealed class ScreenServer
                         _missingSince ??= server._time.GetTimestamp();
                         // A frame or two missing is an encoder hiccup; longer, or a lock, is a pause: sound follows it,
                         // and input must never reach a lock / UAC / sign-in screen: control stops, to be allowed again.
-                        if (_source.ScreenLocked || server._time.GetElapsedTime(_missingSince.Value) >= SoundPauseGrace)
+                        var locked = ev.ScreenLocked || _lease.ScreenLocked;
+                        if (locked || server._time.GetElapsedTime(_missingSince.Value) >= SoundPauseGrace)
                         {
                             _picturePaused = true;
                             _pictureMissing = true;
-                            StopControl(_source.ScreenLocked ? "host screen locked" : "host screen can't be shown");
+                            StopControl(locked ? "host screen locked" : "host screen can't be shown");
                         }
                         await UpdateSoundAsync(frameSent: false);
                         if (now - unavailableSince.Value > (long)o.UnavailableTimeout.TotalMilliseconds)
@@ -722,13 +768,15 @@ public sealed class ScreenServer
             try { await inputPump; } catch { }
         }
 
-        private static string Label(ScreenScope scope, IReadOnlyList<MonitorEntry>? list = null)
+        private static string Label(ScreenScope scope, IReadOnlyList<MonitorEntry>? list = null, IReadOnlyList<CaptureSource>? windows = null)
         {
+            if (scope.WindowHandle is { } hwnd)
+                return windows?.FirstOrDefault(w => w.WindowHandle == hwnd)?.Title ?? $"Window 0x{hwnd:X}";
             if (scope.MonitorIndex is not { } i) return "all monitors";
             return list?.FirstOrDefault(m => m.Index == i)?.Name ?? $"Monitor {i + 1}";
         }
 
-        private string Label(ScreenScope scope) => Label(scope, SafeMonitors());
+        private string Label(ScreenScope scope) => Label(scope, SafeMonitors(), SafeWindows());
 
         private IReadOnlyList<MonitorEntry> SafeMonitors()
         {
@@ -736,28 +784,56 @@ public sealed class ScreenServer
             catch (Exception) { return []; }
         }
 
+        private IReadOnlyList<CaptureSource> SafeWindows()
+        {
+            try { return server._windows?.Invoke() ?? []; }
+            catch (Exception) { return []; }
+        }
+
+        private static string ClampStr(string? s, int max) =>
+            string.IsNullOrEmpty(s) ? "" : s.Length > max ? s[..max] : s;
+
         private MonitorList BuildList()
         {
             var can = CanChoose;
             MonitorEntry[] entries = can
                 ? SafeMonitors().Take(ScreenProtocol.MaxMonitors)
-                    .Select(m => m with { Name = m.Name.Length > ScreenProtocol.MaxMonitorName ? m.Name[..ScreenProtocol.MaxMonitorName] : m.Name })
+                    .Select(m => m with { Name = ClampStr(m.Name, ScreenProtocol.MaxMonitorName) })
                     .ToArray()
                 : [];
+            CaptureSource[]? sources = null;
+            if (can && WantsWindows)
+            {
+                var monSources = entries.Select(m => new CaptureSource(
+                    $"monitor:{m.Index}", CaptureSourceKind.Monitor, m.Name, "", m.Width, m.Height,
+                    MonitorIndex: m.Index, Primary: m.Primary, X: m.X, Y: m.Y));
+                var winSources = SafeWindows()
+                    .Where(w => w.Kind == CaptureSourceKind.Window && w.WindowHandle > 0 && w.Width > 0 && w.Height > 0)
+                    .Take(ScreenProtocol.MaxWindows)
+                    .Select(w => w with
+                    {
+                        Id = $"window:{w.WindowHandle}",
+                        Title = ClampStr(w.Title, ScreenProtocol.MaxWindowTitle),
+                        AppName = ClampStr(w.AppName, ScreenProtocol.MaxAppName),
+                    });
+                sources = [.. monSources, .. winSources];
+            }
             int? fx = null, fy = null, fw = null, fh = null;
-            if (can && _shownScope.MonitorIndex == null && entries.Length > 0 && entries.All(m => m.Width > 0 && m.Height > 0))
+            if (can && _shownScope == ScreenScope.AllMonitors && entries.Length > 0 && entries.All(m => m.Width > 0 && m.Height > 0))
             {
                 fx = entries.Min(m => m.X);
                 fy = entries.Min(m => m.Y);
                 fw = entries.Max(m => m.X + m.Width) - fx.Value;
                 fh = entries.Max(m => m.Y + m.Height) - fy.Value;
             }
-            return new MonitorList(entries, _shownScope.MonitorIndex ?? -1, can)
+            return new MonitorList(entries, _shownScope.WindowHandle != null ? -1 : (_shownScope.MonitorIndex ?? -1), can)
             {
                 FrameX = fx,
                 FrameY = fy,
                 FrameWidth = fw,
                 FrameHeight = fh,
+                Sources = sources,
+                SelectedSourceId = WantsWindows ? _shownScope.SourceId : null,
             };
         }
 
@@ -773,14 +849,14 @@ public sealed class ScreenServer
             }
         }
 
-        /// <summary>A viewer's pick: allowed, a monitor that exists, not too soon after the last — else the current list
-        /// goes back so the viewer's picker shows the truth.</summary>
-        private void OnSelect(int index)
+        /// <summary>A viewer's pick: allowed, a monitor or window that exists, not too soon after the last — else the
+        /// current list goes back so the viewer's picker shows the truth.</summary>
+        private void OnSelect(SelectMonitor select)
         {
             var now = NowMs;
             lock (_choice)
             {
-                // Cheap checks first: listing monitors is a DXGI enumeration, a viewer spamming picks must not cost it.
+                // Cheap checks first: listing monitors/windows has OS cost, a viewer spamming picks must not trigger it.
                 if (!CanChoose || (_lastSelectMs is { } last && now - last < SelectDebounceMs))
                 {
                     _listDirty = true;
@@ -788,6 +864,43 @@ public sealed class ScreenServer
                 }
                 _lastSelectMs = now; // also for a pick that turns out invalid: at most two listings a second
             }
+
+            if (!string.IsNullOrWhiteSpace(select.SourceId) && ScreenScope.TryParseSourceId(select.SourceId, out var parsed)
+                && parsed.Kind == CaptureSourceKind.Window)
+            {
+                if (!WantsWindows)
+                {
+                    _listDirty = true;
+                    return;
+                }
+                var windows = SafeWindows();
+                var target = windows.FirstOrDefault(w => w.WindowHandle == parsed.WindowHandle);
+                lock (_choice)
+                {
+                    if (!CanChoose || target == null)
+                    {
+                        _listDirty = true;
+                        return;
+                    }
+                    _viewerChoice = parsed;
+                    if (parsed == _shownScope && PendingScope == null)
+                    {
+                        _listDirty = true;
+                        return;
+                    }
+                    _switchNote = $"window switch → {target.Title}";
+                    PendingScope = parsed;
+                }
+                return;
+            }
+
+            var index = select.Index;
+            if (!string.IsNullOrWhiteSpace(select.SourceId) && ScreenScope.TryParseSourceId(select.SourceId, out var parsedMon)
+                && parsedMon.Kind == CaptureSourceKind.Monitor)
+            {
+                index = parsedMon.MonitorIndex ?? -1;
+            }
+
             var monitors = SafeMonitors();
             lock (_choice)
             {
@@ -796,8 +909,8 @@ public sealed class ScreenServer
                     _listDirty = true;
                     return;
                 }
-                _viewerChoice = index;
                 var scope = index < 0 ? ScreenScope.AllMonitors : new ScreenScope(index);
+                _viewerChoice = scope;
                 if (scope == _shownScope && PendingScope == null)
                 {
                     _listDirty = true;
@@ -931,8 +1044,8 @@ public sealed class ScreenServer
                     admit = _lastPts;
                 }
             }
-            if (requestKey) _source?.RequestKeyframe();
-            if (newRate is { } r) _source?.SetBitrate(r);
+            if (requestKey) _lease?.RequestKeyframe();
+            if (newRate is { } r) _lease?.SetBitrate(r);
             return admit;
         }
 
@@ -955,7 +1068,7 @@ public sealed class ScreenServer
                     if (_rate.OnSample(TimeSpan.FromMilliseconds(Environment.TickCount64 - t), dropped: false) != before) newRate = _rate.Current;
                 }
             }
-            if (newRate is { } r) _source?.SetBitrate(r);
+            if (newRate is { } r) _lease?.SetBitrate(r);
         }
 
         private async Task ReadLoopAsync(CancellationToken ct)
@@ -969,9 +1082,12 @@ public sealed class ScreenServer
                     switch (m)
                     {
                         case Ack a: OnAck(a.PtsMs); break;
-                        case RequestKeyframe: _source?.RequestKeyframe(); break;
+                        case RequestKeyframe:
+                            _lease?.RequestKeyframe();
+                            if (WantsMonitors) _listDirty = true;
+                            break;
                         case Bye: End("viewer disconnected"); return;
-                        case SelectMonitor select: OnSelect(select.Index); break;
+                        case SelectMonitor select: OnSelect(select); break;
                         case Pointer or Key or Protocol.ReleaseAll: OnInput(m); break;
                     }
                 }
@@ -983,7 +1099,7 @@ public sealed class ScreenServer
         /// <summary>Sound may flow now: offered, not broken, the picture not paused, the session alive and the desktop
         /// showing. Checked by the video loop and by the audio pump itself, so a lock or the switch going off is obeyed
         /// at once even while the loop waits on a slow viewer or on its capture.</summary>
-        private bool CanSound => SoundOffered && !_soundBroken && !_picturePaused && !_loop.IsCancellationRequested && _source is { ScreenLocked: false };
+        private bool CanSound => SoundOffered && !_soundBroken && !_picturePaused && !_loop.IsCancellationRequested && _lease is { ScreenLocked: false };
 
         /// <summary>Starts sound only right after a frame went out (so never before the first picture, nor before the
         /// picture is back after a pause); stops it when the switch goes off, the desktop isn't showing (lock, UAC,
@@ -1104,10 +1220,10 @@ public sealed class ScreenServer
             lock (_control) _closed = true;
             StopControl("session ended", notify: false); // lifts anything still held (Ctrl, a mouse button)
             await StopSoundAsync(sendState: false);
-            if (_source != null)
+            if (_lease != null)
             {
-                try { _source.Stop(); } catch { /* best effort */ }
-                _source = null;
+                try { _lease.Dispose(); } catch { /* best effort */ }
+                _lease = null;
             }
             var reason = _endReason;
             if (reason != null && !_aborted && reason is not ("viewer disconnected" or "connection lost"))
@@ -1127,6 +1243,7 @@ public sealed class ScreenServer
             }
             await _writer.DisposeAsync();
             if (Info != null) server.Log($"Remote screen: {name} ({ip}) ended — {reason ?? "ended"}");
+            _cleaned.TrySetResult();
         }
     }
 }

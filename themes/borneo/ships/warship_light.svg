@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <polygon points="14,52 84,50 118,64 84,78 14,76 10,64" fill="#475569" stroke="#E2E8F0" stroke-width="2" stroke-linejoin="round"/>
+  <rect x="44" y="56" width="32" height="16" rx="3" fill="#64748B" stroke="#CBD5E1" stroke-width="1.2"/>
+  <rect x="54" y="59" width="12" height="10" rx="2" fill="#1E293B"/>
+  <circle cx="88" cy="64" r="4" fill="#CBD5E1"/>
+  <line x1="91" y1="64" x2="103" y2="64" stroke="#F8FAFC" stroke-width="2" stroke-linecap="round"/>
+  <circle cx="26" cy="64" r="7" fill="#334155" stroke="#FACC15" stroke-width="1.2"/>
+  <text x="26" y="67" text-anchor="middle" font-family="sans-serif" font-size="7" font-weight="bold" fill="#FACC15">H</text>
+</svg>

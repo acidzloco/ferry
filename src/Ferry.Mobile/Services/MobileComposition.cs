@@ -21,7 +21,7 @@ public sealed class MobileComposition
     /// <summary>The phone's viewer connection: sound and the monitor picker, plus input control only when the user opted in.</summary>
     public static ScreenClient CreateScreenClient(IPlatform platform, IDialogService dialogs, string deviceName, string host, int port, string? pin, bool wantControl = false,
         IReadOnlyList<string>? otherHosts = null) =>
-        new(host, port, pin, new DialogCertificateTrust(dialogs), platform.DeviceKey, deviceName, wantAudio: true, wantMonitors: true, wantControl: wantControl, otherHosts: otherHosts);
+        new(host, port, pin, new DialogCertificateTrust(dialogs), platform.DeviceKey, deviceName, wantAudio: true, wantMonitors: true, wantControl: wantControl, otherHosts: otherHosts, wantWindows: true);
 
     /// <param name="connect">Opens a remote-screen connection (host, port, pin); tests pass a fake. Default: a real
     /// <see cref="ScreenClient"/> signed with the phone's Keystore key, asking for sound.</param>

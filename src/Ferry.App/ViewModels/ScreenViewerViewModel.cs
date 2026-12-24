@@ -12,6 +12,14 @@ namespace Ferry.App.ViewModels;
 
 public enum ViewerState { Connecting, Waiting, Streaming, Ended, Failed }
 
+/// <summary>One entry in the viewer's source picker dropdown (monitors first, then an "App windows" section).</summary>
+public sealed record SourceChoiceItem(string SourceId, string Label, bool IsHeader = false, bool IsWindow = false, int MonitorIndex = -1)
+{
+    public bool IsSelectable => !IsHeader;
+    public double LabelOpacity => IsHeader ? 0.65 : 1.0;
+    public override string ToString() => Label;
+}
+
 /// <summary>Where to connect: the site's host and screen port, its screen pin, its login to prefill the prompt, and
 /// whether its sound was muted last time and at what level (0–200 %). <paramref name="SiteId"/> = whose last picture to keep.</summary>
 public sealed record ScreenViewerTarget(string Title, string Host, int Port, string? Pin, string? User, string? Password, bool Muted = false,
@@ -57,11 +65,12 @@ public sealed partial class ScreenViewerViewModel : ObservableObject, IAsyncDisp
     private readonly Action<DecodedFrame>? _keepLast;
     private int _disposed;
 
-    // Remote screen v2: monitor picker and input control (desktop; the phone announces no control).
-    private int[] _choiceIndexes = [-1];
+    // Remote screen v2 + per-window capture: monitor/window picker and input control.
+    private SourceChoiceItem[] _choiceItems = [new("monitor:all", "All monitors", MonitorIndex: -1)];
+    private int _lastValidChoice;
     private bool _syncingChoice;
     private long? _lastSelectTicks;
-    private int? _pendingSelect;
+    private string? _pendingSelectSourceId;
     private bool _selectScheduled;
     private ViewerInput? _input;
     private readonly HashSet<(int Vk, bool Extended)> _keysDown = []; // Enter and numpad Enter are different keys
@@ -176,10 +185,13 @@ public sealed partial class ScreenViewerViewModel : ObservableObject, IAsyncDisp
 
     public bool IsStreaming => State == ViewerState.Streaming;
 
-    /// <summary>"All monitors" then the host's monitors, while the host lets this viewer choose.</summary>
+    /// <summary>"All monitors", physical monitors, and (when offered) an "App windows" section.</summary>
     [ObservableProperty] public partial IReadOnlyList<string> MonitorNames { get; private set; } = ["All monitors"];
 
-    /// <summary>Index in <see cref="MonitorNames"/> (0 = all monitors). Changing it asks the host.</summary>
+    /// <summary>Structured picker items for Avalonia ComboBox templates (supports grouped "App windows" header and ellipsis).</summary>
+    [ObservableProperty] public partial IReadOnlyList<SourceChoiceItem> SourceChoices { get; private set; } = [new("monitor:all", "All monitors", MonitorIndex: -1)];
+
+    /// <summary>Index in <see cref="SourceChoices"/> / <see cref="MonitorNames"/> (0 = all monitors). Changing it asks the host.</summary>
     [ObservableProperty] public partial int SelectedMonitorChoice { get; set; }
 
     /// <summary>The host lets this viewer pick a monitor.</summary>
@@ -228,7 +240,7 @@ public sealed partial class ScreenViewerViewModel : ObservableObject, IAsyncDisp
     public void FocusMonitor(int monitorIndex)
     {
         if (!HasMonitorPicker) return;
-        var idx = Array.IndexOf(_choiceIndexes, monitorIndex);
+        var idx = Array.FindIndex(_choiceItems, c => !c.IsHeader && !c.IsWindow && c.MonitorIndex == monitorIndex);
         if (idx > 0) SelectedMonitorChoice = idx;
     }
 
@@ -533,25 +545,64 @@ public sealed partial class ScreenViewerViewModel : ObservableObject, IAsyncDisp
         CloseRequested?.Invoke();
     }
 
-    // ---- monitor picker ----
+    // ---- monitor & app-window picker ----
 
     private void ShowMonitors(MonitorList list)
     {
         if (Volatile.Read(ref _disposed) != 0) return;
         // The host is not trusted to send a sane list: no list, null entries, too many.
         var monitors = (list.Monitors ?? []).Where(m => m != null).Take(ScreenProtocol.MaxMonitors).ToArray();
-        var choose = list.CanChoose && monitors.Length > 0;
+        var windows = (list.Sources ?? [])
+            .Where(s => s is { Kind: CaptureSourceKind.Window, WindowHandle: > 0 } && !string.IsNullOrWhiteSpace(s.Title))
+            .Take(ScreenProtocol.MaxWindows)
+            .ToArray();
+        var choose = list.CanChoose && (monitors.Length > 0 || windows.Length > 0);
         CurrentMonitorList = list;
-        _choiceIndexes = [-1, .. monitors.Select(m => m.Index)];
+
+        var items = new List<SourceChoiceItem>
+        {
+            new("monitor:all", "All monitors", MonitorIndex: -1),
+        };
+        foreach (var m in monitors)
+            items.Add(new($"monitor:{m.Index}", m.Name ?? $"Monitor {m.Index + 1}", MonitorIndex: m.Index));
+        if (windows.Length > 0)
+        {
+            items.Add(new("", "App windows", IsHeader: true));
+            foreach (var w in windows)
+            {
+                var label = string.IsNullOrWhiteSpace(w.AppName) || w.Title.Contains(w.AppName, StringComparison.OrdinalIgnoreCase)
+                    ? w.Title
+                    : $"{w.AppName} — {w.Title}";
+                items.Add(new(string.IsNullOrWhiteSpace(w.Id) ? $"window:{w.WindowHandle}" : w.Id, label, IsWindow: true));
+            }
+        }
+
+        _choiceItems = [.. items];
+        var selectedIdx = 0;
+        if (!string.IsNullOrWhiteSpace(list.SelectedSourceId))
+        {
+            var byId = Array.FindIndex(_choiceItems, c => !c.IsHeader && string.Equals(c.SourceId, list.SelectedSourceId, StringComparison.OrdinalIgnoreCase));
+            if (byId >= 0) selectedIdx = byId;
+        }
+        else
+        {
+            var byMon = Array.FindIndex(_choiceItems, c => !c.IsHeader && !c.IsWindow && c.MonitorIndex == list.Selected);
+            if (byMon >= 0) selectedIdx = byMon;
+        }
+
         _syncingChoice = true;
         try
         {
-            MonitorNames = ["All monitors", .. monitors.Select(m => m.Name ?? $"Monitor {m.Index + 1}")];
-            SelectedMonitorChoice = Math.Max(0, Array.IndexOf(_choiceIndexes, list.Selected));
+            SourceChoices = _choiceItems;
+            MonitorNames = [.. _choiceItems.Select(c => c.Label)];
+            SelectedMonitorChoice = selectedIdx;
+            _lastValidChoice = selectedIdx;
         }
         finally { _syncingChoice = false; }
         HasMonitorPicker = choose;
-        CanUseNormalizedGrid = list.Selected == -1 && list.FrameWidth > 0 && list.FrameHeight > 0 && monitors.Length > 1;
+        var showingAllMonitors = selectedIdx == 0 && list.Selected == -1
+            && (string.IsNullOrWhiteSpace(list.SelectedSourceId) || string.Equals(list.SelectedSourceId, "monitor:all", StringComparison.OrdinalIgnoreCase));
+        CanUseNormalizedGrid = showingAllMonitors && list.FrameWidth > 0 && list.FrameHeight > 0 && monitors.Length > 1;
         if (CanUseNormalizedGrid && !_gridInitialized && _preferNormalizedGrid)
         {
             IsNormalizedGrid = true;
@@ -564,8 +615,18 @@ public sealed partial class ScreenViewerViewModel : ObservableObject, IAsyncDisp
     partial void OnSelectedMonitorChoiceChanged(int value)
     {
         OnPropertyChanged(nameof(CanReturnToAllMonitors));
-        if (_syncingChoice || value < 0 || value >= _choiceIndexes.Length || _connection is null) return;
-        _pendingSelect = _choiceIndexes[value];
+        if (_syncingChoice || value < 0 || value >= _choiceItems.Length || _connection is null) return;
+        var item = _choiceItems[value];
+        if (item.IsHeader)
+        {
+            // Section header ("App windows") is non-selectable: bounce back to the last valid source.
+            _syncingChoice = true;
+            try { SelectedMonitorChoice = _lastValidChoice; }
+            finally { _syncingChoice = false; }
+            return;
+        }
+        _lastValidChoice = value;
+        _pendingSelectSourceId = item.SourceId;
         if (_selectScheduled) return; // the scheduled send picks up the latest choice
         var wait = _lastSelectTicks is { } last ? SelectDebounceMs - (long)_time.GetElapsedTime(last).TotalMilliseconds : 0;
         if (wait <= 0) SendSelect();
@@ -582,10 +643,10 @@ public sealed partial class ScreenViewerViewModel : ObservableObject, IAsyncDisp
 
     private void SendSelect()
     {
-        if (_pendingSelect is not { } index || _connection is not { } c) return;
-        _pendingSelect = null;
+        if (_pendingSelectSourceId is not { Length: > 0 } sourceId || _connection is not { } c) return;
+        _pendingSelectSourceId = null;
         _lastSelectTicks = _time.GetTimestamp();
-        _ = c.SelectMonitorAsync(index, _life.Token).ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+        _ = c.SelectSourceAsync(sourceId, _life.Token).ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
     }
 
     // ---- input control ----

@@ -363,27 +363,33 @@ public sealed class FerryMapControl : Control
     private static readonly IBrush WoodHull = new SolidColorBrush(Color.Parse("#7A4528"));
     private static readonly IBrush WoodTrim = new SolidColorBrush(Color.Parse("#A96B42"));
     private static readonly IBrush SailCream = new SolidColorBrush(Color.Parse("#F7F1E5"));
+    private static readonly IBrush SmokeBrush = new SolidColorBrush(Color.FromArgb(140, 180, 180, 180));
+    private static readonly IBrush BoomBrush = new SolidColorBrush(Color.FromArgb(200, 255, 140, 0));
+    private static readonly Pen DarkEdgePen = new(new SolidColorBrush(Color.Parse("#3A1E10")), 1.6, lineJoin: PenLineJoin.Round);
+    private static readonly Pen MastPen = new(new SolidColorBrush(Color.Parse("#4A2A18")), 3.2, lineCap: PenLineCap.Round);
+    private static readonly Pen WhiteFlagEdge = new(Brushes.White, 1.2);
+    private static readonly Pen WhiteCrossPen = new(Brushes.White, 1.5, lineCap: PenLineCap.Round);
+    private static readonly Pen CannonBarrelPen = new(new SolidColorBrush(Color.Parse("#2B2B2B")), 6, lineCap: PenLineCap.Round);
+    private static readonly Pen CannonWheelPen = new(Brushes.Black, 1);
 
     private void DrawShip(DrawingContext ctx, Point at, double turn, int dir, double scale, bool pirateFlag = false, double opacity = 1.0)
     {
         using var op = opacity < 0.99 ? ctx.PushOpacity(opacity) : default;
         using var _ = ctx.PushTransform(Matrix.CreateScale(scale * dir, scale) * Matrix.CreateRotation(turn) * Matrix.CreateTranslation(at.X, at.Y));
         var edge = new Pen(Brush("Halo"), 5, lineJoin: PenLineJoin.Round);
-        var darkEdge = new Pen(new SolidColorBrush(Color.Parse("#3A1E10")), 1.6, lineJoin: PenLineJoin.Round);
 
         // Halo outline
         ctx.DrawGeometry(WoodHull, edge, PirateHull);
         // Masts
-        var mastPen = new Pen(new SolidColorBrush(Color.Parse("#4A2A18")), 3.2, lineCap: PenLineCap.Round);
-        ctx.DrawLine(mastPen, new Point(6, -14), new Point(6, -96));
-        ctx.DrawLine(mastPen, new Point(34, -14), new Point(34, -68));
+        ctx.DrawLine(MastPen, new Point(6, -14), new Point(6, -96));
+        ctx.DrawLine(MastPen, new Point(34, -14), new Point(34, -68));
 
         // Billowing sails
-        ctx.DrawGeometry(SailCream, darkEdge, PirateSailMain);
-        ctx.DrawGeometry(SailCream, darkEdge, PirateSailFore);
+        ctx.DrawGeometry(SailCream, DarkEdgePen, PirateSailMain);
+        ctx.DrawGeometry(SailCream, DarkEdgePen, PirateSailFore);
 
         // Wooden hull + trim + cannon ports
-        ctx.DrawGeometry(WoodHull, darkEdge, PirateHull);
+        ctx.DrawGeometry(WoodHull, DarkEdgePen, PirateHull);
         ctx.DrawRectangle(WoodTrim, null, new Rect(-46, -6, 82, 4));
         for (var x = -32; x <= 24; x += 14)
             ctx.DrawEllipse(Brushes.Black, null, new Point(x, 1), 2.3, 2.3);
@@ -401,10 +407,10 @@ public sealed class FerryMapControl : Control
                 s.QuadraticBezierTo(new Point(-10, -78 + wave), new Point(6, -75));
                 s.EndFigure(true);
             }
-            ctx.DrawGeometry(Brushes.Black, new Pen(Brushes.White, 1.2), flag);
+            ctx.DrawGeometry(Brushes.Black, WhiteFlagEdge, flag);
             ctx.DrawEllipse(Brushes.White, null, new Point(-10, -86), 4.2, 3.8);
-            ctx.DrawLine(new Pen(Brushes.White, 1.5, lineCap: PenLineCap.Round), new Point(-16, -79), new Point(-4, -83));
-            ctx.DrawLine(new Pen(Brushes.White, 1.5, lineCap: PenLineCap.Round), new Point(-16, -83), new Point(-4, -79));
+            ctx.DrawLine(WhiteCrossPen, new Point(-16, -79), new Point(-4, -83));
+            ctx.DrawLine(WhiteCrossPen, new Point(-16, -83), new Point(-4, -79));
         }
     }
 
@@ -440,8 +446,8 @@ public sealed class FerryMapControl : Control
         var cannonAt = basePt + new Vector(-58 * k * dir, -34 * k);
         using (ctx.PushTransform(Matrix.CreateScale(k * dir, k) * Matrix.CreateTranslation(cannonAt.X, cannonAt.Y)))
         {
-            ctx.DrawLine(new Pen(new SolidColorBrush(Color.Parse("#2B2B2B")), 6, lineCap: PenLineCap.Round), new Point(-6, 0), new Point(9, -5));
-            ctx.DrawEllipse(WoodHull, new Pen(Brushes.Black, 1), new Point(-2, 4), 5, 5);
+            ctx.DrawLine(CannonBarrelPen, new Point(-6, 0), new Point(9, -5));
+            ctx.DrawEllipse(WoodHull, CannonWheelPen, new Point(-2, 4), 5, 5);
         }
 
         if (cycle < 0.12)
@@ -459,7 +465,7 @@ public sealed class FerryMapControl : Control
             var start = cannonAt + new Vector(9 * k * dir, -5 * k);
             var bx = start.X + (shipAt.X - start.X) * u;
             var by = start.Y + (shipAt.Y - 6 * k - start.Y) * u - Math.Sin(u * Math.PI) * 26 * k;
-            ctx.DrawEllipse(new SolidColorBrush(Color.FromArgb(140, 180, 180, 180)), null, new Point(bx - 5 * k * dir, by + 2 * k), 3.5 * k, 3.5 * k);
+            ctx.DrawEllipse(SmokeBrush, null, new Point(bx - 5 * k * dir, by + 2 * k), 3.5 * k, 3.5 * k);
             ctx.DrawEllipse(Brushes.Black, new Pen(Brushes.OrangeRed, 1.2 * k), new Point(bx, by), 4.2 * k, 4.2 * k);
         }
         else if (cycle < 0.60)
@@ -469,7 +475,7 @@ public sealed class FerryMapControl : Control
             using (ctx.PushOpacity(1.0 - b))
             {
                 var r = (6 + 18 * b) * k;
-                ctx.DrawEllipse(new SolidColorBrush(Color.FromArgb(200, 255, 140, 0)), new Pen(Brushes.OrangeRed, 2 * k), shipAt + new Vector(0, -6 * k), r, r * 0.75);
+                ctx.DrawEllipse(BoomBrush, new Pen(Brushes.OrangeRed, 2 * k), shipAt + new Vector(0, -6 * k), r, r * 0.75);
                 ctx.DrawEllipse(Brushes.Yellow, null, shipAt + new Vector(0, -6 * k), r * 0.45, r * 0.45);
                 ctx.DrawEllipse(null, new Pen(Brushes.White, 2 * k), basePt + new Vector(0, 6 * k), (8 + 20 * b) * k, (4 + 8 * b) * k);
             }

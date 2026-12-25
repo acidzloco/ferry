@@ -33,36 +33,30 @@ public sealed class SharedSourcePool(Func<IScreenSource> sourceFactory)
     public SourceLease Subscribe(ScreenScope scope, int initialBitrate)
     {
         var key = scope.SourceId;
-        SharedEntry entry;
-        bool joinedExisting;
         lock (_gate)
         {
-            if (_entries.TryGetValue(key, out var existing) && !existing.IsStopped)
+            // An entry that is ending (its last viewer left, or its capture died) takes nobody new.
+            if (_entries.TryGetValue(key, out var existing) && existing.AddSubscriber(initialBitrate) is { } joined)
             {
-                entry = existing;
-                joinedExisting = true;
+                existing.RequestKeyframe();
+                return joined;
             }
-            else
+            // Start lazily outside or inside gate: keep creation serialized per sourceId to avoid duplicate starts.
+            var source = sourceFactory();
+            VideoConfig config;
+            try
             {
-                // Start lazily outside or inside gate: keep creation serialized per sourceId to avoid duplicate starts.
-                var source = sourceFactory();
-                VideoConfig config;
-                try
-                {
-                    config = source.Start(scope, initialBitrate);
-                }
-                catch
-                {
-                    try { source.Stop(); } catch { /* never started */ }
-                    throw;
-                }
-                entry = new SharedEntry(this, key, scope, source, config, initialBitrate);
-                _entries[key] = entry;
-                joinedExisting = false;
+                config = source.Start(scope, initialBitrate);
             }
-            var lease = entry.AddSubscriber(initialBitrate);
-            if (joinedExisting) entry.RequestKeyframe();
-            else entry.StartPump();
+            catch
+            {
+                try { source.Stop(); } catch { /* never started */ }
+                throw;
+            }
+            var entry = new SharedEntry(this, key, scope, source, config, initialBitrate);
+            _entries[key] = entry;
+            var lease = entry.AddSubscriber(initialBitrate)!; // new: not ending yet
+            entry.StartPump();
             return lease;
         }
     }
@@ -110,11 +104,26 @@ public sealed class SharedSourcePool(Func<IScreenSource> sourceFactory)
 
     internal sealed class Subscriber(int bitrate)
     {
-        public int Bitrate = bitrate;
-        public Channel<SourceEvent> Channel { get; } = System.Threading.Channels.Channel.CreateBounded<SourceEvent>(
-            new BoundedChannelOptions(2) { SingleWriter = true, SingleReader = true, FullMode = BoundedChannelFullMode.DropOldest });
+        /// <summary>Pictures kept for a viewer that is a moment behind the others.</summary>
+        private const int Buffer = 6;
 
-        public void Push(SourceEvent ev) => Channel.Writer.TryWrite(ev);
+        public int Bitrate = bitrate;
+        /// <summary>A picture was skipped: the ones after it can't be decoded until the next keyframe.</summary>
+        private bool _needKey;
+        public Channel<SourceEvent> Channel { get; } = System.Threading.Channels.Channel.CreateBounded<SourceEvent>(
+            new BoundedChannelOptions(Buffer) { SingleWriter = true, SingleReader = true, FullMode = BoundedChannelFullMode.Wait });
+
+        /// <summary>Returns true when this viewer has room again and waits for a keyframe.</summary>
+        public bool Push(SourceEvent ev)
+        {
+            if (_needKey && ev.Frame is { Key: false }) return HasRoom;
+            if (Channel.Writer.TryWrite(ev))
+            {
+                if (ev.Frame is { Key: true }) _needKey = false;
+            }
+            else if (ev.Frame != null) _needKey = true;
+            return false;
+        }
 
         public ValueTask<SourceEvent> ReadAsync(CancellationToken ct) => Channel.Reader.ReadAsync(ct);
 
@@ -127,22 +136,26 @@ public sealed class SharedSourcePool(Func<IScreenSource> sourceFactory)
         private readonly List<Subscriber> _subscribers = [];
         private readonly CancellationTokenSource _stop = new();
         private int _currentBitrate = initialBitrate;
-        private volatile bool _stopped;
+        private volatile bool _stopped; // set under _subGate
+        private volatile bool _sourceClosed;
+        private int _sourceStopped;
+        private long _keyAskedMs = long.MinValue / 2;
         private Task? _pump;
 
         public string Key { get; } = key;
         public ScreenScope Scope { get; } = scope;
         public VideoConfig Config { get; } = config;
-        public bool IsStopped => _stopped;
         public bool ScreenLocked => !_stopped && source.ScreenLocked;
-        public bool SourceClosed => source.SourceClosed;
+        public bool SourceClosed => _sourceClosed || (!_stopped && source.SourceClosed);
         public int SubscriberCount { get { lock (_subGate) return _subscribers.Count; } }
 
-        public SourceLease AddSubscriber(int bitrate)
+        /// <summary>Null when this capture is ending.</summary>
+        public SourceLease? AddSubscriber(int bitrate)
         {
             var sub = new Subscriber(bitrate);
             lock (_subGate)
             {
+                if (_stopped) return null;
                 _subscribers.Add(sub);
                 RecalcBitrateLocked();
             }
@@ -191,7 +204,8 @@ public sealed class SharedSourcePool(Func<IScreenSource> sourceFactory)
             {
                 _subscribers.Remove(sub);
                 sub.Channel.Writer.TryComplete();
-                last = _subscribers.Count == 0;
+                last = _subscribers.Count == 0 && !_stopped;
+                if (last) _stopped = true;
                 if (!last)
                 {
                     if (RecalcBitrateLocked() is { } next && !_stopped)
@@ -202,16 +216,34 @@ public sealed class SharedSourcePool(Func<IScreenSource> sourceFactory)
             }
             if (!last) return;
             // Zero subscribers -> tear down immediately and remove from pool.
-            _stopped = true;
             pool.ReleaseEntry(this);
             _stop.Cancel();
-            try { source.Stop(); } catch { /* best effort */ }
+            StopSource();
             if (_pump != null)
             {
                 try { _pump.Wait(TimeSpan.FromMilliseconds(500)); } catch { /* best effort */ }
             }
-            _stop.Dispose();
-            _roomSignal.Dispose();
+        }
+
+        private void StopSource()
+        {
+            if (Interlocked.Exchange(ref _sourceStopped, 1) == 1) return;
+            try { source.Stop(); } catch { /* best effort */ }
+        }
+
+        /// <summary>The capture ended by itself (its window closed, or it failed): every viewer's queue is closed, so nobody
+        /// waits for pictures that never come, and the next one to ask gets a fresh capture.</summary>
+        private void EndForAll()
+        {
+            lock (_subGate)
+            {
+                if (_stopped) return;
+                try { _sourceClosed = source.SourceClosed; } catch { /* it failed */ }
+                _stopped = true;
+                foreach (var s in _subscribers) s.Channel.Writer.TryComplete();
+            }
+            pool.ReleaseEntry(this);
+            StopSource();
         }
 
         private readonly SemaphoreSlim _roomSignal = new(0, 1);
@@ -264,19 +296,23 @@ public sealed class SharedSourcePool(Func<IScreenSource> sourceFactory)
                 }
             }
             catch (OperationCanceledException) { }
-            catch (Exception)
-            {
-                if (!ct.IsCancellationRequested) Broadcast(new SourceEvent(null, source.SourceClosed, source.ScreenLocked));
-            }
+            catch (Exception) { /* the capture or encoder failed: the viewers are told below */ }
+            finally { EndForAll(); }
         }
 
         private void Broadcast(SourceEvent ev)
         {
+            var needKey = false;
             lock (_subGate)
             {
                 foreach (var s in _subscribers)
-                    s.Push(ev);
+                    needKey |= s.Push(ev);
             }
+            // One viewer fell behind and has caught up. A keyframe goes to everyone, so not more than two a second.
+            var now = Environment.TickCount64;
+            if (!needKey || now - _keyAskedMs < 500) return;
+            _keyAskedMs = now;
+            RequestKeyframe();
         }
     }
 }

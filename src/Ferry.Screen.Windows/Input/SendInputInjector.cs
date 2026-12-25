@@ -63,16 +63,48 @@ public static class WindowsMonitors
 }
 
 /// <summary>Puts a viewer's input into this PC with SendInput. Windows itself refuses injection into windows of
-/// higher integrity (elevated apps, UAC) and the secure desktop.</summary>
-public sealed class SendInputInjector(Func<ScreenScope, OutputRect?>? areaOf = null) : IInputInjector
+/// higher integrity (elevated apps, UAC) and the secure desktop. While one app window is shared, clicks, the wheel and keys
+/// go to that app only: it is brought to the front if needed, and what would still reach another app is dropped.</summary>
+public sealed class SendInputInjector : IInputInjector
 {
-    private readonly Func<ScreenScope, OutputRect?> _areaOf = areaOf ?? WindowsMonitors.Area;
+    private const int FrontRetryMs = 500;
+
+    public SendInputInjector(Func<ScreenScope, OutputRect?>? areaOf = null) : this(areaOf, null, null) { }
+
+    internal SendInputInjector(Func<ScreenScope, OutputRect?>? areaOf, IWindowGate? gate, Action<Native.INPUT[]>? send)
+    {
+        _areaOf = areaOf ?? WindowsMonitors.Area;
+        _gate = gate ?? new WindowGate();
+        _send = send ?? Send;
+    }
+
+    private readonly IWindowGate _gate;
+    private readonly Action<Native.INPUT[]> _send;
+    private long _frontFailedMs = long.MinValue / 2;
+
+    /// <summary>True when input reaches the shared window now, if need be after bringing it to the front.</summary>
+    private bool Reaches(long window, Func<bool> now)
+    {
+        if (now()) return true;
+        if (Environment.TickCount64 - _frontFailedMs < FrontRetryMs) return false; // don't hold up the queue on every key
+        _gate.BringToFront(window);
+        for (var i = 0; i < 6; i++)
+        {
+            if (now()) return true;
+            Thread.Sleep(10);
+        }
+        _frontFailedMs = Environment.TickCount64;
+        return false;
+    }
+
+    private readonly Func<ScreenScope, OutputRect?> _areaOf;
     private ScreenScope _scope = ScreenScope.AllMonitors;
     private OutputRect? _area;
 
     public void SetArea(ScreenScope scope)
     {
         _scope = scope;
+        _frontFailedMs = long.MinValue / 2;
         try { _area = _areaOf(scope); }
         catch (Exception) { _area = null; }
     }
@@ -84,21 +116,29 @@ public sealed class SendInputInjector(Func<ScreenScope, OutputRect?>? areaOf = n
     public void Pointer(PointerAction action, int x, int y, MouseButton button, int delta)
     {
         OutputRect? liveArea = _area;
-        if (_scope.Kind == CaptureSourceKind.Window)
+        if (_scope.WindowHandle is { } window && action != PointerAction.Up) // a held button is always lifted
         {
             // Re-query GetClientRect + ClientToScreen so moving/resizing the app window keeps input aligned.
             try { liveArea = _areaOf(_scope); }
             catch (Exception) { liveArea = null; }
             if (liveArea == null) return; // window minimized or closed: drop safely instead of clicking background
+            var a = liveArea.Value;
+            if (action is PointerAction.Wheel or PointerAction.HWheel && !Reaches(window, () => _gate.IsUnderMouse(window))) return;
+            if (action == PointerAction.Down)
+            {
+                int px = a.X + (int)Math.Round(x * (a.Width - 1) / (double)ScreenProtocol.MaxCoordinate), py = a.Y + (int)Math.Round(y * (a.Height - 1) / (double)ScreenProtocol.MaxCoordinate);
+                if (!Reaches(window, () => _gate.IsAt(window, px, py))) return;
+            }
         }
         var vs = VirtualScreen();
-        Send(BuildPointer(action, x, y, button, delta, liveArea ?? vs, vs));
+        _send(BuildPointer(action, x, y, button, delta, liveArea ?? vs, vs));
     }
 
     public void Key(int vk, int scan, bool down, bool extended)
     {
+        if (down && _scope.WindowHandle is { } window && !Reaches(window, () => _gate.HasFocus(window))) return;
         if (scan == 0) scan = (int)Native.MapVirtualKey((uint)vk, 0); // MAPVK_VK_TO_VSC, this PC's layout
-        Send([BuildKey(vk, scan, down, extended)]);
+        _send([BuildKey(vk, scan, down, extended)]);
     }
 
     private static void Send(Native.INPUT[] inputs)

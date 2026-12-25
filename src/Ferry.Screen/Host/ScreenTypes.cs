@@ -110,6 +110,9 @@ public sealed record ScreenStats(long Sent, long Acked, long Dropped, int Bitrat
 
 public sealed record ScreenSessionInfo(Guid Id, string Device, IPAddress Ip, DateTime SinceUtc);
 
+/// <summary>One viewer for the host's list: can it be given control, and does it have it.</summary>
+public sealed record ScreenViewer(ScreenSessionInfo Session, bool CanControl, bool HasControl);
+
 public sealed class ScreenServerOptions
 {
     public int Port { get; set; } = 2122;

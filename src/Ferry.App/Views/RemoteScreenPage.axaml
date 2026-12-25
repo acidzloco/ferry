@@ -46,6 +46,17 @@
               <CheckBox x:Name="AllowControlBox" Content="Allow control for this session" IsChecked="{Binding AllowControl}" />
               <TextBlock Classes="meta" Text="{x:Static vm:RemoteScreenViewModel.ControlHint}" TextWrapping="Wrap" />
             </StackPanel>
+            <StackPanel Margin="0,8,0,0" Spacing="2" IsVisible="{Binding HasSeveralViewers}">
+              <TextBlock Classes="meta" Text="Allow control for this session:" />
+              <ItemsControl x:Name="ViewerControls" ItemsSource="{Binding Viewers}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:ViewerControlViewModel">
+                    <CheckBox Content="{Binding Text}" IsChecked="{Binding HasControl}" IsEnabled="{Binding CanControl}" />
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <TextBlock Classes="meta" Text="{x:Static vm:RemoteScreenViewModel.ControlHint}" TextWrapping="Wrap" />
+            </StackPanel>
           </StackPanel>
           <StackPanel Grid.Column="1" Spacing="8" VerticalAlignment="Center">
             <Button x:Name="StopSharingButton" Classes="primary" Content="Stop sharing" HorizontalAlignment="Stretch"

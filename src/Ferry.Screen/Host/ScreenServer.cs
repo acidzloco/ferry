@@ -166,17 +166,57 @@ public sealed class ScreenServer
     /// <summary>A streaming viewer controls this PC's mouse and keyboard right now.</summary>
     public bool ControlActive { get { lock (_gate) return _sessions.Any(s => s.ControlOn); } }
 
-    /// <summary>"Allow control for this session" — for the current session(s) only; it is off again for the next one.
-    /// Returns false when there is no session that can be given control (or its screen is paused).</summary>
+    /// <summary>Everyone who is viewing now, and who has control.</summary>
+    public IReadOnlyList<ScreenViewer> Viewers
+    {
+        get { lock (_gate) return [.. _sessions.Where(s => s.Streamed).Select(s => new ScreenViewer(s.Info!, s.WantsControl, s.ControlOn))]; }
+    }
+
+    /// <summary>Gives control to one viewer, or takes it back, for its current session only.</summary>
+    public bool SetControl(Guid session, bool allow)
+    {
+        if (SnapshotSessions().FirstOrDefault(s => s.Info?.Id == session) is not { } one) return false;
+        if (allow) return one.StartControl();
+        one.StopControl("stopped by host");
+        return true;
+    }
+
+    // The stop hotkey and the mouse watch are one for the whole PC: on while anyone has control.
+    private readonly Lock _guardGate = new();
+    private int _guardUsers;
+    private bool _guardHotkey;
+
+    private bool StartGuard()
+    {
+        lock (_guardGate)
+        {
+            if (_guardUsers++ > 0) return _guardHotkey;
+            try { _guardHotkey = _guard?.Start() ?? true; }
+            catch (Exception) { _guardHotkey = false; }
+            return _guardHotkey;
+        }
+    }
+
+    private void StopGuard()
+    {
+        lock (_guardGate)
+        {
+            if (--_guardUsers > 0) return;
+            try { _guard?.Stop(); } catch { /* best effort */ }
+        }
+    }
+
+    /// <summary>"Allow control for this session" with one viewer; it is off again for the next session. Returns false when
+    /// nobody can be given control (or the screen is paused), and also when several could: then the host must say who.
+    /// Off takes control back from everyone.</summary>
     public bool SetControl(bool allow)
     {
         var sessions = SnapshotSessions();
         if (sessions.Count == 0) return false;
         if (allow)
         {
-            var any = false;
-            foreach (var s in sessions) any |= s.StartControl();
-            return any;
+            var able = sessions.Where(s => s is { Streamed: true, WantsControl: true }).ToList();
+            return able.Count == 1 && able[0].StartControl();
         }
         foreach (var s in sessions) s.StopControl("stopped by host");
         return true;
@@ -444,6 +484,9 @@ public sealed class ScreenServer
         private volatile bool _listDirty;
         private string? _switchNote;
         public const int SelectDebounceMs = 500;
+        private const int MaxCaptureRestarts = 3;
+        private int _captureFailures;
+        private long _captureFailedMs;
 
         // Input control: off until the host allows it for this session; never carried to another session.
         private readonly Lock _control = new();
@@ -706,6 +749,21 @@ public sealed class ScreenServer
                     try { ev = await _lease.NextAsync(ct); }
                     catch (System.Threading.Channels.ChannelClosedException)
                     {
+                        if (!(_lease.SourceClosed && _shownScope.Kind == CaptureSourceKind.Window))
+                        {
+                            // The capture or the encoder failed: start a fresh one, but not for ever.
+                            if (Environment.TickCount64 - _captureFailedMs > 30_000) _captureFailures = 0;
+                            _captureFailedMs = Environment.TickCount64;
+                            if (++_captureFailures > MaxCaptureRestarts)
+                            {
+                                End("screen unavailable");
+                                break;
+                            }
+                            server.Log($"Remote screen: the capture for {name} stopped — starting it again");
+                            await Task.Delay(300 * _captureFailures, ct);
+                            PendingScope ??= _shownScope;
+                            continue;
+                        }
                         ev = new SourceEvent(null, _lease.SourceClosed, _lease.ScreenLocked);
                     }
                     // Captured app window closed on host -> auto-fallback to All monitors (or host scope).
@@ -939,8 +997,7 @@ public sealed class ScreenServer
                 _router.Enable(_shownScope);
                 // Under the lock with Enable: a stop can't slip in between and leave the hotkey/hook running or send
                 // "on" after "off" (the writer queues in call order).
-                try { hotkey = server._guard?.Start() ?? true; }
-                catch (Exception) { hotkey = false; }
+                hotkey = server.StartGuard();
                 SendQuietly(new ControlState(true, null));
             }
             if (!hotkey) server.Log("Remote screen: the stop hotkey Ctrl+Alt+F12 is not available (another program uses it) — use Stop control on the banner");
@@ -958,7 +1015,7 @@ public sealed class ScreenServer
             {
                 if (_router is not { Enabled: true } router) return;
                 router.Disable();
-                try { server._guard?.Stop(); } catch { /* best effort */ }
+                server.StopGuard();
                 if (notify) SendQuietly(new ControlState(false, reason));
             }
             server.Log($"Remote screen: control stopped ({reason})");

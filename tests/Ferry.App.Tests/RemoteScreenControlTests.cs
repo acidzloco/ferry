@@ -1,3 +1,4 @@
+using Ferry.App.ViewModels;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.VisualTree;
@@ -168,6 +169,32 @@ public class RemoteScreenControlTests
         Assert.True(allow.IsVisible);
         allow.IsChecked = true;
         await UntilUiAsync(() => world.Vm.IsControlled);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task With_two_viewers_each_has_its_own_control_switch()
+    {
+        await using var world = await ListeningAsync();
+        var laptop = await world.ConnectAsync(Login, "Laptop", wantControl: true);
+        Watch(laptop);
+        await UntilUiAsync(() => world.Vm.CanAllowControl);
+        var phone = await world.ConnectAsync(Login, "Phone", wantControl: true);
+        Watch(phone);
+        await UntilUiAsync(() => world.Vm.HasSeveralViewers);
+        Assert.False(world.Vm.CanAllowControl); // the one switch for "the" viewer is gone
+        var page = new RemoteScreenPage { DataContext = world.Vm }; // now: here the list changes on the server's threads
+        var window = new Window { Content = page };
+        window.Show();
+        var list = page.GetVisualDescendants().OfType<ItemsControl>().Single(i => i.Name == "ViewerControls");
+        await UntilUiAsync(() => list.GetVisualDescendants().OfType<CheckBox>().Count() == 2);
+        var box = list.GetVisualDescendants().OfType<CheckBox>().Single(b => ((ViewerControlViewModel)b.DataContext!).Device == "Phone");
+        box.IsChecked = true;
+        await UntilUiAsync(() => phone.ControlAllowed);
+        Assert.False(laptop.ControlAllowed);
+        Assert.StartsWith("Phone is controlling", world.Vm.SessionText);
+        world.Vm.StopControlCommand.Execute(null);
+        await UntilUiAsync(() => !phone.ControlAllowed && box.IsChecked == false);
         window.Close();
     }
 

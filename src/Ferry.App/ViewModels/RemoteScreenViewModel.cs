@@ -143,6 +143,29 @@ public sealed partial class RemoteScreenViewModel : ObservableObject, IAsyncDisp
     /// <summary>The viewing device controls the mouse and keyboard right now.</summary>
     [ObservableProperty] public partial bool IsControlled { get; private set; }
 
+    /// <summary>With several viewers: one switch each, so control goes to the one the host means.</summary>
+    public ObservableCollection<ViewerControlViewModel> Viewers { get; } = [];
+    [ObservableProperty] public partial bool HasSeveralViewers { get; private set; }
+
+    private void RefreshViewers()
+    {
+        var now = _server?.Viewers ?? [];
+        for (var i = Viewers.Count - 1; i >= 0; i--) if (now.All(v => v.Session.Id != Viewers[i].Id)) Viewers.RemoveAt(i);
+        foreach (var v in now)
+        {
+            var row = Viewers.FirstOrDefault(r => r.Id == v.Session.Id);
+            if (row == null) Viewers.Add(row = new ViewerControlViewModel(v.Session, SetViewerControl));
+            row.Show(v.CanControl, v.HasControl);
+        }
+        HasSeveralViewers = now.Count > 1 && now.Any(v => v.CanControl);
+    }
+
+    private void SetViewerControl(Guid session, bool allow)
+    {
+        _server?.SetControl(session, allow);
+        RefreshSession(); // the switch goes back if it couldn't be given
+    }
+
     public const string ControlHint = "Mouse and keyboard, for this session only. Ctrl+Alt+F12 on this PC stops it at once.";
 
     /// <summary>"Share sound (what this PC plays)": saved; a running session starts or stops its sound right away.</summary>
@@ -362,18 +385,19 @@ public sealed partial class RemoteScreenViewModel : ObservableObject, IAsyncDisp
     {
         var sessions = _server?.ActiveSessions ?? [];
         var active = sessions.Count > 0 ? sessions[0] : _server?.Active;
-        IsSharing = active != null;
         SessionDevice = sessions.Count > 1 ? $"{sessions.Count} devices ({string.Join(", ", sessions.Select(s => s.Device))})" : active?.Device ?? "";
-        CanAllowControl = active != null && _server?.ActiveCanControl == true;
+        RefreshViewers();
+        CanAllowControl = active != null && !HasSeveralViewers && _server?.ActiveCanControl == true;
         IsControlled = active != null && _server?.ControlActive == true;
         if (AllowControl != IsControlled) SyncAllowControl(IsControlled);
         SessionText = active == null ? ""
-            : IsControlled ? $"{active.Device} is controlling your mouse and keyboard — Ctrl+Alt+F12 stops"
+            : IsControlled ? $"{string.Join(", ", Viewers.Where(v => v.HasControl).Select(v => v.Device))} {(Viewers.Count(v => v.HasControl) > 1 ? "are" : "is")} controlling your mouse and keyboard — Ctrl+Alt+F12 stops"
             : sessions.Count > 1 ? $"{sessions.Count} devices are viewing ({string.Join(", ", sessions.Select(s => s.Device))})" + (_server?.ActiveHasSound == true ? " · with sound" : "")
             : $"{active.Device} is viewing your screen" + (_server?.ActiveHasSound == true ? " · with sound" : "");
         SessionAddress = active?.Ip.ToString() ?? "";
         SessionSince = active?.SinceUtc.ToLocalTime().ToString("HH:mm:ss") ?? "";
         SessionStats = _server?.Stats is { } st ? $"{st.Bitrate / 1e6:F1} Mbit/s · {st.Sent} frames · {st.Dropped} skipped" : "";
+        IsSharing = active != null; // last: whoever sees it change finds the rest up to date
     }
 
     private void OnTick()

@@ -106,29 +106,6 @@ public class ShareRootTests
     }
 
     [Fact]
-    public void The_process_PATH_directories_are_read_without_quotes_or_relative_entries()
-    {
-        var real = ShareRoot.PathDirs();
-        Assert.All(real, d => Assert.True(Path.IsPathFullyQualified(d) && !d.Contains('"')));
-        Assert.All(real, d => Assert.False(d.EndsWith('\\') || d.EndsWith('/'), "no trailing separator kept: " + d));
-
-        using var dir = new TempDir();
-        if (OperatingSystem.IsWindows())
-        {
-            var old = Environment.GetEnvironmentVariable("PATH");
-            try
-            {
-                Environment.SetEnvironmentVariable("PATH", $"\"{dir.Path}\";relative\\dir;;{Path.GetTempPath()}");
-                var dirs = ShareRoot.PathDirs();
-                Assert.Contains(dir.Path, dirs);
-                Assert.DoesNotContain("relative\\dir", dirs);
-                Assert.NotNull(ShareRoot.Problem(dir.Path)); // now on the real PATH: refused
-            }
-            finally { Environment.SetEnvironmentVariable("PATH", old); }
-        }
-    }
-
-    [Fact]
     public void The_user_store_refuses_an_unsafe_folder_and_says_why()
     {
         if (!OperatingSystem.IsWindows()) return;
@@ -165,5 +142,36 @@ public class ShareRootTests
             Assert.StartsWith("530", await raw.SendAsync("PWD"));
         }
         lock (log) Assert.Contains(log, m => m.Contains("ali") && m.Contains("not allowed"));
+    }
+}
+
+/// <summary>Tests that change something the whole test process sees: they run alone.</summary>
+[CollectionDefinition(nameof(ProcessWide), DisableParallelization = true)]
+public sealed class ProcessWide;
+
+[Collection(nameof(ProcessWide))] // changes PATH, and every user store checks it
+public class ShareRootPathTests
+{
+    [Fact]
+    public void The_process_PATH_directories_are_read_without_quotes_or_relative_entries()
+    {
+        var real = ShareRoot.PathDirs();
+        Assert.All(real, d => Assert.True(Path.IsPathFullyQualified(d) && !d.Contains('"')));
+        Assert.All(real, d => Assert.False(d.EndsWith('\\') || d.EndsWith('/'), "no trailing separator kept: " + d));
+
+        using var dir = new TempDir();
+        if (OperatingSystem.IsWindows())
+        {
+            var old = Environment.GetEnvironmentVariable("PATH");
+            try
+            {
+                Environment.SetEnvironmentVariable("PATH", $"\"{dir.Path}\";relative\\dir;;{Path.GetTempPath()}");
+                var dirs = ShareRoot.PathDirs();
+                Assert.Contains(dir.Path, dirs);
+                Assert.DoesNotContain("relative\\dir", dirs);
+                Assert.NotNull(ShareRoot.Problem(dir.Path)); // now on the real PATH: refused
+            }
+            finally { Environment.SetEnvironmentVariable("PATH", old); }
+        }
     }
 }

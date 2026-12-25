@@ -333,6 +333,25 @@ public class ShipyardTests
     }
 
     [AvaloniaFact]
+    public void Many_devices_scroll_and_leave_room_for_the_ships()
+    {
+        using var world = new ShipyardWorld(seed: store =>
+        {
+            for (var i = 1; i <= 30; i++)
+                store.Save($"Device {i}", new ConnectionProfile($"192.168.1.{i + 20}", 2121, Protocol.Ftp, "crew"), kind: SiteKind.PC);
+        });
+        var w = new MainWindow { DataContext = world.Main, Width = 900, Height = 560 };
+        w.Show();
+        world.Main.Go("shipyard");
+        Settle();
+        var scrolls = w.GetVisualDescendants().OfType<ScrollViewer>().ToList();
+        var devices = scrolls.Single(s => s.Name == "DevicesScroll");
+        Assert.True(devices.Extent.Height > devices.Viewport.Height);
+        Assert.True(scrolls.Single(s => s.Name == "GalleryScroll").Bounds.Height > 240);
+        w.Close();
+    }
+
+    [AvaloniaFact]
     public void Shipyard_page_fits_900x560_and_button_clicks_change_ship()
     {
         using var world = new ShipyardWorld(seed: SeedDemoSites);

@@ -90,30 +90,33 @@
 
       <Border Classes="card" Padding="14,10">
         <StackPanel Spacing="8">
-          <ItemsControl x:Name="DevicesList" ItemsSource="{Binding Devices}">
-            <ItemsControl.ItemsPanel>
-              <ItemsPanelTemplate>
-                <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="6" />
-              </ItemsPanelTemplate>
-            </ItemsControl.ItemsPanel>
-            <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="vm:ShipyardDeviceViewModel">
-                <Button Classes="deviceChip" Classes.selected="{Binding IsSelected}" Command="{Binding SelectCommand}"
-                        ToolTip.Tip="{Binding CurrentShipLabel}">
-                  <Grid ColumnDefinitions="Auto,Auto" ColumnSpacing="8">
-                    <Path Classes="glyph" Classes.pc="{Binding IsPc}" Classes.ps5="{Binding IsPs5}" Classes.phone="{Binding IsPhone}"
-                          Data="{Binding Glyph}" VerticalAlignment="Center" />
-                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                      <TextBlock Text="{Binding Name}" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource Ferry.Ink}"
-                                 MaxWidth="140" TextTrimming="CharacterEllipsis" />
-                      <TextBlock Classes="meta" FontSize="11" Text="{Binding CurrentShipLabel}"
-                                 MaxWidth="140" TextTrimming="CharacterEllipsis" />
-                    </StackPanel>
-                  </Grid>
-                </Button>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
+          <!-- Many devices scroll here, so the ships keep their room. -->
+          <ScrollViewer x:Name="DevicesScroll" MaxHeight="108" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <ItemsControl x:Name="DevicesList" ItemsSource="{Binding Devices}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="6" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:ShipyardDeviceViewModel">
+                  <Button Classes="deviceChip" Classes.selected="{Binding IsSelected}" Command="{Binding SelectCommand}"
+                          ToolTip.Tip="{Binding CurrentShipLabel}">
+                    <Grid ColumnDefinitions="Auto,Auto" ColumnSpacing="8">
+                      <Path Classes="glyph" Classes.pc="{Binding IsPc}" Classes.ps5="{Binding IsPs5}" Classes.phone="{Binding IsPhone}"
+                            Data="{Binding Glyph}" VerticalAlignment="Center" />
+                      <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Name}" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource Ferry.Ink}"
+                                   MaxWidth="140" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Classes="meta" FontSize="11" Text="{Binding CurrentShipLabel}"
+                                   MaxWidth="140" TextTrimming="CharacterEllipsis" />
+                      </StackPanel>
+                    </Grid>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
 
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
             <StackPanel VerticalAlignment="Center" Spacing="1">

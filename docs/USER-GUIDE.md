@@ -126,6 +126,8 @@ without a click each time. It is off by default. Use Ferry only on your own devi
 - **Watching charts**: keep the chart window open on the watched PC. A window that is minimised there is not redrawn, so the
   viewer keeps seeing its last picture. A chart in a browser (TradingView) can also stop when another window covers
   it completely or its tab is not in front: give it a window of its own and leave a part of it in view. To save CPU on your own PC, close viewers you do not need: a minimised one still works.
+- **Not for scalping**: a remote picture is always a little late, more on a slow network. Watch and plan here, but place
+  fast orders (M1 scalping, news) on the trading PC itself or in your broker's app.
 - **Mode**: *Ask every time* (you click Allow once / Always allow this device / Deny) or *Only my allowed devices*.
   *Off* (the default) means nothing listens.
 - **Who can sign in**: a Ferry server user of that PC, or a one-time **share code** (*New share code*: 6 digits,

@@ -11,6 +11,9 @@ internal static class WindowPopups
 {
     private const int MaxPopups = 16;
 
+    /// <summary>A plain menu draws itself in half the time when asked the simple way.</summary>
+    public static bool IsMenu(nint hwnd) => WindowGate.ClassOf(hwnd) == "#32768";
+
     /// <summary>What lies above the shared window and belongs to it, lowest first.</summary>
     public static List<nint> Of(long window)
     {

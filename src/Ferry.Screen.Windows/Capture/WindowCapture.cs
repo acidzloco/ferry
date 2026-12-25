@@ -16,9 +16,14 @@ public sealed class WindowCapture : IFrameProvider
     private readonly long _hwnd;
     private readonly Func<bool> _onUserDesktop;
     private readonly byte[] _canvas;
-    private byte[] _raw = [], _popup = [];
+    /// <summary>The app itself draws a menu's picture for us, and its own drawing waits meanwhile: not on every frame.</summary>
+    private const int PopupRefreshMs = 100;
+
+    private sealed class PopupPicture { public byte[] Bgra = []; public OutputRect At; public long TakenMs; }
+
+    private readonly Dictionary<nint, PopupPicture> _popups = [];
+    private byte[] _raw = [];
     private int _rawWidth, _rawHeight;
-    private bool _popupsShown;
     private WgcWindowSession? _wgc;
     private bool _hasFrame;
     private volatile bool _closed;
@@ -82,7 +87,8 @@ public sealed class WindowCapture : IFrameProvider
             }
             // A menu opens, changes and closes without a new picture of the window itself.
             var popups = _hasFrame && _rawWidth > 0 ? WindowPopups.Of(_hwnd) : [];
-            if (fresh || popups.Count > 0 || _popupsShown) ComposeIntoCanvas(popups);
+            var popupsChanged = RefreshPopups(popups);
+            if (fresh || popupsChanged) ComposeIntoCanvas(popups);
             if (_wgc.IsClosed)
             {
                 _closed = true;
@@ -96,13 +102,33 @@ public sealed class WindowCapture : IFrameProvider
         if (Print(new nint(_hwnd), ref _raw, out var printed))
         {
             (_rawWidth, _rawHeight) = (printed.Width, printed.Height);
-            ComposeIntoCanvas(WindowPopups.Of(_hwnd));
+            var above = WindowPopups.Of(_hwnd);
+            RefreshPopups(above);
+            ComposeIntoCanvas(above);
             _hasFrame = true;
             _unavailableSent = false;
             return new CapturedFrame(_canvas, Width, Height);
         }
 
         return _hasFrame ? new CapturedFrame(_canvas, Width, Height) : null;
+    }
+
+    /// <summary>Takes new pictures of the menus and dialogs that are due; false when the picture can stay as it is.</summary>
+    private bool RefreshPopups(List<nint> popups)
+    {
+        var changed = false;
+        foreach (var gone in _popups.Keys.Where(k => !popups.Contains(k)).ToList()) changed |= _popups.Remove(gone);
+        var now = Environment.TickCount64;
+        foreach (var popup in popups)
+        {
+            if (_popups.TryGetValue(popup, out var known) && now - known.TakenMs < PopupRefreshMs) continue;
+            known ??= new PopupPicture();
+            if (!Print(popup, ref known.Bgra, out known.At, WindowPopups.IsMenu(popup) ? 0 : PW_RENDERFULLCONTENT)) continue;
+            known.TakenMs = now;
+            _popups[popup] = known;
+            changed = true;
+        }
+        return changed;
     }
 
     private void ComposeIntoCanvas(List<nint> popups)
@@ -118,13 +144,12 @@ public sealed class WindowCapture : IFrameProvider
         var dy = Math.Max(0, (Height - outH) / 2);
         FrameComposer.Blit(_raw, _rawWidth, _rawHeight, _rawWidth * 4, _canvas, Width, Height, Width * 4, dx, dy, outW, outH, ScreenRotation.Identity);
 
-        _popupsShown = false;
         if (popups.Count == 0 || !WindowEnumerator.TryGetWindowFrame(_hwnd, out var frame)) return;
         foreach (var popup in popups)
         {
-            if (!Print(popup, ref _popup, out var at)) continue;
-            _popupsShown = true;
-            FrameComposer.Blit(_popup, at.Width, at.Height, at.Width * 4, _canvas, Width, Height, Width * 4,
+            if (!_popups.TryGetValue(popup, out var picture)) continue;
+            var at = picture.At;
+            FrameComposer.Blit(picture.Bgra, at.Width, at.Height, at.Width * 4, _canvas, Width, Height, Width * 4,
                 dx + (int)Math.Round((at.X - frame.X) * scale), dy + (int)Math.Round((at.Y - frame.Y) * scale),
                 Math.Max(1, (int)Math.Round(at.Width * scale)), Math.Max(1, (int)Math.Round(at.Height * scale)), ScreenRotation.Identity);
         }
@@ -140,7 +165,7 @@ public sealed class WindowCapture : IFrameProvider
     }
 
     /// <summary>One window's own picture, cut to what the user sees of it (<paramref name="frame"/>, on the screen).</summary>
-    private static bool Print(nint hwnd, ref byte[] bgra, out OutputRect frame)
+    private static bool Print(nint hwnd, ref byte[] bgra, out OutputRect frame, uint flags = PW_RENDERFULLCONTENT)
     {
         if (!WindowEnumerator.TryGetWindowFrame(hwnd, out frame) || IsHungAppWindow(hwnd)) return false;
         if (!WindowEnumerator.GetWindowRect(hwnd, out var whole)) return false;
@@ -173,7 +198,7 @@ public sealed class WindowCapture : IFrameProvider
         var old = SelectObject(memDc, dib);
         try
         {
-            if (!PrintWindow(hwnd, memDc, PW_RENDERFULLCONTENT)) return false;
+            if (!PrintWindow(hwnd, memDc, flags)) return false;
             var row = frame.Width * 4;
             var bytes = row * frame.Height;
             if (bgra.Length < bytes) bgra = new byte[bytes];

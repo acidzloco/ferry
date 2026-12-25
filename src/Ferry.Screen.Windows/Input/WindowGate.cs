@@ -47,9 +47,13 @@ internal sealed partial class WindowGate : IWindowGate
         // Menus and drop-down lists are windows of their own, without an owner to follow.
         var thread = GetWindowThreadProcessId(seen, 0);
         if (thread == 0 || thread != GetWindowThreadProcessId(target, 0)) return false;
+        return ClassOf(GetAncestor(seen, GA_ROOT)) is "#32768" or "ComboLBox";
+    }
+
+    internal static string ClassOf(nint window)
+    {
         var name = new char[32];
-        var length = GetClassName(GetAncestor(seen, GA_ROOT), name, name.Length);
-        return new string(name, 0, Math.Max(0, length)) is "#32768" or "ComboLBox";
+        return new string(name, 0, Math.Max(0, GetClassName(window, name, name.Length)));
     }
 
     [StructLayout(LayoutKind.Sequential)]

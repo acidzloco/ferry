@@ -68,8 +68,8 @@ greyed out) and turn on **Allow control (this session)**. Android 11 or later.
 |---|---|---|
 | ![Home](screenshots/android-home.png) | ![Remote files](screenshots/android-files-remote.png) | ![Phone files](screenshots/android-files-phone.png) |
 
-1. **Install** — copy `Ferry-0.18.1.apk` to the phone and open it (allow "install unknown apps" for your file manager
-   once), or from the PC: `adb install -r Ferry-0.18.1.apk`. Check the file's SHA-256 against the `.sha256` next to it.
+1. **Install** — copy `Ferry-0.18.2.apk` to the phone and open it (allow "install unknown apps" for your file manager
+   once), or from the PC: `adb install -r Ferry-0.18.2.apk`. Check the file's SHA-256 against the `.sha256` next to it.
 2. **Give Ferry a folder** — *Files* → ⋮ → *Add folder…* → pick a folder (Download, DCIM, a folder on the SD card) →
    *Use this folder* → *Allow*. Ferry only sees the folders you add; you can remove one in *Settings*. For the whole
    phone storage, *Settings* → *All files access* → *Allow* (off by default).

@@ -25,6 +25,7 @@ public class NoElevationTests
         var firewall = Path.Combine("Ferry.Desktop", "WindowsFirewall.cs");
         var tailscale = Path.Combine("Ferry.App", "Services", "TailscalePeers.cs");
         var root = Path.Combine(ThemeTests.RepoRoot(), "src");
+        var support = Path.Combine("Ferry.App", "Views", "SupportButton.cs");
         var starts = new List<string>();
         foreach (var file in Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories))
         {
@@ -42,6 +43,16 @@ public class NoElevationTests
                 Assert.Single(Regex.Matches(text, @"Process\.Start\("));
                 Assert.DoesNotMatch(new Regex(@"""runas""", RegexOptions.IgnoreCase), text);
                 Assert.Contains("UseShellExecute = false", text);
+                continue;
+            }
+            if (rel == support)
+            {
+                // The browser, for one fixed https address: never a file, never an address from outside.
+                Assert.Single(Regex.Matches(text, @"new Uri\(|Uri Page = new\("));
+                Assert.Contains("public static readonly Uri Page = new(\"https://buymeacoffee.com/acidz\");", text);
+                Assert.Single(Regex.Matches(text, @"Launch\w*Async"));
+                Assert.Contains("top.Launcher.LaunchUriAsync(Page)", text);
+                Assert.DoesNotContain("Process", text);
                 continue;
             }
             Assert.DoesNotMatch(new Regex(@"""runas""", RegexOptions.IgnoreCase), text);

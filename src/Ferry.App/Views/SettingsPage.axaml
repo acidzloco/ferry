@@ -82,6 +82,8 @@
     </Border>
 
     <TextBlock Classes="meta" Text="{Binding Version}" Margin="0,20,0,0" />
+    <TextBlock Classes="meta" TextWrapping="Wrap" Text="Ferry is free and open source, a hobby project. A coffee is welcome, never needed." />
+    <views:SupportButton x:Name="SupportLink" />
   </StackPanel>
   </ScrollViewer>
 </UserControl>

@@ -89,7 +89,8 @@ Every line has tests; the 0.8.0 audit added the ones marked ★.
 **The PC itself**
 15. Ferry runs as the signed-in user (asInvoker) and asks for elevation in one place only: *Allow…* for Windows Firewall,
     after the owner's click, starts this same exe for that one job ★. It never opens or runs a downloaded or
-    received file; the only program it starts is an installed streaming app for "Play" ★.
+    received file; the only program it starts is an installed streaming app for "Play" ★,
+    and the browser for one fixed address when you press the coffee button ★.
 16. Resume never corrupts a file: Ferry only resumes bytes it wrote itself.
 
 **PS5 push (0.9.0)**

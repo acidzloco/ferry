@@ -66,6 +66,30 @@ public class PagesTests
         }
     }
 
+    [AvaloniaFact]
+    public void The_coffee_button_opens_the_support_page_and_only_when_pressed()
+    {
+        using var world = new World();
+        var w = new MainWindow { DataContext = world.Main, Width = 900, Height = 560 };
+        w.Show();
+        world.Main.Go("settings");
+        Dispatcher.UIThread.RunJobs();
+        var buttons = w.GetVisualDescendants().OfType<SupportButton>().ToList();
+        Assert.Equal(["SidebarSupport", "SupportLink"], buttons.Select(b => b.Name).Order());
+        foreach (var b in buttons)
+        {
+            var opened = new List<Uri>();
+            b.Open = u => { opened.Add(u); return Task.CompletedTask; };
+            Dispatcher.UIThread.RunJobs();
+            Assert.Empty(opened);
+            b.Focus();
+            w.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+            w.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+            Assert.Equal("https://buymeacoffee.com/acidz", Assert.Single(opened).AbsoluteUri);
+        }
+        w.Close();
+    }
+
     [AvaloniaTheory]
     [InlineData("screen")]
     [InlineData("server")]

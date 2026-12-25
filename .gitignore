@@ -6,3 +6,5 @@ obj/
 TestResults/
 .demo/
 publish/
+
+__pycache__/

@@ -32,11 +32,11 @@ public class FleetThemeAndWindowPickerTests
     }
 
     [Fact]
-    public void Borneo_theme_loads_from_disk_and_embedded_with_all_8_ships_and_routes()
+    public void Borneo_theme_loads_from_disk_and_embedded_with_all_ships_and_routes()
     {
         var embedded = FleetThemeLoader.LoadEmbedded("borneo");
         Assert.Equal("borneo", embedded.Manifest.Id);
-        Assert.Equal(8, embedded.Manifest.Ships.Count);
+        Assert.Equal(24, embedded.Manifest.Ships.Count);
         Assert.Equal(8, embedded.RouteMap.Routes.Count);
 
         // Smart defaults by device kind
@@ -50,9 +50,16 @@ public class FleetThemeAndWindowPickerTests
         Assert.Equal("tanker", embedded.ResolveShip("tanker", "phone").Id);
         Assert.Equal("perahu_panjang", embedded.ResolveShip("perahu_panjang", "desktop").Id);
 
-        // Every registered ship SVG is readable
+        // Every registered ship picture or SVG is readable
         foreach (var ship in embedded.Manifest.Ships)
         {
+            if (ship.Art is { } art)
+            {
+                Assert.InRange(art.Waterline, 0.4, 0.95);
+                Assert.Equal(4, art.Box!.Length);
+                Assert.Equal([0x89, 0x50, 0x4E, 0x47], embedded.ReadAssetBytes(ship.Sprite)!.Take(4));
+                continue;
+            }
             var svg = embedded.ReadAssetText(ship.Sprite);
             Assert.False(string.IsNullOrWhiteSpace(svg), $"Missing SVG for {ship.Id}");
             Assert.Contains("<svg", svg);
@@ -68,7 +75,7 @@ public class FleetThemeAndWindowPickerTests
         {
             var fromDisk = FleetThemeLoader.Load(repoThemes, "borneo");
             Assert.Equal("Borneo Fleet", fromDisk.Manifest.Name);
-            Assert.Equal(8, fromDisk.Manifest.Ships.Count);
+            Assert.Equal(24, fromDisk.Manifest.Ships.Count);
         }
     }
 
@@ -218,12 +225,12 @@ public class FleetThemeAndWindowPickerTests
         public override void Render(DrawingContext ctx)
         {
             ctx.FillRectangle(new SolidColorBrush(Color.Parse("#0B1F2E")), new Rect(Bounds.Size));
-            var title = new FormattedText("Ferry — Borneo Fleet Roster (8 Ship Classes)",
+            var title = new FormattedText("Ferry — Borneo Fleet Roster (24 Ship Classes)",
                 System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
                 new Typeface(FontFamily.Default, FontStyle.Normal, FontWeight.Bold), 22, Brushes.White);
             ctx.DrawText(title, new Point(28, 20));
 
-            var sub = new FormattedText("1 device = 1 ship · rendered live from themes/borneo/ships/*.svg (MIT)",
+            var sub = new FormattedText("1 device = 1 ship · rendered live from themes/borneo/ships (MIT)",
                 System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
                 new Typeface(FontFamily.Default), 13, new SolidColorBrush(Color.Parse("#94A3B8")));
             ctx.DrawText(sub, new Point(28, 50));
@@ -248,7 +255,7 @@ public class FleetThemeAndWindowPickerTests
             var accent = new SolidColorBrush(Color.Parse("#2DD4BF"));
 
             const int cols = 4;
-            const double cardW = 240, cardH = 175, gap = 16, startX = 28, startY = 82;
+            const double cardW = 240, cardH = 212, gap = 16, startX = 28, startY = 82;
             for (var i = 0; i < theme.Manifest.Ships.Count; i++)
             {
                 var ship = theme.Manifest.Ships[i];
@@ -259,23 +266,73 @@ public class FleetThemeAndWindowPickerTests
 
                 // Draw ship sprite large and crisp in upper half
                 ShipSprites.Draw(ctx, theme, ship.Id, "desktop",
-                    new Point(rect.X + rect.Width / 2, rect.Y + 66), 0, 1, 2.1, halo);
+                    new Point(rect.X + rect.Width / 2, rect.Y + 128), 0, 1, 1.45, halo);
 
                 var nameTxt = new FormattedText(ship.Label, System.Globalization.CultureInfo.InvariantCulture,
                     FlowDirection.LeftToRight, new Typeface(FontFamily.Default, FontStyle.Normal, FontWeight.SemiBold), 15, ink);
-                ctx.DrawText(nameTxt, new Point(rect.X + 14, rect.Y + 114));
+                ctx.DrawText(nameTxt, new Point(rect.X + 14, rect.Y + 151));
 
-                var idTxt = new FormattedText($"{ship.Id}.svg · scale {ship.Scale:0.##}x",
+                var idTxt = new FormattedText($"{Path.GetFileName(ship.Sprite)} · scale {ship.Scale:0.##}x",
                     System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
                     new Typeface(FontFamily.Default), 11.5, accent);
-                ctx.DrawText(idTxt, new Point(rect.X + 14, rect.Y + 135));
+                ctx.DrawText(idTxt, new Point(rect.X + 14, rect.Y + 172));
 
                 var role = roleById.GetValueOrDefault(ship.Id, "Selectable class");
                 var roleTxt = new FormattedText(role, System.Globalization.CultureInfo.InvariantCulture,
                     FlowDirection.LeftToRight, new Typeface(FontFamily.Default), 11.5, meta);
-                ctx.DrawText(roleTxt, new Point(rect.X + 14, rect.Y + 153));
+                ctx.DrawText(roleTxt, new Point(rect.X + 14, rect.Y + 190));
             }
         }
+    }
+
+    [AvaloniaFact]
+    public void Terminal_stands_on_the_sea_side_of_its_port_and_its_pictures_ship_with_the_app()
+    {
+        foreach (var name in new[] { "terminal", "twin_towers" })
+            Assert.True(Avalonia.Platform.AssetLoader.Exists(new Uri($"avares://Ferry.App/Assets/places/{name}.png")), name);
+        var map = new FerryMapControl();
+        var window = new Window { Content = map, Width = 1240, Height = 640 };
+        window.Show();
+        var view = map.View;
+        foreach (var slot in MapLayout.Slots)
+        {
+            var x = slot.At.X * view.Scale + view.OffsetX;
+            var box = map.TerminalBox(slot.At);
+            Assert.True(slot.At.X < 400 ? box.X > x - 10 : box.Right < x + 10, slot.Place);
+        }
+        window.Close();
+    }
+
+    /// <summary>FERRY_FLEET_SCENE=folder writes the battle as numbered frames, to look at.</summary>
+    [AvaloniaFact]
+    public void Render_battle_frames_when_requested()
+    {
+        if (Environment.GetEnvironmentVariable("FERRY_FLEET_SCENE") is not { Length: > 0 } dir) return;
+        Directory.CreateDirectory(dir);
+        MapPort At(string name, int slot, bool online, string ship, bool home = false) => new(home ? Guid.Empty : Guid.NewGuid(), name,
+            MapLayout.Slots[slot].Place, MapLayout.Slots[slot].At, DeviceLook.Pc, online, home, MapLayout.Slots[slot].IsGold, ship);
+        var map = new FerryMapControl
+        {
+            Scene = new MapScene([At("PC", 0, true, "battleship", true), At("Laptop", 2, false, "pirate_ship"), At("Rig", 1, true, "jong_nusantara")], [], []),
+            ShowIdleFerry = true,
+        };
+        if (Environment.GetEnvironmentVariable("FERRY_FLEET_SHIPS")?.Split(',') is { Length: 3 } pick)
+            map.Scene = map.Scene with { Ports = [At("PC", 0, true, pick[0], true), At("Laptop", 2, false, pick[1]), At("Rig", 1, true, pick[2])] };
+        var window = new Window { Content = map, Width = 1240, Height = 640, RequestedThemeVariant = ThemeVariant.Dark };
+        window.Show();
+        for (var i = 0; i < 165; i++)
+        {
+            File.WriteAllBytes(Path.Combine(dir, $"{i:000}.png"), Shot(window));
+            map.Step(TimeSpan.FromSeconds(1 / 15.0));
+        }
+        window.RequestedThemeVariant = ThemeVariant.Light;
+        File.WriteAllBytes(Path.Combine(dir, "light.png"), Shot(window));
+        map.Scene = map.Scene with { Ports = [At("Phone", 1, true, "jetski", true), At("PC", 0, true, "ferry"), At("Laptop", 2, false, "mini_sub")] };
+        File.WriteAllBytes(Path.Combine(dir, "labuan.png"), Shot(window));
+        window.RequestedThemeVariant = ThemeVariant.Dark;
+        (window.Width, window.Height) = (390, 300);
+        File.WriteAllBytes(Path.Combine(dir, "phone.png"), Shot(window));
+        window.Close();
     }
 
     [AvaloniaFact]
@@ -283,7 +340,7 @@ public class FleetThemeAndWindowPickerTests
     {
         if (Environment.GetEnvironmentVariable("FERRY_FLEET_PREVIEW") is not { Length: > 0 } outPath) return;
         var theme = FleetThemeLoader.LoadEmbedded("borneo");
-        var window = new Window { Content = new FleetShowcaseControl(theme), Width = 1064, Height = 468, RequestedThemeVariant = ThemeVariant.Dark };
+        var window = new Window { Content = new FleetShowcaseControl(theme), Width = 1064, Height = 1470, RequestedThemeVariant = ThemeVariant.Dark };
         window.Show();
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(outPath))!);
         File.WriteAllBytes(outPath, Shot(window));

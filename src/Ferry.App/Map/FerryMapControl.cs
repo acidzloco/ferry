@@ -225,6 +225,13 @@ public sealed class FerryMapControl : Control
                 taken.Add(DrawText(ctx, text, PlaceOrigin(place, view, text.Width, text.Height), size));
             }
 
+        if (Scene.Ports.FirstOrDefault(p => p.IsThisDevice) is { } mine)
+        {
+            var terminal = TerminalBox(mine.At);
+            MapPlaces.DrawTerminal(ctx, terminal, k, _clock, EffectiveAnimate);
+            taken.Add(terminal);
+        }
+
         foreach (var p in Scene.Ports)
         {
             var c = P(p.At);
@@ -255,25 +262,26 @@ public sealed class FerryMapControl : Control
         }
         foreach (var s in ships)
         {
-            DrawFleetShip(ctx, s.ShipId, s.DeviceKind, s.At, s.Turn, s.Dir, 1.0 * k);
-            taken.Add(new Rect(s.At.X - 28 * k, s.At.Y - 22 * k, 56 * k, 28 * k));
+            DrawFleetShip(ctx, s.ShipId, s.DeviceKind, s.At, s.Turn, s.Dir, 1.0 * k, sailing: true);
+            taken.Add(ShipBox(s.ShipId, s.DeviceKind, s.At, 1.0 * k));
         }
         if (ShowIdleFerry && ships.Count == 0 && Scene.Ports.FirstOrDefault(p => p.IsThisDevice) is { } home)
         {
             var others = Scene.Ports.Where(p => !p.IsThisDevice).ToList();
             if (others.Count == 0)
             {
-                DrawCannonShip(ctx, home.At, null, home.ShipId, DeviceKindOf(home.Look), 0, k);
+                DrawCannonShip(ctx, home.At, null, home.ShipId, DeviceKindOf(home.Look), 0, k, atHome: true);
             }
             else
             {
                 // Draw the flagship ("induk", e.g. Soviet Carrier) off the home port; offline cannons launch from it!
-                var indukDir = home.At.X < 400 ? 1 : -1;
+                var indukDir = MapPlaces.SeaSide(home.At);
                 var indukBob = EffectiveAnimate ? Math.Sin(_clock * 1.5) : 0;
-                var indukAnchor = new MapPoint(home.At.X + 30 * indukDir, home.At.Y + 6);
-                var indukPt = P(indukAnchor) + new Vector(0, indukBob * 1.6 * k);
+                var indukPt = P(home.At) + new Vector(MapPlaces.Berth(k) * indukDir, (12 + indukBob * 1.6) * k); // berthed at the end of the terminal
                 DrawFleetShip(ctx, home.ShipId, DeviceKindOf(home.Look), indukPt, indukBob * 0.03, indukDir, 1.05 * k);
-                taken.Add(new Rect(indukPt.X - 32 * k, indukPt.Y - 24 * k, 64 * k, 32 * k));
+                taken.Add(ShipBox(home.ShipId, DeviceKindOf(home.Look), indukPt, 1.05 * k));
+                var gun = ShipSprites.Muzzle(ActiveTheme, home.ShipId, DeviceKindOf(home.Look), 1.05 * k);
+                var muzzle = indukPt + new Vector(gun.X * indukDir, gun.Y);
 
                 var onlineCount = others.Count(p => p.IsOnline);
                 var onlineIdx = 0;
@@ -284,24 +292,27 @@ public sealed class FerryMapControl : Control
                     if (target.IsOnline)
                     {
                         var phase = _clock * 0.65 + onlineIdx * step;
-                        var t = EffectiveAnimate ? 0.5 - 0.5 * Math.Cos(phase) : 0.5;
+                        // It turns round before it reaches the flagship at the end of the terminal.
+                        var length = Math.Sqrt(Math.Pow(target.At.X - home.At.X, 2) + Math.Pow(target.At.Y - home.At.Y, 2)) * view.Scale;
+                        var near = Math.Clamp((MapPlaces.Berth(k) + 135 * k) / Math.Max(1, length), 0.17, 0.7);
+                        var t = EffectiveAnimate ? (near + 0.93) / 2 - (0.93 - near) / 2 * Math.Cos(phase) : Math.Max(0.5, near);
                         var goingOut = !EffectiveAnimate || Math.Sin(phase) >= 0;
                         var bob = EffectiveAnimate ? Math.Sin(_clock * 2.1 + onlineIdx * 1.3) : 0;
                         var at = P(MapLayout.At(home.At, target.At, t, seaLanes)) + new Vector(0, bob * 2.0 * k);
                         var (dir, angle) = MapLayout.Heading(home.At, target.At, t, goingForward: goingOut, seaLanes: seaLanes);
-                        DrawFleetShip(ctx, target.ShipId, DeviceKindOf(target.Look), at, angle + bob * 0.04, dir, 0.92 * k);
-                        taken.Add(new Rect(at.X - 28 * k, at.Y - 22 * k, 56 * k, 28 * k));
+                        DrawFleetShip(ctx, target.ShipId, DeviceKindOf(target.Look), at, angle + bob * 0.04, dir, 0.92 * k, sailing: true);
+                        taken.Add(ShipBox(target.ShipId, DeviceKindOf(target.Look), at, 0.92 * k));
                         onlineIdx++;
                     }
                     else
                     {
-                        DrawCannonShip(ctx, target.At, indukPt, target.ShipId, DeviceKindOf(target.Look), offlineIdx, k);
+                        DrawCannonShip(ctx, target.At, (indukPt, muzzle), target.ShipId, DeviceKindOf(target.Look), offlineIdx, k);
                         offlineIdx++;
                     }
                 }
             }
         }
-        var spots = ships.Select(s => (Keep(new Rect(s.At.X - s.Label.Width / 2, s.At.Y - 24 * k - s.Label.Height, s.Label.Width, s.Label.Height), size),
+        var spots = ships.Select(s => (Keep(new Rect(s.At.X - s.Label.Width / 2, s.At.Y - Math.Max(24 * k, ShipSprites.Box(ActiveTheme, s.ShipId, s.DeviceKind, k).Height + 2 * k) - s.Label.Height, s.Label.Width, s.Label.Height), size),
             Keep(new Rect(s.At.X - s.Label.Width / 2, s.At.Y + 9 * k, s.Label.Width, s.Label.Height), size))).ToList();
         var labels = ships.Select(s => s.Label).ToList();
         foreach (var m in Scene.More)
@@ -316,6 +327,21 @@ public sealed class FerryMapControl : Control
         var places = PlaceLabels(spots, taken);
         for (var i = 0; i < labels.Count; i++)
             if (places[i] >= 0) DrawText(ctx, labels[i], (places[i] == 0 ? spots[i].Item1 : spots[i].Item2).Position, size);
+    }
+
+    /// <summary>Where the ferry terminal of this device's port is drawn.</summary>
+    internal Rect TerminalBox(MapPoint port)
+    {
+        var view = View;
+        return MapPlaces.TerminalBox(new Point(port.X * view.Scale + view.OffsetX, port.Y * view.Scale + view.OffsetY),
+            MapPlaces.SeaSide(port), Math.Clamp(view.Scale, 0.55, 1.25));
+    }
+
+    private Rect ShipBox(string? shipId, string deviceKind, Point at, double scale)
+    {
+        var b = ShipSprites.Box(ActiveTheme, shipId, deviceKind, scale);
+        var half = Math.Max(-b.X, b.Right); // the same room whichever way it sails
+        return new Rect(at.X - half, at.Y + b.Y, half * 2, b.Height + 6 * scale);
     }
 
     private static Point PlaceOrigin(PlaceName place, MapView view, double width, double height)
@@ -382,8 +408,6 @@ public sealed class FerryMapControl : Control
     private static readonly IBrush WoodHull = new SolidColorBrush(Color.Parse("#7A4528"));
     private static readonly IBrush WoodTrim = new SolidColorBrush(Color.Parse("#A96B42"));
     private static readonly IBrush SailCream = new SolidColorBrush(Color.Parse("#F7F1E5"));
-    private static readonly IBrush SmokeBrush = new SolidColorBrush(Color.FromArgb(140, 180, 180, 180));
-    private static readonly IBrush BoomBrush = new SolidColorBrush(Color.FromArgb(200, 255, 140, 0));
     private static readonly Pen DarkEdgePen = new(new SolidColorBrush(Color.Parse("#3A1E10")), 1.6, lineJoin: PenLineJoin.Round);
     private static readonly Pen MastPen = new(new SolidColorBrush(Color.Parse("#4A2A18")), 3.2, lineCap: PenLineCap.Round);
     private static readonly Pen WhiteFlagEdge = new(Brushes.White, 1.2);
@@ -441,105 +465,51 @@ public sealed class FerryMapControl : Control
         _ => "other",
     };
 
-    private void DrawFleetShip(DrawingContext ctx, string? shipId, string deviceKind, Point at, double turn, int dir, double scale, double opacity = 1.0)
+    private void DrawFleetShip(DrawingContext ctx, string? shipId, string deviceKind, Point at, double turn, int dir, double scale, double opacity = 1.0, bool sailing = false)
     {
-        if (ShipSprites.Draw(ctx, ActiveTheme, shipId, deviceKind, at, turn, dir, scale, Brush("Halo"), opacity))
-            return;
+        if (!ShipSprites.IsPicture(ActiveTheme, shipId, deviceKind)) { DrawHull(ctx, shipId, deviceKind, at, turn, dir, scale, opacity); return; }
+        turn = Math.Clamp(turn, -0.16, 0.16); // seen from the side: a ship pitches, it never climbs the map
+        var box = ShipSprites.Box(ActiveTheme, shipId, deviceKind, scale);
+        FleetEffects.Afloat(ctx, box, at, dir, scale, EffectiveAnimate ? _clock : 0, sailing && EffectiveAnimate,
+            o => DrawHull(ctx, shipId, deviceKind, at, turn, dir, scale, opacity * o));
+    }
+
+    private void DrawHull(DrawingContext ctx, string? shipId, string deviceKind, Point at, double turn, int dir, double scale, double opacity)
+    {
+        if (ShipSprites.Draw(ctx, ActiveTheme, shipId, deviceKind, at, turn, dir, scale, Brush("Halo"), opacity)) return;
         DrawShip(ctx, at, turn, dir, 0.42 * scale, pirateFlag: shipId == "pirate_ship", opacity: opacity);
     }
 
-    private void DrawCannonShip(DrawingContext ctx, MapPoint portAt, Point? indukAt, string? shipId, string deviceKind, int index, double k)
+    /// <summary>An offline device: the flagship ("induk") shells it, it breaks in two, goes down and comes back up.</summary>
+    private void DrawCannonShip(DrawingContext ctx, MapPoint portAt, (Point At, Point Muzzle)? induk, string? shipId, string deviceKind, int index, double k, bool atHome = false)
     {
         var view = View;
-        Point P(MapPoint m) => new(m.X * view.Scale + view.OffsetX, m.Y * view.Scale + view.OffsetY);
         var anim = EffectiveAnimate;
-        var angle = anim ? _clock * 0.8 + index * 1.7 : 0;
-        var driftX = Math.Cos(angle) * 22;
-        var driftY = Math.Sin(angle) * 10;
-        var anchor = new MapPoint(portAt.X + (portAt.X < 400 ? 28 : -28) + driftX, portAt.Y + 14 + driftY);
-        var basePt = P(anchor);
+        var side = atHome ? MapPlaces.SeaSide(portAt) : portAt.X < 400 ? 1 : -1;
+        var picture = ShipSprites.IsPicture(ActiveTheme, shipId, deviceKind);
+        var at = new Point((portAt.X + side * (picture ? 66 : 28)) * view.Scale + view.OffsetX, (portAt.Y + 14) * view.Scale + view.OffsetY);
+        if (atHome) at = new Point(portAt.X * view.Scale + view.OffsetX + side * MapPlaces.Berth(k), portAt.Y * view.Scale + view.OffsetY + 12 * k);
         var bob = anim ? Math.Sin(_clock * 2.1 + index) : 0;
-        var dir = !anim || -Math.Sin(angle) >= 0 ? 1 : -1;
-
-        // 4.8s long-range artillery cycle from the flagship ("induk"):
-        // 0..0.52 high-arc cannonball across the sea, 0.52..0.72 boom + splash, 0.55..0.90 sinking, 0.90..1.0 resurface
-        var cycle = anim ? ((_clock + index * 1.45) % 4.8) / 4.8 : 0.1;
-        double sinkY = 0, tilt = bob * 0.09, opacity = 1.0;
-        if (cycle >= 0.55 && cycle < 0.90)
+        at += new Vector(anim ? Math.Cos(_clock * 0.5 + index * 1.7) * 7 * k : 0, bob * 1.4 * k);
+        var scale = 0.92 * k;
+        if (!anim)
         {
-            var s = (cycle - 0.55) / 0.35;
-            var sinkCurve = Math.Sin(s * Math.PI);
-            sinkY = sinkCurve * 14 * k;
-            tilt += sinkCurve * 0.42 * dir;
-            opacity = 1.0 - sinkCurve * 0.45;
+            DrawFleetShip(ctx, shipId, deviceKind, at, 0, side, scale);
+            return;
         }
-        var shipAt = basePt + new Vector(0, bob * 2.2 * k + sinkY);
-        DrawFleetShip(ctx, shipId, deviceKind, shipAt, tilt, dir, 0.92 * k, opacity: opacity);
-
-        if (!anim) return;
-
-        // Launch point: the flagship ("induk") bow across the sea! Falls back to local shore cannon if no other peers exist.
-        Point muzzle;
-        if (indukAt is { } carrier)
-        {
-            var aimDir = shipAt.X >= carrier.X ? 1 : -1;
-            muzzle = carrier + new Vector(18 * k * aimDir, -6 * k);
-        }
-        else
-        {
-            var cannonAt = basePt + new Vector(-58 * k * dir, -34 * k);
-            using (ctx.PushTransform(Matrix.CreateScale(k * dir, k) * Matrix.CreateTranslation(cannonAt.X, cannonAt.Y)))
+        var box = ShipSprites.Box(ActiveTheme, shipId, deviceKind, scale);
+        var muzzle = induk?.Muzzle ?? at + new Vector(-side * 95 * k, -30 * k);
+        if (induk == null)
+            using (ctx.PushTransform(Matrix.CreateScale(k * side, k) * Matrix.CreateTranslation(muzzle.X - 9 * k * side, muzzle.Y + 5 * k)))
             {
                 ctx.DrawLine(CannonBarrelPen, new Point(-6, 0), new Point(9, -5));
                 ctx.DrawEllipse(WoodHull, CannonWheelPen, new Point(-2, 4), 5, 5);
             }
-            muzzle = cannonAt + new Vector(9 * k * dir, -5 * k);
-        }
-
-        if (cycle < 0.14)
-        {
-            // Big muzzle flash + firing smoke right off the induk!
-            var f = 1.0 - cycle / 0.14;
-            using (ctx.PushOpacity(f))
-            {
-                ctx.DrawEllipse(SmokeBrush, null, muzzle + new Vector(0, -4 * k), (10 + 10 * (1 - f)) * k, (7 + 7 * (1 - f)) * k);
-                ctx.DrawEllipse(Brushes.Orange, new Pen(Brushes.Yellow, 1.8 * k), muzzle, 9 * k, 6.5 * k);
-            }
-        }
-
-        if (cycle < 0.52)
-        {
-            // Long-range parabolic cannonball soaring across the sea with fading smoke trail!
-            var u = cycle / 0.52;
-            var dist = double.Hypot(shipAt.X - muzzle.X, shipAt.Y - muzzle.Y);
-            var arc = Math.Clamp(dist * 0.30, 38 * k, 155 * k);
-            Point ArcPoint(double t) => new(
-                muzzle.X + (shipAt.X - muzzle.X) * t,
-                muzzle.Y + (shipAt.Y - 6 * k - muzzle.Y) * t - Math.Sin(t * Math.PI) * arc);
-
-            // Fading artillery smoke trail behind the cannonball
-            foreach (var (lag, rad, alpha) in new[] { (0.14, 2.2, 0.35), (0.09, 3.0, 0.55), (0.045, 3.8, 0.78) })
-            {
-                var tu = u - lag;
-                if (tu <= 0) continue;
-                using (ctx.PushOpacity(alpha))
-                    ctx.DrawEllipse(SmokeBrush, null, ArcPoint(tu), rad * k, rad * k);
-            }
-            var ball = ArcPoint(u);
-            ctx.DrawEllipse(Brushes.Black, new Pen(Brushes.OrangeRed, 1.5 * k), ball, 4.6 * k, 4.6 * k);
-        }
-        else if (cycle < 0.72)
-        {
-            // Boom starburst + water splash ring on the offline ship!
-            var b = (cycle - 0.52) / 0.20;
-            using (ctx.PushOpacity(1.0 - b))
-            {
-                var r = (7 + 20 * b) * k;
-                ctx.DrawEllipse(BoomBrush, new Pen(Brushes.OrangeRed, 2.2 * k), shipAt + new Vector(0, -6 * k), r, r * 0.75);
-                ctx.DrawEllipse(Brushes.Yellow, null, shipAt + new Vector(0, -6 * k), r * 0.45, r * 0.45);
-                ctx.DrawEllipse(null, new Pen(Brushes.White, 2.2 * k), basePt + new Vector(0, 6 * k), (8 + 22 * b) * k, (4 + 9 * b) * k);
-            }
-        }
+        var art = ActiveTheme.ResolveShip(shipId, deviceKind).Art;
+        var steel = string.Equals(art?.Material, "steel", StringComparison.OrdinalIgnoreCase);
+        FleetEffects.Shelled(ctx, (_clock + index * 3.7) % FleetEffects.CycleSeconds, index, box, at, side, k, muzzle, steel, art?.Sink, bob * 0.05,
+            (p, turn, o) => DrawHull(ctx, shipId, deviceKind, p, turn, side, scale, o),
+            () => DrawFleetShip(ctx, shipId, deviceKind, at, bob * 0.05, side, scale));
     }
 
     private void EnsureLand(Size size)
@@ -603,7 +573,7 @@ public sealed class FerryMapControl : Control
             ctx.DrawGeometry(Brush("Neighbour"), new Pen(Brush("NeighbourEdge"), 1), neighbours);
             using (ctx.PushOpacity(0.18)) ctx.DrawGeometry(null, new Pen(Brush("LandEdge"), 10, lineJoin: PenLineJoin.Round), malaysia);
             ctx.DrawGeometry(Brush("Land"), new Pen(Brush("LandEdge"), 1.5, lineJoin: PenLineJoin.Round), malaysia);
-            DrawTowers(ctx, new Point(146, 344));
+            MapPlaces.DrawTowers(ctx);
             DrawPeak(ctx, new Point(893, 212));
         }
         if (view.OffsetY > 1 && Brush("Sea1") is ISolidColorBrush sea)
@@ -628,15 +598,6 @@ public sealed class FerryMapControl : Control
         Name("Laut China Selatan", 470, 200, 15, "SeaText", false, FontStyle.Italic);
         Name("SARAWAK", 690, 402, 12, "Mark", true);
         Name("SABAH", 935, 262, 12, "Mark", true);
-    }
-
-    /// <summary>KLCC.</summary>
-    private void DrawTowers(DrawingContext ctx, Point at)
-    {
-        foreach (var d in new[] { -6, 6 })
-            ctx.DrawGeometry(Brush("Mark"), null, Geometry.Parse(FormattableString.Invariant(
-                $"M{at.X + d - 3.6},{at.Y} v-17 l1.6,-7 l2,-10 l2,10 l1.6,7 v17 Z")));
-        ctx.DrawRectangle(Brush("Mark"), null, new Rect(at.X - 4, at.Y - 15, 8, 2.4));
     }
 
     /// <summary>Gunung Kinabalu.</summary>

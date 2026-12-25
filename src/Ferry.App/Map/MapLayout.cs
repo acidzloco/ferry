@@ -38,7 +38,7 @@ public static class MapLayout
     ];
 
     /// <summary>KLCC, Gunung Kinabalu and the name of the sea on the built-in map: cards stay off them.</summary>
-    public static IReadOnlyList<(double X, double Y, double Width, double Height)> Landmarks { get; } = [(134, 310, 24, 36), (872, 184, 42, 26), (400, 188, 140, 24)];
+    public static IReadOnlyList<(double X, double Y, double Width, double Height)> Landmarks { get; } = [(123, 279, 46, 74), (872, 184, 42, 26), (400, 188, 140, 24)];
 
     /// <summary>Names always on the built-in map. Labuan's is left out while a device's port there carries it.</summary>
     public static IReadOnlyList<PlaceName> Places { get; } =

@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Xml.Linq;
 using Avalonia;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Ferry.Themes;
 
 namespace Ferry.App.Map;
@@ -25,11 +26,60 @@ public static class ShipSprites
 
     private static readonly ConcurrentDictionary<string, ParsedSprite?> Cache = new(StringComparer.OrdinalIgnoreCase);
 
+    private static readonly ConcurrentDictionary<string, Bitmap?> Pictures = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Width of a side-view picture on the map at scale 1.0; the ship fills most of it.</summary>
+    private const double PictureSize = 124;
+
+    /// <summary>The space a ship takes around its position (which is the middle of its waterline), bow to the right.</summary>
+    public static Rect Box(LoadedFleetTheme theme, string? shipId, string deviceKind, double scale)
+    {
+        var def = theme.ResolveShip(shipId, deviceKind);
+        var s = scale * Math.Clamp(def.Scale, 0.5, 2.0);
+        if (def.Art is not { } art) return new Rect(-28 * s, -14 * s, 56 * s, 28 * s);
+        var b = art.Box is { Length: 4 } box ? box : [0.05, 0.1, 0.95, 0.9];
+        var u = PictureSize * s;
+        return new Rect((b[0] - 0.5) * u, (b[1] - art.Waterline) * u, (b[2] - b[0]) * u, (art.Waterline - b[1]) * u);
+    }
+
+    /// <summary>Where shells leave the ship, relative to its position, bow to the right.</summary>
+    public static Point Muzzle(LoadedFleetTheme theme, string? shipId, string deviceKind, double scale)
+    {
+        var def = theme.ResolveShip(shipId, deviceKind);
+        var s = scale * Math.Clamp(def.Scale, 0.5, 2.0);
+        return def.Art is { Muzzle: { Length: 2 } m } art
+            ? new Point((m[0] - 0.5) * PictureSize * s, (m[1] - art.Waterline) * PictureSize * s)
+            : def.Art != null ? new Point(38 * s, -16 * s) : new Point(18 * s, -6 * s);
+    }
+
+    public static bool IsPicture(LoadedFleetTheme theme, string? shipId, string deviceKind) => theme.ResolveShip(shipId, deviceKind).Art != null;
+
+    private static Bitmap? Picture(LoadedFleetTheme theme, ShipDefinition def) =>
+        Pictures.GetOrAdd($"{theme.RootDirectory}|{theme.Manifest.Id}|{def.Sprite}", _ =>
+        {
+            try
+            {
+                if (theme.ReadAssetBytes(def.Sprite) is not { } bytes) return null;
+                using var m = new MemoryStream(bytes);
+                return new Bitmap(m);
+            }
+            catch (Exception) { return null; } // a broken picture in a theme pack: the built-in ship is drawn instead
+        });
+
     /// <summary>Draws a ship centred on <paramref name="at"/>, bow pointing right (+X) when <paramref name="dir"/> is +1.</summary>
     public static bool Draw(DrawingContext ctx, LoadedFleetTheme theme, string? shipId, string deviceKind,
         Point at, double turn, int dir, double baseScale, IBrush? haloBrush = null, double opacity = 1.0)
     {
         var def = theme.ResolveShip(shipId, deviceKind);
+        if (def.Art is { } art)
+        {
+            if (Picture(theme, def) is not { } picture) return false;
+            var u = PictureSize * baseScale * Math.Clamp(def.Scale, 0.5, 2.0);
+            using var fade = opacity < 0.99 ? ctx.PushOpacity(opacity) : default;
+            using var place = ctx.PushTransform(Matrix.CreateScale(dir < 0 ? -1 : 1, 1) * Matrix.CreateRotation(turn) * Matrix.CreateTranslation(at.X, at.Y));
+            using var smooth = ctx.PushRenderOptions(new RenderOptions { BitmapInterpolationMode = BitmapInterpolationMode.HighQuality });
+            ctx.DrawImage(picture, new Rect(picture.Size), new Rect(-u / 2, -u * art.Waterline, u, u));
+            return true;
+        }
         var key = $"{theme.RootDirectory}|{theme.Manifest.Id}|{def.Id}|{def.Sprite}";
         var sprite = Cache.GetOrAdd(key, _ => LoadSprite(theme, def.Sprite));
         if (sprite == null) return false;
@@ -85,7 +135,11 @@ public static class ShipSprites
     }
 
     /// <summary>Clears cached sprites (e.g. after editing a theme pack on disk).</summary>
-    public static void ClearCache() => Cache.Clear();
+    public static void ClearCache()
+    {
+        Cache.Clear();
+        Pictures.Clear();
+    }
 
     private static ParsedSprite? LoadSprite(LoadedFleetTheme theme, string relativeSpritePath)
     {

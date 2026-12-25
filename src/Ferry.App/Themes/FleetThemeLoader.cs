@@ -27,7 +27,17 @@ public sealed record ShipDefinition(
     [property: JsonPropertyName("label")] string Label,
     [property: JsonPropertyName("sprite")] string Sprite,
     [property: JsonPropertyName("anchor")] double[] Anchor,
-    [property: JsonPropertyName("scale")] double Scale);
+    [property: JsonPropertyName("scale")] double Scale,
+    [property: JsonPropertyName("art")] ShipArt? Art = null);
+
+/// <summary>Where things are in a side-view picture, as fractions of it (0..1). <paramref name="Box"/>: left, top, right, bottom of the ship.
+/// <paramref name="Sink"/>: how it goes down: "roll", "dive", "ghost", or (default) broken in two.</summary>
+public sealed record ShipArt(
+    [property: JsonPropertyName("waterline")] double Waterline,
+    [property: JsonPropertyName("box")] double[]? Box = null,
+    [property: JsonPropertyName("material")] string? Material = null,
+    [property: JsonPropertyName("muzzle")] double[]? Muzzle = null,
+    [property: JsonPropertyName("sink")] string? Sink = null);
 
 public sealed record FleetRoutes(
     [property: JsonPropertyName("coordinateSpace")] string CoordinateSpace,
@@ -72,6 +82,23 @@ public sealed record LoadedFleetTheme(
         text ??= FleetThemeLoader.ReadEmbedded(Manifest.Id, relativePath);
         if (text != null) _svgCache[relativePath] = text;
         return text;
+    }
+
+    /// <summary>Reads a picture from the theme folder (never outside it), else from embedded resources.</summary>
+    public byte[]? ReadAssetBytes(string relativePath)
+    {
+        if (!string.IsNullOrEmpty(RootDirectory))
+        {
+            var full = ResolveAssetPath(relativePath);
+            var root = Path.GetFullPath(RootDirectory);
+            if (!root.EndsWith(Path.DirectorySeparatorChar)) root += Path.DirectorySeparatorChar;
+            if (full.StartsWith(root, StringComparison.OrdinalIgnoreCase) && File.Exists(full)) return File.ReadAllBytes(full);
+        }
+        using var stream = FleetThemeLoader.OpenEmbedded(Manifest.Id, relativePath);
+        if (stream == null) return null;
+        using var copy = new MemoryStream();
+        stream.CopyTo(copy);
+        return copy.ToArray();
     }
 
     public ShipDefinition ResolveShip(string? overrideShipId, string deviceKind)
@@ -168,16 +195,20 @@ public static class FleetThemeLoader
         return new LoadedFleetTheme("", manifest, routes);
     }
 
-    internal static string? ReadEmbedded(string themeId, string relativePath)
+    internal static Stream? OpenEmbedded(string themeId, string relativePath)
     {
         var normalized = relativePath.Replace('\\', '/').TrimStart('/');
         var asm = Assembly.GetExecutingAssembly();
-        var stream = asm.GetManifestResourceStream($"themes/{themeId}/{normalized}")
+        return asm.GetManifestResourceStream($"themes/{themeId}/{normalized}")
             ?? asm.GetManifestResourceStream($"themes/{themeId}/{normalized.Replace('/', '\\')}");
+    }
+
+    internal static string? ReadEmbedded(string themeId, string relativePath)
+    {
+        using var stream = OpenEmbedded(themeId, relativePath);
         if (stream == null) return null;
-        using (stream)
-        using (var reader = new StreamReader(stream))
-            return reader.ReadToEnd();
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
     }
 
     private static string? FindThemesDirectory()

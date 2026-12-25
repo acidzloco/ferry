@@ -15,6 +15,7 @@ for everyone, including accessibility forks).
 | `ships/speedboat.svg` | `acidzloco/ferry` contributors | MIT | Original top-down speedboat silhouette |
 | `ships/rakit_buluh.svg` | `acidzloco/ferry` contributors | MIT | Original Borneo bamboo raft |
 | `ships/perahu_panjang.svg` | `acidzloco/ferry` contributors | MIT | Original Borneo longboat |
+| `ships/*.png` | `acidzloco/ferry` contributors | MIT | Original 3D models written in `tools/fleet/ships.py`, rendered with Blender; no outside models, textures or logos |
 
 ## Rules for External Assets
 

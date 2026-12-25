@@ -237,6 +237,7 @@ public partial class OverviewPage : UserControl
             abroad.AddRange(MapLayout.Abroad.Select(Area));
         }
         var home = ports.FirstOrDefault(p => p.IsThisDevice);
+        if (home != null) avoid.Add(MapView.TerminalBox(home.At));
         foreach (var p in ports)
         {
             var c = P(p.At);

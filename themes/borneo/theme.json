@@ -24,58 +24,510 @@
     {
       "id": "carrier_ussr",
       "label": "Soviet Carrier",
-      "sprite": "ships/carrier_ussr.svg",
-      "anchor": [0.5, 0.5],
-      "scale": 1.35
+      "sprite": "ships/carrier_ussr.png",
+      "anchor": [
+        0.5,
+        0.5
+      ],
+      "scale": 1.2,
+      "art": {
+        "waterline": 0.632,
+        "box": [
+          0.07,
+          0.258,
+          0.917,
+          0.69
+        ],
+        "material": "steel"
+      }
     },
     {
       "id": "tanker",
       "label": "Oil Tanker (VLCC)",
-      "sprite": "ships/tanker.svg",
-      "anchor": [0.5, 0.5],
-      "scale": 1.25
+      "sprite": "ships/tanker.png",
+      "anchor": [
+        0.5,
+        0.5
+      ],
+      "scale": 1.15,
+      "art": {
+        "waterline": 0.6162,
+        "box": [
+          0.065,
+          0.289,
+          0.922,
+          0.688
+        ],
+        "material": "steel"
+      }
     },
     {
       "id": "warship_light",
       "label": "Light Warship",
-      "sprite": "ships/warship_light.svg",
-      "anchor": [0.5, 0.5],
-      "scale": 0.9
+      "sprite": "ships/warship_light.png",
+      "anchor": [
+        0.5,
+        0.5
+      ],
+      "scale": 1.0,
+      "art": {
+        "waterline": 0.6583,
+        "box": [
+          0.057,
+          0.198,
+          0.911,
+          0.719
+        ],
+        "material": "steel",
+        "muzzle": [
+          0.87,
+          0.53
+        ]
+      }
     },
     {
       "id": "pirate_ship",
       "label": "Pirate Ship",
-      "sprite": "ships/pirate_ship.svg",
-      "anchor": [0.5, 0.5],
-      "scale": 1.0
+      "sprite": "ships/pirate_ship.png",
+      "anchor": [
+        0.5,
+        0.5
+      ],
+      "scale": 1.0,
+      "art": {
+        "waterline": 0.8139,
+        "box": [
+          0.099,
+          0.083,
+          0.943,
+          0.901
+        ],
+        "material": "wood",
+        "muzzle": [
+          0.74,
+          0.62
+        ]
+      }
     },
     {
       "id": "ferry",
       "label": "Ferry",
-      "sprite": "ships/ferry.svg",
-      "anchor": [0.5, 0.5],
-      "scale": 1.0
+      "sprite": "ships/ferry.png",
+      "anchor": [
+        0.5,
+        0.5
+      ],
+      "scale": 1.0,
+      "art": {
+        "waterline": 0.6635,
+        "box": [
+          0.055,
+          0.279,
+          0.911,
+          0.724
+        ],
+        "material": "steel"
+      }
     },
     {
       "id": "speedboat",
       "label": "Speedboat",
-      "sprite": "ships/speedboat.svg",
-      "anchor": [0.5, 0.5],
-      "scale": 0.8
+      "sprite": "ships/speedboat.png",
+      "anchor": [
+        0.5,
+        0.5
+      ],
+      "scale": 0.85,
+      "art": {
+        "waterline": 0.6446,
+        "box": [
+          0.076,
+          0.349,
+          0.888,
+          0.695
+        ],
+        "material": "steel",
+        "sink": "roll"
+      }
     },
     {
       "id": "rakit_buluh",
       "label": "Rakit Buluh",
-      "sprite": "ships/rakit_buluh.svg",
-      "anchor": [0.5, 0.5],
-      "scale": 0.9
+      "sprite": "ships/rakit_buluh.png",
+      "anchor": [
+        0.5,
+        0.5
+      ],
+      "scale": 0.85,
+      "art": {
+        "waterline": 0.631,
+        "box": [
+          0.089,
+          0.289,
+          0.956,
+          0.792
+        ],
+        "material": "wood"
+      }
     },
     {
       "id": "perahu_panjang",
       "label": "Perahu Panjang",
-      "sprite": "ships/perahu_panjang.svg",
-      "anchor": [0.5, 0.5],
-      "scale": 0.95
+      "sprite": "ships/perahu_panjang.png",
+      "anchor": [
+        0.5,
+        0.5
+      ],
+      "scale": 1.0,
+      "art": {
+        "waterline": 0.603,
+        "box": [
+          0.044,
+          0.302,
+          0.953,
+          0.643
+        ],
+        "material": "wood",
+        "sink": "roll"
+      }
+    },
+    {
+      "id": "battleship",
+      "label": "Battleship",
+      "sprite": "ships/battleship.png",
+      "anchor": [
+        0.5,
+        0.5
+      ],
+      "scale": 1.1,
+      "art": {
+        "waterline": 0.6771,
+        "box": [
+          0.057,
+          0.227,
+          0.919,
+          0.745
+        ],
+        "material": "steel",
+        "muzzle": [
+          0.95,
+          0.47
+        ]
+      }
+    },
+    {
+      "id": "container_ship",
+      "label": "Container Ship",
+      "sprite": "ships/container_ship.png",
+      "anchor": [
+        0.5,
+        0.5
+      ],
+      "scale": 1.12,
+      "art": {
+        "waterline": 0.6202,
+        "box": [
+          0.07,
+          0.268,
+          0.922,
+          0.685
+        ],
+        "material": "steel"
+      }
+    },
+    {
+      "id": "cruise_ship",
+      "label": "Cruise Ship",
+      "sprite": "ships/cruise_ship.png",
+      "anchor": [
+        0.5,
+        0.5
+      ],
+      "scale": 1.12,
+      "art": {
+        "waterline": 0.6422,
+        "box": [
+          0.07,
+          0.268,
+          0.924,
+          0.695
+        ],
+        "material": "steel"
+      }
+    },
+    {
+      "id": "jong_nusantara",
+      "label": "Jong Nusantara",
+      "sprite": "ships/jong_nusantara.png",
+      "anchor": [
+        0.5,
+        0.5
+      ],
+      "scale": 1.0,
+      "art": {
+        "waterline": 0.7809,
+        "box": [
+          0.104,
+          0.112,
+          0.885,
+          0.872
+        ],
+        "material": "wood"
+      }
+    },
+    {
+      "id": "ocean_liner",
+      "label": "Ocean Liner",
+      "sprite": "ships/ocean_liner.png",
+      "anchor": [
+        0.5,
+        0.5
+      ],
+      "scale": 1.12,
+      "art": {
+        "waterline": 0.6384,
+        "box": [
+          0.073,
+          0.315,
+          0.917,
+          0.693
+        ],
+        "material": "steel"
+      }
+    },
+    {
+      "id": "offshore_supply",
+      "label": "Offshore Supply Vessel",
+      "sprite": "ships/offshore_supply.png",
+      "anchor": [
+        0.5,
+        0.5
+      ],
+      "scale": 1.0,
+      "art": {
+        "waterline": 0.7158,
+        "box": [
+          0.096,
+          0.177,
+          0.888,
+          0.799
+        ],
+        "material": "steel"
+      }
+    },
+    {
+      "id": "bot_kolek",
+      "label": "Bot Kolek",
+      "sprite": "ships/bot_kolek.png",
+      "anchor": [
+        0.5,
+        0.5
+      ],
+      "scale": 0.88,
+      "art": {
+        "waterline": 0.6912,
+        "box": [
+          0.049,
+          0.164,
+          0.935,
+          0.773
+        ],
+        "material": "wood",
+        "sink": "roll"
+      }
+    },
+    {
+      "id": "kapal_hantu",
+      "label": "Kapal Hantu",
+      "sprite": "ships/kapal_hantu.png",
+      "anchor": [
+        0.5,
+        0.5
+      ],
+      "scale": 1.0,
+      "art": {
+        "waterline": 0.7825,
+        "box": [
+          0.091,
+          0.177,
+          0.911,
+          0.862
+        ],
+        "material": "wood",
+        "sink": "ghost"
+      }
+    },
+    {
+      "id": "kapal_selam",
+      "label": "Kapal Selam",
+      "sprite": "ships/kapal_selam.png",
+      "anchor": [
+        0.5,
+        0.5
+      ],
+      "scale": 1.0,
+      "art": {
+        "waterline": 0.6103,
+        "box": [
+          0.06,
+          0.271,
+          0.922,
+          0.711
+        ],
+        "material": "steel",
+        "sink": "dive"
+      }
+    },
+    {
+      "id": "kapal_wap",
+      "label": "Kapal Wap",
+      "sprite": "ships/kapal_wap.png",
+      "anchor": [
+        0.5,
+        0.5
+      ],
+      "scale": 1.0,
+      "art": {
+        "waterline": 0.732,
+        "box": [
+          0.083,
+          0.227,
+          0.924,
+          0.794
+        ],
+        "material": "wood"
+      }
+    },
+    {
+      "id": "lancang_diraja",
+      "label": "Lancang Diraja",
+      "sprite": "ships/lancang_diraja.png",
+      "anchor": [
+        0.5,
+        0.5
+      ],
+      "scale": 1.0,
+      "art": {
+        "waterline": 0.689,
+        "box": [
+          0.042,
+          0.247,
+          0.953,
+          0.755
+        ],
+        "material": "wood"
+      }
+    },
+    {
+      "id": "lanun_sulu",
+      "label": "Lanun Sulu",
+      "sprite": "ships/lanun_sulu.png",
+      "anchor": [
+        0.5,
+        0.5
+      ],
+      "scale": 1.0,
+      "art": {
+        "waterline": 0.7029,
+        "box": [
+          0.107,
+          0.169,
+          0.945,
+          0.792
+        ],
+        "material": "wood"
+      }
+    },
+    {
+      "id": "naga_laut",
+      "label": "Naga Laut",
+      "sprite": "ships/naga_laut.png",
+      "anchor": [
+        0.5,
+        0.5
+      ],
+      "scale": 1.12,
+      "art": {
+        "waterline": 0.6862,
+        "box": [
+          0.049,
+          0.237,
+          0.945,
+          0.745
+        ],
+        "material": "wood",
+        "muzzle": [
+          0.93,
+          0.33
+        ],
+        "sink": "dive"
+      }
+    },
+    {
+      "id": "stealth",
+      "label": "Stealth",
+      "sprite": "ships/stealth.png",
+      "anchor": [
+        0.5,
+        0.5
+      ],
+      "scale": 1.0,
+      "art": {
+        "waterline": 0.5899,
+        "box": [
+          0.065,
+          0.302,
+          0.922,
+          0.659
+        ],
+        "material": "steel",
+        "muzzle": [
+          0.84,
+          0.5
+        ]
+      }
+    },
+    {
+      "id": "jetski",
+      "label": "Jet Ski",
+      "sprite": "ships/jetski.png",
+      "anchor": [
+        0.5,
+        0.5
+      ],
+      "scale": 0.7,
+      "art": {
+        "waterline": 0.6614,
+        "box": [
+          0.083,
+          0.294,
+          0.901,
+          0.703
+        ],
+        "material": "steel",
+        "sink": "roll"
+      }
+    },
+    {
+      "id": "mini_sub",
+      "label": "Mini-Sub",
+      "sprite": "ships/mini_sub.png",
+      "anchor": [
+        0.5,
+        0.5
+      ],
+      "scale": 0.8,
+      "art": {
+        "waterline": 0.6119,
+        "box": [
+          0.117,
+          0.266,
+          0.932,
+          0.727
+        ],
+        "material": "steel",
+        "sink": "dive"
+      }
     }
   ]
 }

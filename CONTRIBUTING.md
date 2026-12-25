@@ -7,6 +7,7 @@ All fleet visuals live under `themes/` and are decoupled from streaming, input, 
 ### Add a new ship to `themes/borneo/`
 
 1. Drop a transparent top-down or side-profile SVG into `themes/borneo/ships/<ship_id>.svg` (square `viewBox="0 0 128 128"`, bow facing right `+X` so route rotation aligns automatically).
+   - A side-view picture works too: a square transparent PNG (bow right), plus an `art` block in `theme.json`: `waterline` and `box` as fractions of the picture, `material` (`wood`/`steel`), optional `muzzle` and `sink` (`roll`, `dive`, `ghost`; default: breaks in two). The built-in ships are modelled in `tools/fleet/` (`blender -b --factory-startup -P tools/fleet/ships.py -- <out>`, then `python tools/fleet/pack.py <out> themes/borneo`).
 2. Register the ship in `themes/borneo/theme.json` under `ships` with `id`, `label`, `sprite`, `anchor` (`[0.5, 0.5]` recommended), and `scale` (`0.8`–`1.4`).
 3. Optional: assign it as a default in `defaultsByDeviceKind` (`desktop`, `laptop`, `tablet`, `phone`, `ps5`, or `other`).
 4. Record the asset source and license (MIT or CC0 / Public Domain only) in `themes/borneo/LICENSE-ASSETS.md`.

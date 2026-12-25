@@ -10,6 +10,8 @@ Android and iPhone, on the LAN or from outside. The PS5 is a jailbroken one (nex
 
 ![A device drops off: its ship is sunk](docs/screenshots/fleet-battle.gif)
 
+![The Shipyard](docs/screenshots/shipyard.png)
+
 **Turn the phone sideways and it is a full-screen monitor of everything you own.** The display stays on.
 
 ![The map on a phone held sideways](docs/screenshots/phone-map-sideways.png)
@@ -26,7 +28,7 @@ Android, more: [full map](docs/screenshots/android-map.png) · [Share → Ferry]
 [settings](docs/screenshots/android-settings.png) · [Device check](docs/screenshots/android-device-check.png) ·
 [add PS5](docs/screenshots/android-site-editor-ps5.png)
 
-More: [your own picture as the map](docs/screenshots/overview-own.png) · [Server](docs/screenshots/server.png) · [Sites](docs/screenshots/sites.png) · [Settings](docs/screenshots/settings.png) ·
+More: [Logbook](docs/screenshots/logbook.png) · [your own picture as the map](docs/screenshots/overview-own.png) · [Server](docs/screenshots/server.png) · [Sites](docs/screenshots/sites.png) · [Settings](docs/screenshots/settings.png) ·
 AI helpers: [Settings](docs/screenshots/settings-ai.png) · [approval](docs/screenshots/ai-approval.png) · [Overview](docs/screenshots/overview-ai-on.png)
 
 **New here? Start with the [user guide](docs/USER-GUIDE.md)** (PC setup, phone setup, remote screen, PS5 push, AI helpers,
@@ -58,7 +60,7 @@ C++") and `vswhere.exe` on PATH. Or run from source:
 `%AppData%\Ferry\`; saved passwords are encrypted with Windows DPAPI (`secrets.dat`, readable only by your
 Windows account).
 
-## Ferry for Android (0.18.2, test build)
+## Ferry for Android (0.19.0, test build)
 
 The phone app is a **client and, when the owner turns it on, a host**: Home (the live map and your devices), Files (Phone |
 Remote), Queue and Settings, the PS5 browse preset and the remote screen viewer with sound and the monitor picker.
@@ -80,12 +82,12 @@ has *+ Add site*. Android 11 (API 30) or later, arm64.
 dotnet build src/Ferry.Android -c Release
 ```
 
-→ `publish\android-0.18.2\Ferry-0.18.2.apk` and `Ferry-0.18.2.apk.sha256` (`<hex> *Ferry-0.18.2.apk`). Check it with
-`certutil -hashfile publish\android-0.18.2\Ferry-0.18.2.apk SHA256` (or `sha256sum`). The test APK is signed with the
+→ `publish\android-0.19.0\Ferry-0.19.0.apk` and `Ferry-0.19.0.apk.sha256` (`<hex> *Ferry-0.19.0.apk`). Check it with
+`certutil -hashfile publish\android-0.19.0\Ferry-0.19.0.apk SHA256` (or `sha256sum`). The test APK is signed with the
 Android **debug key**; a later release key is yours and comes from environment variables, never from the repo.
 `Ferry.Android` is not in `Ferry.sln`: `dotnet build/test Ferry.sln` keeps working without the Android workload.
 
-**Install:** `adb install -r publish\android-0.18.2\Ferry-0.18.2.apk`, or copy the APK to the phone and open it
+**Install:** `adb install -r publish\android-0.19.0\Ferry-0.19.0.apk`, or copy the APK to the phone and open it
 (allow "install unknown apps" for your file manager once). Sideload only; there is no store listing.
 
 **Phone storage:** Files → ⋮ → *Add folder…* grants a folder through Android's picker (Download, DCIM, an SD card
@@ -109,7 +111,7 @@ only your phone's run counts.
 `C:\Android\sdk` with `platforms;android-36` and `build-tools;36.0.0`, user env `ANDROID_HOME=C:\Android\sdk`, JDK 21
 (`JAVA_HOME`, e.g. Temurin 21). No emulator needed.
 
-## Ferry for iPhone (0.18.2, test build)
+## Ferry for iPhone (0.19.0, test build)
 
 The same phone app: the live map, scan to pair, files both ways, and the remote screen with sound and touch control.
 An iPhone **views and controls other devices; it does not share its own screen or files**. iPhone or iPad with iOS 16
@@ -163,6 +165,11 @@ prompt. *Check* on a saved device tests a real connection and names the likely c
   Renaming a server user replaces the old account (the old name stops working).
 - **Sites**: save connections with a device kind (PC / PS5 / Phone / Other); **+ PS5** fills in
   FTP / 2121 / anonymous / 1 connection. *View screen* is offered for PC and Other only.
+- **Shipyard**: all the ships of the theme. Choose a device, press a ship: the map shows it at once and remembers it.
+  *Default for this kind* goes back to the theme's choice.
+- **Logbook**: who connected, when, which files moved, who had control and who was refused, newest first. It is kept on
+  this PC only (`logbook.jsonl`, 512 KB at most, the oldest lines go first) and never holds passwords, share codes, typed
+  keys, window titles or file contents. PS5 push and AI helpers keep their own records. *Clear* empties it.
 - **Settings**: theme, files at the same time (1–4), default answer when a file exists, and **AI helpers** (below).
 
 ### Always on (tray)
@@ -515,7 +522,7 @@ host mouse priority, lock, old 0.11 peers both ways, phone picker without contro
 
 ### Android (on the phone)
 
-1. Install: `adb install -r Ferry-0.18.2.apk` (or copy and open the APK). First run, no crash, portrait.
+1. Install: `adb install -r Ferry-0.19.0.apk` (or copy and open the APK). First run, no crash, portrait.
 2. Settings → Device check: all six pass (restart once for item 2).
 3. Add the PC (FTPS) → trust prompt → browse → download a 1 GB file to a granted folder; kill Wi-Fi halfway →
    resumes. Upload a folder back. Same with SFTP to a server you have.

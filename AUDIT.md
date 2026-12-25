@@ -91,6 +91,8 @@ Every line has tests; the 0.8.0 audit added the ones marked ★.
     after the owner's click, starts this same exe for that one job ★. It never opens or runs a downloaded or
     received file; the only program it starts is an installed streaming app for "Play" ★,
     and the browser for one fixed address when you press the coffee button ★.
+    The Logbook stays on this PC: names, addresses, sizes and outcomes, never passwords, codes, keys, window titles or
+    contents ★. Names from other devices are escaped, and refusals are limited so a stranger can't push entries out ★.
 16. Resume never corrupts a file: Ferry only resumes bytes it wrote itself.
 
 **PS5 push (0.9.0)**

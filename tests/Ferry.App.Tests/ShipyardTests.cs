@@ -332,6 +332,29 @@ public class ShipyardTests
         Assert.Equal("perahu_panjang", Assert.Single(shipyard.Ships, s => s.IsInUse).Id);
     }
 
+    [AvaloniaTheory]
+    [InlineData(900, 560, false)]
+    [InlineData(1280, 800, true)]
+    [InlineData(1920, 1080, true)]
+    [InlineData(2560, 1080, true)]
+    [InlineData(3840, 2160, true)]
+    public void The_ships_grow_with_the_window_and_still_fit(int width, int height, bool allInSight)
+    {
+        using var world = new ShipyardWorld(seed: SeedDemoSites);
+        var w = new MainWindow { DataContext = world.Main, Width = width, Height = height };
+        w.Show();
+        world.Main.Go("shipyard");
+        Settle();
+        var picture = w.GetVisualDescendants().OfType<ShipPreviewControl>().First().Bounds;
+        Assert.InRange(picture.Height, 74, 150);
+        Assert.True(picture.Width / picture.Height < 3.2, $"{width}: {picture.Size}");
+        var gallery = w.GetVisualDescendants().OfType<ScrollViewer>().Single(s => s.Name == "GalleryScroll");
+        Assert.Equal(allInSight, gallery.Extent.Height <= gallery.Viewport.Height + 0.5);
+        if (Environment.GetEnvironmentVariable("FERRY_SHIPYARD_SHOTS") is { Length: > 0 } dir)
+            w.CaptureRenderedFrame()?.Save(Path.Combine(dir, $"yard-{width}.png"), Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
+        w.Close();
+    }
+
     [AvaloniaFact]
     public void Many_devices_scroll_and_leave_room_for_the_ships()
     {

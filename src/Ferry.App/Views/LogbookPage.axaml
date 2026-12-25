@@ -26,7 +26,7 @@
         <ListBox x:Name="LogbookList" ItemsSource="{Binding Rows}" Background="Transparent" BorderThickness="0">
           <ListBox.ItemTemplate>
             <DataTemplate x:DataType="vm:LogbookRowViewModel">
-              <Grid ColumnDefinitions="74,104,118,*" Margin="0,2">
+              <Grid ColumnDefinitions="100,104,140,*" Margin="0,2">
                 <TextBlock Classes="mono" FontSize="12" Text="{Binding Time}" VerticalAlignment="Center" />
                 <TextBlock Classes="meta" Grid.Column="1" Text="{Binding Kind}" VerticalAlignment="Center" />
                 <TextBlock Grid.Column="2" FontSize="12.5" Text="{Binding Device}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />

@@ -26,7 +26,7 @@ public sealed class Logbook : IDisposable
     };
 
     /// <summary>The Clear button's ticket: the writer empties the file, then answers.</summary>
-    private sealed record ClearMark(TaskCompletionSource Done);
+    private sealed record ClearMark(TaskCompletionSource<bool> Done);
 
     private readonly string _path;
     private readonly long _maxBytes;
@@ -57,17 +57,18 @@ public sealed class Logbook : IDisposable
     /// <summary>Gives a line to the writer: returns at once, never throws. The entry is saved a moment later.</summary>
     public void Add(LogbookEntry entry) => _queue.Writer.TryWrite(Prepare(entry));
 
-    /// <summary>Empties the file (the Clear button, after it asked). Waits its turn behind entries already queued.</summary>
-    public async Task ClearAsync(CancellationToken ct = default)
+    /// <summary>Empties the file (the Clear button, after it asked). Waits its turn behind entries already queued.
+    /// False when the file could not be emptied.</summary>
+    public async Task<bool> ClearAsync(CancellationToken ct = default)
     {
-        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         try
         {
             await _queue.Writer.WriteAsync(new ClearMark(done), ct);
-            await done.Task.WaitAsync(ct);
+            return await done.Task.WaitAsync(ct);
         }
-        catch (ChannelClosedException) { /* closing: nothing left to clear */ }
-        catch (OperationCanceledException) { /* the caller gave up waiting; the clear still happens in its turn */ }
+        catch (ChannelClosedException) { return false; /* closing */ }
+        catch (OperationCanceledException) { return false; /* the caller gave up waiting; the clear still happens in its turn */ }
     }
 
     /// <summary>Every readable entry, newest first. A damaged line is skipped; an unreadable or missing file is empty.</summary>
@@ -118,9 +119,10 @@ public sealed class Logbook : IDisposable
             {
                 if (item is ClearMark mark)
                 {
-                    try { Delete(); }
+                    var emptied = false;
+                    try { Delete(); emptied = true; }
                     catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-                    finally { mark.Done.TrySetResult(); }
+                    finally { mark.Done.TrySetResult(emptied); }
                     continue;
                 }
                 try { Append((LogbookEntry)item); }
@@ -139,7 +141,7 @@ public sealed class Logbook : IDisposable
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
         var line = JsonSerializer.Serialize(entry, Json) + "\n";
         var size = Utf8.GetByteCount(line);
-        if (File.Exists(_path) && new FileInfo(_path).Length + size > _maxBytes) Trim(room: _maxBytes - size);
+        if (File.Exists(_path) && new FileInfo(_path).Length + size > _maxBytes) Trim(room: _maxBytes * 3 / 4 - size); // a quarter free, so a full book isn't rewritten for every line
         File.AppendAllText(_path, line, Utf8);
     }
 

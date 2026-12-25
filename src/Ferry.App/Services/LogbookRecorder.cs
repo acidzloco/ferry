@@ -62,13 +62,43 @@ public sealed class LogbookRecorder
         queue.TransferDone += report => OnTransfer(report, device);
     }
 
+    // A stranger knocking all day must not push the real entries out of the book: only so many refusals are listed.
+    internal const int RefusalsPerAddress = 10, RefusalsInAll = 60;
+    private static readonly TimeSpan RefusalWindow = TimeSpan.FromMinutes(10);
+    private readonly Lock _refusalGate = new();
+    private readonly Dictionary<System.Net.IPAddress, int> _refusals = [];
+    private DateTimeOffset _refusalsSince;
+    private int _refusalsListed;
+
+    /// <summary>Lists a refusal, unless this address (or everyone together) had too many in the last ten minutes; the
+    /// first one left out says so.</summary>
+    private void Refuse(System.Net.IPAddress ip, LogbookEntry entry)
+    {
+        lock (_refusalGate)
+        {
+            if (entry.TimeUtc - _refusalsSince > RefusalWindow || entry.TimeUtc < _refusalsSince)
+            {
+                (_refusalsSince, _refusalsListed) = (entry.TimeUtc, 0);
+                _refusals.Clear();
+            }
+            if (_refusalsListed > RefusalsInAll) return;
+            var n = _refusals[ip] = _refusals.GetValueOrDefault(ip) + 1;
+            if (n > RefusalsPerAddress + 1) return;
+            _refusalsListed++;
+            if (_refusalsListed > RefusalsInAll) entry = entry with { Device = "many addresses", Text = "more refusals; not listed for up to 10 minutes" };
+            else if (n > RefusalsPerAddress) entry = entry with { Device = ip.ToString(), Text = "more refusals from this address; not listed for up to 10 minutes" };
+        }
+        Report(entry);
+    }
+
     private void OnSignIn(FtpSignInReport r)
     {
         var now = _time.GetUtcNow();
         string user = r.User is { Length: > 0 } u ? u : r.From.ToString();
-        Report(r.Result == FtpSignInResult.SignedIn
-            ? new LogbookEntry(now, LogbookKind.SignIn, user, $"signed in to the server from {r.From}{(r.Detail == "TLS" ? " · TLS" : "")}")
-            : new LogbookEntry(now, LogbookKind.Refused, user, $"server sign-in refused · {r.Detail ?? "refused"}"));
+        if (r.Result == FtpSignInResult.SignedIn)
+            Report(new LogbookEntry(now, LogbookKind.SignIn, user, $"signed in to the server from {r.From}{(r.Detail == "TLS" ? " · TLS" : "")}"));
+        else
+            Refuse(r.From, new LogbookEntry(now, LogbookKind.Refused, user, $"server sign-in refused · {r.Detail ?? "refused"}"));
     }
 
     private void OnFtpTransfer(FtpTransferReport r)
@@ -78,7 +108,7 @@ public sealed class LogbookRecorder
             LogbookText.File(r.Upload, name, r.Bytes, r.Ok ? "done" : "failed"), name, r.Bytes, r.Upload, r.Ok));
     }
 
-    private void OnScreen(ScreenEvent e)
+    internal void OnScreen(ScreenEvent e)
     {
         var now = _time.GetUtcNow();
         LogbookEntry? entry = e.Kind switch
@@ -90,7 +120,9 @@ public sealed class LogbookRecorder
             ScreenEventKind.Refused => new(now, LogbookKind.Refused, e.Device, $"screen refused · {e.Reason ?? "refused"}"),
             _ => null,
         };
-        if (entry != null) Report(entry);
+        if (entry == null) return;
+        if (e.Kind == ScreenEventKind.Refused) Refuse(e.Ip, entry);
+        else Report(entry);
     }
 
     private void OnTransfer(TransferReport r, Func<string> device)

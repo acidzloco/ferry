@@ -144,8 +144,8 @@
           <DataTemplate x:DataType="vm:ShipyardShipViewModel">
             <Button Classes="shipCard" Classes.inUse="{Binding IsInUse}" Margin="4" Command="{Binding PickCommand}"
                     AutomationProperties.Name="{Binding Label}" ToolTip.Tip="{Binding Label}">
-              <Grid RowDefinitions="74,Auto" RowSpacing="6">
-                <Panel>
+              <Grid RowDefinitions="Auto,Auto" RowSpacing="6">
+                <Panel Height="{Binding $parent[views:ShipyardPage].PreviewHeight}">
                   <views:ShipPreviewControl FleetTheme="{Binding Theme}" ShipId="{Binding Id}" />
                   <Border Classes="inUseBadge" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="5"
                           IsVisible="{Binding IsInUse}">

@@ -158,6 +158,20 @@ public class ScreenshotTests
         new Ferry.Core.Ai.AiClientStore(Path.Combine(paths.Root, "ai-clients.json"), TimeProvider.System)
             .Remember(DemoAiClient);
 
+        using (var book = new Ferry.Core.Logs.Logbook(paths.Logbook))
+        {
+            var day = new DateTimeOffset(2026, 12, 24, 19, 30, 0, TimeSpan.Zero);
+            void Line(int minute, Ferry.Core.Logs.LogbookKind kind, string device, string text) => book.Add(new(day.AddMinutes(minute), kind, device, text));
+            Line(0, Ferry.Core.Logs.LogbookKind.SignIn, "Phone", "signed in to the server from 192.168.1.50 · TLS");
+            Line(2, Ferry.Core.Logs.LogbookKind.File, "Phone", "upload holiday-2026.mp4 · 953.7 MB · done");
+            Line(9, Ferry.Core.Logs.LogbookKind.Refused, "192.168.1.77", "server sign-in refused · login incorrect");
+            Line(14, Ferry.Core.Logs.LogbookKind.Screen, "Phone", "started viewing your screen from 192.168.1.50");
+            Line(15, Ferry.Core.Logs.LogbookKind.Control, "Phone", "control given · from 192.168.1.50");
+            Line(31, Ferry.Core.Logs.LogbookKind.Control, "Phone", "control stopped · stopped by host");
+            Line(40, Ferry.Core.Logs.LogbookKind.Screen, "Phone", "stopped viewing · session ended");
+            Line(52, Ferry.Core.Logs.LogbookKind.File, "Rig 4090", "download save-backup.zip · 762.9 MB · done");
+        }
+
         var ui = new RecordingDispatcher();
         var ticker = new ManualTicker();
         var services = AppServices.Create(paths, new InMemorySecretStore(), ui,

@@ -12,6 +12,12 @@ public partial class ShipyardPage : UserControl
     /// <summary>How many ship cards sit across one row (adapts from 900×560 up to wide desktop windows).</summary>
     public int GalleryColumns { get => GetValue(GalleryColumnsProperty); set => SetValue(GalleryColumnsProperty, value); }
 
+    public static readonly StyledProperty<double> PreviewHeightProperty =
+        AvaloniaProperty.Register<ShipyardPage, double>(nameof(PreviewHeight), 74);
+
+    /// <summary>How tall a ship's picture is: it grows with the card, so a big screen shows big ships.</summary>
+    public double PreviewHeight { get => GetValue(PreviewHeightProperty); set => SetValue(PreviewHeightProperty, value); }
+
     public ShipyardPage()
     {
         InitializeComponent();
@@ -22,11 +28,13 @@ public partial class ShipyardPage : UserControl
     {
         GalleryColumns = width switch
         {
+            >= 2600 => 8,
             >= 960 => 6,
             >= 780 => 5,
             >= 560 => 4,
             >= 400 => 3,
             _ => 2,
         };
+        PreviewHeight = Math.Clamp(Math.Round(width / GalleryColumns * 0.42), 74, 150);
     }
 }

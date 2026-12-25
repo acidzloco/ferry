@@ -20,6 +20,8 @@ public sealed partial class LogbookViewModel : ObservableObject, IDisposable
     public const string AllKinds = "All kinds";
     public const string AllDevices = "All devices";
     private const int MaxInMemory = 5000;
+    /// <summary>A refused stranger picks its own name: the device filter must not grow without end.</summary>
+    private const int MaxDevices = 200;
 
     private readonly Logbook _logbook;
     private readonly IUiDispatcher _ui;
@@ -74,7 +76,11 @@ public sealed partial class LogbookViewModel : ObservableObject, IDisposable
     private async Task ClearAsync()
     {
         if (!await _dialogs.ConfirmAsync("Clear Logbook", "Remove every Logbook entry from this PC? This can't be undone.")) return;
-        await _logbook.ClearAsync();
+        if (!await _logbook.ClearAsync())
+        {
+            await _dialogs.ShowErrorAsync("Clear Logbook", "The Logbook file could not be emptied. Another program may be using it; try again.");
+            return;
+        }
         _all.Clear();
         Rows.Clear();
         while (Devices.Count > 1) Devices.RemoveAt(Devices.Count - 1);
@@ -93,7 +99,7 @@ public sealed partial class LogbookViewModel : ObservableObject, IDisposable
     {
         _all.Insert(0, entry);
         if (_all.Count > MaxInMemory) _all.RemoveAt(_all.Count - 1);
-        if (entry.Device.Length == 0 || Devices.Contains(entry.Device)) return;
+        if (entry.Device.Length == 0 || Devices.Count > MaxDevices || Devices.Contains(entry.Device)) return;
         var at = 1;
         while (at < Devices.Count && string.Compare(Devices[at], entry.Device, StringComparison.OrdinalIgnoreCase) < 0) at++;
         Devices.Insert(at, entry.Device);

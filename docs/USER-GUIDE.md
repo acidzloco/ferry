@@ -123,6 +123,8 @@ without a click each time. It is off by default. Use Ferry only on your own devi
 
 **On the PC you want to see (the host):** *Remote screen* page →
 
+- **Watching charts**: keep the chart window open on the watched PC. A window that is minimised there is not redrawn, so the
+  viewer keeps seeing its last picture. To save CPU on your own PC, close viewers you do not need: a minimised one still works.
 - **Mode**: *Ask every time* (you click Allow once / Always allow this device / Deny) or *Only my allowed devices*.
   *Off* (the default) means nothing listens.
 - **Who can sign in**: a Ferry server user of that PC, or a one-time **share code** (*New share code*: 6 digits,

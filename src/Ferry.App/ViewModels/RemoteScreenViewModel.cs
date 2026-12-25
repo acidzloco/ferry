@@ -368,8 +368,13 @@ public sealed partial class RemoteScreenViewModel : ObservableObject, IAsyncDisp
             _ui.Post(() => AddActivity(message));
         };
         _server = server;
+        ServerChanged?.Invoke(server); // before it starts listening, so following features catch the first viewer
         return server;
     }
+
+    /// <summary>The screen listener was made or stopped (null), so features that follow it (the Logbook) can hook its
+    /// reports. Raised before the server starts listening.</summary>
+    public event Action<ScreenServer?>? ServerChanged;
 
     private void RefreshStatus()
     {
@@ -471,12 +476,17 @@ public sealed partial class RemoteScreenViewModel : ObservableObject, IAsyncDisp
     {
         if (_server is not { } server) return;
         Task.Run(server.StopAsync).Wait(wait);
+        ServerChanged?.Invoke(null);
     }
 
     public async ValueTask DisposeAsync()
     {
         if (_ticker != null) _ticker.Tick -= OnTick;
-        if (_server != null) await _server.StopAsync();
+        if (_server != null)
+        {
+            await _server.StopAsync();
+            ServerChanged?.Invoke(null);
+        }
     }
 
     /// <summary>Asks on the UI thread; a host that doesn't answer (or switches off) denies.</summary>

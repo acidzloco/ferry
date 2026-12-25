@@ -16,6 +16,7 @@ public partial class MainWindow : Window
         "server" => new ServerPage { DataContext = viewModel },
         "sites" => new SitesPage { DataContext = viewModel },
         "shipyard" => new ShipyardPage { DataContext = viewModel },
+        "logbook" => new LogbookPage { DataContext = viewModel },
         "settings" => new SettingsPage { DataContext = viewModel },
         "screen" => new RemoteScreenPage { DataContext = viewModel },
         _ => null,

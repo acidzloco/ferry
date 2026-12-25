@@ -9,10 +9,11 @@ public sealed partial class MainViewModel : ObservableObject
 {
     public MainViewModel(BrowseViewModel? browse = null, ServerViewModel? server = null, SitesViewModel? sites = null, SettingsViewModel? settings = null,
         RemoteScreenViewModel? screen = null, Func<MainViewModel, OverviewViewModel>? overview = null,
-        Ferry.App.Services.PushHub? push = null, Ferry.App.Services.AiHelpersService? ai = null)
+        Ferry.App.Services.PushHub? push = null, Ferry.App.Services.AiHelpersService? ai = null, LogbookViewModel? logbook = null)
     {
         Push = push;
         Ai = ai;
+        Logbook = logbook;
         Screen = screen;
         Browse = browse;
         Server = server;
@@ -53,6 +54,7 @@ public sealed partial class MainViewModel : ObservableObject
     public BrowseViewModel? Browse { get; }
     public ServerViewModel? Server { get; }
     public SitesViewModel? Sites { get; }
+    public LogbookViewModel? Logbook { get; }
     public SettingsViewModel? Settings { get; }
     public RemoteScreenViewModel? Screen { get; }
 
@@ -64,6 +66,7 @@ public sealed partial class MainViewModel : ObservableObject
         new("screen", "Remote screen", "ShareScreen"),
         new("sites", "Sites", "Library"),
         new("shipyard", "Shipyard", "Directions"),
+        new("logbook", "Logbook", "Document"),
         new("settings", "Settings", "Settings"),
     ];
 
@@ -78,6 +81,7 @@ public sealed partial class MainViewModel : ObservableObject
         "server" => Server,
         "sites" => Sites,
         "shipyard" => Shipyard,
+        "logbook" => Logbook,
         "settings" => Settings,
         "screen" => Screen,
         _ => null,

@@ -52,6 +52,22 @@ public class EventPumpTests
     }
 
     [Fact]
+    public async Task A_pump_that_went_idle_still_delivers_the_next_report()
+    {
+        var pump = new EventPump<int>();
+        var got = new ConcurrentQueue<int>();
+        var first = new TaskCompletionSource();
+        var second = new TaskCompletionSource();
+        Action<int> listener = i => { got.Enqueue(i); (i == 1 ? first : second).TrySetResult(); };
+        pump.Publish(1, listener);
+        await first.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await Task.Delay(50); // the loop has drained and gone idle by now
+        pump.Publish(2, listener);
+        await second.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal([1, 2], got.ToArray());
+    }
+
+    [Fact]
     public async Task Nothing_is_delivered_when_nobody_listened_then()
     {
         var pump = new EventPump<int>();

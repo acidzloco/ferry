@@ -7,17 +7,18 @@ namespace Ferry.Screen.Windows.Capture;
 /// Captures a single desktop app window (HWND) via <see cref="WgcWindowSession"/> (<c>Windows.Graphics.Capture</c>,
 /// <c>CreateForWindow</c>) with an automatic <c>PrintWindow(PW_RENDERFULLCONTENT)</c> fallback so overlapping windows
 /// on the host never bleed into the stream. Dynamic window resizes fit cleanly into the fixed even-dimension canvas,
-/// and window closure sets <see cref="IsClosed"/> so <see cref="ScreenServer"/> falls back to All monitors.
+/// the menus and dialogs of the window are drawn in (see <see cref="WindowPopups"/>), and window closure sets <see cref="IsClosed"/> so <see cref="ScreenServer"/> falls back to All monitors.
 /// </summary>
 public sealed class WindowCapture : IFrameProvider
 {
-    private const uint PW_CLIENTONLY = 0x00000001;
     private const uint PW_RENDERFULLCONTENT = 0x00000002;
 
     private readonly long _hwnd;
     private readonly Func<bool> _onUserDesktop;
     private readonly byte[] _canvas;
-    private byte[] _raw = [];
+    private byte[] _raw = [], _popup = [];
+    private int _rawWidth, _rawHeight;
+    private bool _popupsShown;
     private WgcWindowSession? _wgc;
     private bool _hasFrame;
     private volatile bool _closed;
@@ -33,7 +34,7 @@ public sealed class WindowCapture : IFrameProvider
         _hwnd = hwnd;
         _onUserDesktop = onUserDesktop ?? new SecureScreenCheck().UserDesktopShowing;
 
-        if (!WindowEnumerator.TryGetWindowClientArea(hwnd, out var area))
+        if (!WindowEnumerator.TryGetWindowFrame(hwnd, out var area))
             throw new InvalidOperationException($"Window 0x{hwnd:X} is no longer available.");
 
         var (w, h) = FitEven(area.Width, area.Height, maxLongEdge);
@@ -72,12 +73,16 @@ public sealed class WindowCapture : IFrameProvider
 
         if (_wgc != null)
         {
-            if (_wgc.TryCopyLatestFrame(ref _raw, out var fw, out var fh))
+            var fresh = _wgc.TryCopyLatestFrame(ref _raw, out var fw, out var fh);
+            if (fresh)
             {
-                ComposeIntoCanvas(_raw, fw, fh);
+                (_rawWidth, _rawHeight) = (fw, fh);
                 _hasFrame = true;
                 _unavailableSent = false;
             }
+            // A menu opens, changes and closes without a new picture of the window itself.
+            var popups = _hasFrame && _rawWidth > 0 ? WindowPopups.Of(_hwnd) : [];
+            if (fresh || popups.Count > 0 || _popupsShown) ComposeIntoCanvas(popups);
             if (_wgc.IsClosed)
             {
                 _closed = true;
@@ -88,9 +93,10 @@ public sealed class WindowCapture : IFrameProvider
             // WGC may take one frame after StartCapture: fall through once to PrintWindow so viewer gets instant picture.
         }
 
-        if (CapturePrintWindow(ref _raw, out var pw, out var ph))
+        if (Print(new nint(_hwnd), ref _raw, out var printed))
         {
-            ComposeIntoCanvas(_raw, pw, ph);
+            (_rawWidth, _rawHeight) = (printed.Width, printed.Height);
+            ComposeIntoCanvas(WindowPopups.Of(_hwnd));
             _hasFrame = true;
             _unavailableSent = false;
             return new CapturedFrame(_canvas, Width, Height);
@@ -99,16 +105,29 @@ public sealed class WindowCapture : IFrameProvider
         return _hasFrame ? new CapturedFrame(_canvas, Width, Height) : null;
     }
 
-    private void ComposeIntoCanvas(byte[] src, int srcW, int srcH)
+    private void ComposeIntoCanvas(List<nint> popups)
     {
-        if (srcW <= 0 || srcH <= 0) return;
+        if (_rawWidth <= 0 || _rawHeight <= 0) return;
         Array.Clear(_canvas);
-        var scale = Math.Min((double)Width / srcW, (double)Height / srcH);
-        var outW = Math.Max(2, (int)Math.Round(srcW * scale));
-        var outH = Math.Max(2, (int)Math.Round(srcH * scale));
-        var dx = (Width - outW) / 2;
-        var dy = (Height - outH) / 2;
-        FrameComposer.Blit(src, srcW, srcH, srcW * 4, _canvas, Width, Height, Width * 4, dx, dy, outW, outH, ScreenRotation.Identity);
+        var scale = Math.Min((double)Width / _rawWidth, (double)Height / _rawHeight);
+        // The canvas is even: an odd window loses its last row or column instead of blurring every letter.
+        if (_rawWidth - Width is 0 or 1 && _rawHeight - Height is 0 or 1) scale = 1;
+        var outW = Math.Max(2, (int)Math.Round(_rawWidth * scale));
+        var outH = Math.Max(2, (int)Math.Round(_rawHeight * scale));
+        var dx = Math.Max(0, (Width - outW) / 2);
+        var dy = Math.Max(0, (Height - outH) / 2);
+        FrameComposer.Blit(_raw, _rawWidth, _rawHeight, _rawWidth * 4, _canvas, Width, Height, Width * 4, dx, dy, outW, outH, ScreenRotation.Identity);
+
+        _popupsShown = false;
+        if (popups.Count == 0 || !WindowEnumerator.TryGetWindowFrame(_hwnd, out var frame)) return;
+        foreach (var popup in popups)
+        {
+            if (!Print(popup, ref _popup, out var at)) continue;
+            _popupsShown = true;
+            FrameComposer.Blit(_popup, at.Width, at.Height, at.Width * 4, _canvas, Width, Height, Width * 4,
+                dx + (int)Math.Round((at.X - frame.X) * scale), dy + (int)Math.Round((at.Y - frame.Y) * scale),
+                Math.Max(1, (int)Math.Round(at.Width * scale)), Math.Max(1, (int)Math.Round(at.Height * scale)), ScreenRotation.Identity);
+        }
     }
 
     /// <summary>Computes even H.264 encoder dimensions fitting within <paramref name="maxLongEdge"/>.</summary>
@@ -120,13 +139,15 @@ public sealed class WindowCapture : IFrameProvider
         return (w, h);
     }
 
-    private bool CapturePrintWindow(ref byte[] bgra, out int width, out int height)
+    /// <summary>One window's own picture, cut to what the user sees of it (<paramref name="frame"/>, on the screen).</summary>
+    private static bool Print(nint hwnd, ref byte[] bgra, out OutputRect frame)
     {
-        width = height = 0;
-        if (!WindowEnumerator.TryGetWindowClientArea(_hwnd, out var area)) return false;
-        width = area.Width;
-        height = area.Height;
-        var hwnd = new nint(_hwnd);
+        if (!WindowEnumerator.TryGetWindowFrame(hwnd, out frame) || IsHungAppWindow(hwnd)) return false;
+        if (!WindowEnumerator.GetWindowRect(hwnd, out var whole)) return false;
+        var (width, height) = (whole.Right - whole.Left, whole.Bottom - whole.Top);
+        var (left, top) = (Math.Max(0, frame.X - whole.Left), Math.Max(0, frame.Y - whole.Top));
+        frame = new OutputRect(whole.Left + left, whole.Top + top, Math.Min(frame.Width, width - left), Math.Min(frame.Height, height - top));
+        if (frame.Width <= 0 || frame.Height <= 0) return false;
         var screenDc = GetDC(0);
         if (screenDc == 0) return false;
         var memDc = CreateCompatibleDC(screenDc);
@@ -152,12 +173,12 @@ public sealed class WindowCapture : IFrameProvider
         var old = SelectObject(memDc, dib);
         try
         {
-            var ok = PrintWindow(hwnd, memDc, PW_CLIENTONLY | PW_RENDERFULLCONTENT)
-                || PrintWindow(hwnd, memDc, PW_RENDERFULLCONTENT);
-            if (!ok) return false;
-            var bytes = width * height * 4;
+            if (!PrintWindow(hwnd, memDc, PW_RENDERFULLCONTENT)) return false;
+            var row = frame.Width * 4;
+            var bytes = row * frame.Height;
             if (bgra.Length < bytes) bgra = new byte[bytes];
-            Marshal.Copy(bits, bgra, 0, bytes);
+            for (var y = 0; y < frame.Height; y++)
+                Marshal.Copy(bits + (nint)((long)(top + y) * width + left) * 4, bgra, y * row, row);
             // Force opaque alpha (GDI leaves alpha byte 0 on some controls).
             for (var i = 3; i < bytes; i += 4) bgra[i] = 255;
             return true;
@@ -210,6 +231,10 @@ public sealed class WindowCapture : IFrameProvider
         public int biClrUsed;
         public int biClrImportant;
     }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsHungAppWindow(nint hWnd);
 
     [DllImport("user32.dll")]
     private static extern nint GetDC(nint hWnd);

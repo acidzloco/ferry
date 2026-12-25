@@ -6,11 +6,12 @@ namespace Ferry.Screen.Windows.Capture;
 /// <summary>
 /// Enumerates user-facing desktop app windows on Windows via <c>EnumWindows</c>, <c>IsWindowVisible</c>,
 /// <c>IsIconic</c> and <c>DwmGetWindowAttribute(DWMWA_CLOAKED)</c>, filtering out hidden, cloaked, minimized,
-/// tool and tiny helper windows. Also resolves live window client rectangles in screen coordinates for input mapping.
+/// tool and tiny helper windows. Also resolves the live rectangle of a window on the screen, the same one for its picture and for input.
 /// </summary>
 public static partial class WindowEnumerator
 {
     private const int DWMWA_CLOAKED = 14;
+    private const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
     private const int GWL_EXSTYLE = -20;
     private const long WS_EX_TOOLWINDOW = 0x00000080L;
     private const long WS_EX_APPWINDOW = 0x00040000L;
@@ -38,7 +39,7 @@ public static partial class WindowEnumerator
             var titleLen = GetWindowTextLengthW(hwnd);
             if (titleLen <= 0) return true;
 
-            if (!TryGetWindowClientArea(hwnd.ToInt64(), out var area)) return true;
+            if (!TryGetWindowFrame(hwnd.ToInt64(), out var area)) return true;
             if (area.Width < MinWindowSide || area.Height < MinWindowSide) return true;
 
             var buf = new char[Math.Min(titleLen + 1, 512)];
@@ -75,19 +76,17 @@ public static partial class WindowEnumerator
             .ToList();
     }
 
-    /// <summary>Live client-area rectangle in virtual-desktop screen pixels via <c>GetClientRect</c> + <c>ClientToScreen</c>.</summary>
-    public static bool TryGetWindowClientArea(long hwndValue, out OutputRect area)
+    /// <summary>The window as the user sees it, title bar and menu bar included and without its invisible resize border:
+    /// exactly what Windows.Graphics.Capture delivers, so the picture and the clicks share one rectangle.</summary>
+    public static bool TryGetWindowFrame(long hwndValue, out OutputRect frame)
     {
-        area = default;
+        frame = default;
         var hwnd = new nint(hwndValue);
         if (hwnd == 0 || !IsWindow(hwnd) || !IsWindowVisible(hwnd) || IsIconic(hwnd)) return false;
-        if (!GetClientRect(hwnd, out var rc)) return false;
-        var w = rc.Right - rc.Left;
-        var h = rc.Bottom - rc.Top;
-        if (w <= 0 || h <= 0) return false;
-        var origin = new POINT { X = rc.Left, Y = rc.Top };
-        if (!ClientToScreen(hwnd, ref origin)) return false;
-        area = new OutputRect(origin.X, origin.Y, w, h);
+        if (DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, out RECT r, Marshal.SizeOf<RECT>()) != 0 && !GetWindowRect(hwnd, out r))
+            return false;
+        if (r.Right <= r.Left || r.Bottom <= r.Top) return false;
+        frame = new OutputRect(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top);
         return true;
     }
 
@@ -125,9 +124,6 @@ public static partial class WindowEnumerator
     [StructLayout(LayoutKind.Sequential)]
     internal struct RECT { public int Left, Top, Right, Bottom; }
 
-    [StructLayout(LayoutKind.Sequential)]
-    internal struct POINT { public int X, Y; }
-
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, nint lParam);
@@ -153,14 +149,6 @@ public static partial class WindowEnumerator
     [DllImport("user32.dll", EntryPoint = "GetWindowTextW", CharSet = CharSet.Unicode)]
     private static extern int GetWindowTextW(nint hWnd, [Out] char[] lpString, int nMaxCount);
 
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool GetClientRect(nint hWnd, out RECT lpRect);
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool ClientToScreen(nint hWnd, ref POINT lpPoint);
-
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
     private static extern nint GetWindowLongPtr(nint hWnd, int nIndex);
 
@@ -169,6 +157,13 @@ public static partial class WindowEnumerator
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmGetWindowAttribute(nint hwnd, int dwAttribute, out int pvAttribute, int cbAttribute);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmGetWindowAttribute(nint hwnd, int dwAttribute, out RECT pvAttribute, int cbAttribute);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool GetWindowRect(nint hWnd, out RECT lpRect);
 
     [DllImport("kernel32.dll")]
     private static extern nint OpenProcess(uint dwDesiredAccess, [MarshalAs(UnmanagedType.Bool)] bool bInheritHandle, uint dwProcessId);

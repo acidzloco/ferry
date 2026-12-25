@@ -68,8 +68,8 @@ greyed out) and turn on **Allow control (this session)**. Android 10 or later.
 |---|---|---|
 | ![Home](screenshots/android-home.png) | ![Remote files](screenshots/android-files-remote.png) | ![Phone files](screenshots/android-files-phone.png) |
 
-1. **Install** — copy `Ferry-0.19.6.apk` to the phone and open it (allow "install unknown apps" for your file manager
-   once), or from the PC: `adb install -r Ferry-0.19.6.apk`. Check the file's SHA-256 against the `.sha256` next to it.
+1. **Install** — copy `Ferry-0.19.7.apk` to the phone and open it (allow "install unknown apps" for your file manager
+   once), or from the PC: `adb install -r Ferry-0.19.7.apk`. Check the file's SHA-256 against the `.sha256` next to it.
 2. **Give Ferry a folder** — *Files* → ⋮ → *Add folder…* → pick a folder (Download, DCIM, a folder on the SD card) →
    *Use this folder* → *Allow*. Ferry only sees the folders you add; you can remove one in *Settings*. For the whole
    phone storage, *Settings* → *All files access* → *Allow* (off by default).
@@ -123,6 +123,8 @@ without a click each time. It is off by default. Use Ferry only on your own devi
 
 **On the PC you want to see (the host):** *Remote screen* page →
 
+- **Sharing one app window**: its menus and dialogs are shown too, cut off where they reach outside the window. If the
+  window is resized on the shared PC, choose it again in the viewer, so the picture and the clicks fit.
 - **Watching charts**: keep the chart window open on the watched PC. A window that is minimised there is not redrawn, so the
   viewer keeps seeing its last picture. A chart in a browser (TradingView) can also stop when another window covers
   it completely or its tab is not in front: give it a window of its own and leave a part of it in view. To save CPU on your own PC, close viewers you do not need: a minimised one still works.

@@ -30,12 +30,20 @@ internal sealed partial class WindowGate : IWindowGate
         SetForegroundWindow(GetAncestor(new nint(window), GA_ROOT));
     }
 
-    private static bool Belongs(nint seen, long window)
+    internal static nint Root(nint window) => GetAncestor(window, GA_ROOT);
+
+    /// <summary>Both hang from the same main window.</summary>
+    internal static bool SameOwner(nint a, nint b)
+    {
+        var root = GetAncestor(a, GA_ROOTOWNER);
+        return root != 0 && root == GetAncestor(b, GA_ROOTOWNER);
+    }
+
+    internal static bool Belongs(nint seen, long window)
     {
         if (seen == 0) return false;
         var target = new nint(window);
-        var root = GetAncestor(seen, GA_ROOTOWNER);
-        if (root != 0 && root == GetAncestor(target, GA_ROOTOWNER)) return true;
+        if (SameOwner(seen, target)) return true;
         // Menus and drop-down lists are windows of their own, without an owner to follow.
         var thread = GetWindowThreadProcessId(seen, 0);
         if (thread == 0 || thread != GetWindowThreadProcessId(target, 0)) return false;

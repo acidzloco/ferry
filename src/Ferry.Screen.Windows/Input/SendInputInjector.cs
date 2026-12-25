@@ -24,11 +24,10 @@ public static class PointerMath
                 Axis(y, area.Y, area.Height, virtualScreen.Y, virtualScreen.Height));
     }
 
-    /// <summary>Maps normalized 0..65535 pointer coordinates over a captured window's client rectangle
-    /// (already converted to virtual-desktop screen pixels via <c>GetClientRect</c> + <c>ClientToScreen</c>)
+    /// <summary>Maps normalized 0..65535 pointer coordinates over a captured window's rectangle on the screen
     /// into SendInput's 0..65535 virtual-desktop space.</summary>
-    public static (int X, int Y) WindowClientToVirtualDesktop(int x, int y, OutputRect clientRectOnScreen, OutputRect virtualScreen) =>
-        ToAbsolute(x, y, clientRectOnScreen, virtualScreen);
+    public static (int X, int Y) WindowToVirtualDesktop(int x, int y, OutputRect windowOnScreen, OutputRect virtualScreen) =>
+        ToAbsolute(x, y, windowOnScreen, virtualScreen);
 
     /// <summary>The rectangle around all monitors (what an "all monitors" picture shows).</summary>
     public static OutputRect Bounds(IReadOnlyList<OutputRect> monitors)
@@ -54,7 +53,7 @@ public static class WindowsMonitors
     public static OutputRect? Area(ScreenScope scope)
     {
         if (scope.WindowHandle is { } hwnd)
-            return WindowEnumerator.TryGetWindowClientArea(hwnd, out var rect) ? rect : null;
+            return WindowEnumerator.TryGetWindowFrame(hwnd, out var rect) ? rect : null;
         var all = DxgiDuplicationSet.ListMonitors();
         if (all.Count == 0) return null;
         if (scope.MonitorIndex is { } i) return all.FirstOrDefault(m => m.Index == i)?.Rect;
@@ -118,7 +117,7 @@ public sealed class SendInputInjector : IInputInjector
         OutputRect? liveArea = _area;
         if (_scope.WindowHandle is { } window && action != PointerAction.Up) // a held button is always lifted
         {
-            // Re-query GetClientRect + ClientToScreen so moving/resizing the app window keeps input aligned.
+            // Ask again where it is, so moving/resizing the app window keeps input aligned.
             try { liveArea = _areaOf(_scope); }
             catch (Exception) { liveArea = null; }
             if (liveArea == null) return; // window minimized or closed: drop safely instead of clicking background

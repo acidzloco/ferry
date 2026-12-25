@@ -220,7 +220,7 @@ public class WindowCaptureAndFanOutTests
     }
 
     [Fact]
-    public void WindowClientToVirtualDesktop_maps_negative_monitor_coordinates_accurately()
+    public void WindowToVirtualDesktop_maps_negative_monitor_coordinates_accurately()
     {
         // Left monitor at X=-1920..0, main monitor at X=0..1920 (total virtual screen -1920..1920, width=3840, height=1080)
         var vs = new OutputRect(-1920, 0, 3840, 1080);
@@ -228,12 +228,12 @@ public class WindowCaptureAndFanOutTests
         var winClient = new OutputRect(-1420, 100, 1000, 800);
 
         // Top-left of window (0, 0) -> pixel (-1420, 100) -> virtual-desktop normalized
-        var (lx, ly) = PointerMath.WindowClientToVirtualDesktop(0, 0, winClient, vs);
+        var (lx, ly) = PointerMath.WindowToVirtualDesktop(0, 0, winClient, vs);
         Assert.InRange(lx, (int)Math.Round(500.0 / 3839 * 65535) - 2, (int)Math.Round(500.0 / 3839 * 65535) + 2);
         Assert.InRange(ly, (int)Math.Round(100.0 / 1079 * 65535) - 2, (int)Math.Round(100.0 / 1079 * 65535) + 2);
 
         // Bottom-right of window (65535, 65535) -> pixel (-421, 899)
-        var (rx, ry) = PointerMath.WindowClientToVirtualDesktop(65535, 65535, winClient, vs);
+        var (rx, ry) = PointerMath.WindowToVirtualDesktop(65535, 65535, winClient, vs);
         Assert.True(rx > lx);
         Assert.True(ry > ly);
     }

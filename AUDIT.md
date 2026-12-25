@@ -74,7 +74,7 @@ Every line has tests; the 0.8.0 audit added the ones marked ★.
 **Remote screen**
 12. Nobody views without signing in (device key, Ferry user, or a one-time 5-minute code) **and**, unless the device was
     allowed before, the host clicking Allow. View-only by default: the host injects nothing unless the host user turned
-    on *Allow control for this session* for **this** session (never saved, never "always allow", off again on every
+    on *Allow control for this session* for **this** session (off again on every
     new session, after a pause/lock, Stop control, Ctrl+Alt+F12, Stop sharing, or input flood). Input messages from a
     viewer that didn't announce `"control"`, or while control is off, are dropped; an `Up` is only injected for a key
     or button the viewer pressed, and every held one is lifted when control ends ★. A viewer only switches monitors
@@ -159,8 +159,9 @@ Every line has tests; the 0.8.0 audit added the ones marked ★.
 
 ## Rules for later features (decided now)
 
-- **Input control (v2 remote screen, built in 0.12):** Allow is per session only — never "always allow" control; a
-  visible banner and a hotkey on the host stop it at once; off unless the host turns it on for that session. The phone
+- **Input control (v2 remote screen, built in 0.12):** Allow is per session. One exception, added later: the
+  owner of a PC can turn on *Auto-allow control for allowed devices* (off by default; signed-in paired device keys only,
+  never a password or a code; not on phones). A visible banner and a hotkey on the host stop it at once; off unless the host turns it on for that session. The phone
   viewer never asks for control.
 - **AI helpers / MCP:** never get input-control or command-execution tools; file access only through the same jail,
   read-only flag and write log as an FTP user, and only after the owner turns it on.
@@ -187,7 +188,7 @@ Every line has tests; the 0.8.0 audit added the ones marked ★.
 - **Remote screen on an untrusted network.** It is meant for the home network / Tailscale; the default refuses others.
 - **While control is on, the viewer acts as the host user.** Anything the host user could do with mouse and keyboard
   (open a terminal, read files on screen, send messages) the viewer can do until control stops. That is the feature; the
-  guards are per-session Allow, the visible banner, Ctrl+Alt+F12 and host-mouse priority. On Android, remote control
+  guards are per-session Allow (or the owner's own *Auto-allow control* setting, see above), the visible banner, Ctrl+Alt+F12 and host-mouse priority. On Android, remote control
   (`FerryControlService`, `BIND_ACCESSIBILITY_SERVICE`) is optional, subscribes to no passive accessibility events,
   never logs keystrokes/coordinates/text, and only accepts input when the owner both enables it in Android Accessibility
   settings and turns on **Allow control (this session)** while screen sharing.

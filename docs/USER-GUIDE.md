@@ -115,8 +115,9 @@ in Files it goes up a folder, then to Home; on Home it leaves Ferry.
 
 ## 3. Remote screen
 
-View another PC's screen. View only, unless the host allows control **for that session** — there is no "always allow"
-for the mouse and keyboard. Built into Ferry, nothing else to install.
+View another PC's screen. View only, unless the host allows control **for that session**. For a PC nobody
+sits at, its owner can turn on *Auto-allow control for allowed devices*: paired devices then get the mouse and keyboard
+without a click each time. It is off by default. Use Ferry only on your own devices, or with people who know and agree. Built into Ferry, nothing else to install.
 
 ![Remote screen](screenshots/screen.png)
 

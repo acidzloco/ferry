@@ -183,10 +183,20 @@ prompt. *Check* on a saved device tests a real connection and names the likely c
 - Logs: `%AppData%\Ferry\logs\ferry.log` (rotated at 1 MB, 5 files, passwords and tokens masked).
 - Start with Windows runs after you sign in, not before (no Windows service yet).
 
+## Use it fairly
+
+Ferry is for your own devices, and for people who know and agree. It is not for spying: do not set it up on somebody
+else's device without telling them. In many places that is also a crime. Ferry shows a notice while a screen is watched,
+has no hidden mode, and we will not add one.
+
+**Think someone watches your PC?** Look for Ferry near the clock, open *Remote screen*, set *Mode* to *Off*, and remove
+every device under *Allowed devices*. The *Logbook* shows who connected, unless somebody cleared it.
+
 ## Remote screen
 
-Watch another PC's screen from Ferry on a PC or phone — view only unless the host allows control **for that session**
-(there is no "always allow" for input). The viewer may pick a monitor if the host lets it.
+Watch another PC's screen from Ferry on a PC or phone — view only unless the host allows control **for that session**.
+A PC's owner can choose *Auto-allow control for allowed devices*, for a PC nobody sits at; it is off until they turn it on.
+The viewer may pick a monitor if the host lets it.
 Built in, nothing else to install: Windows' own screen capture (DXGI) and H.264 (Media Foundation; the GPU
 encoder when there is one).
 
@@ -211,7 +221,7 @@ encoder when there is one).
   picture follows your choice again. The log notes each switch.
 - **Allow control for this session** (on the live-session card, only when the viewer can take control): the viewer
   uses this PC's mouse and keyboard. With several viewers there is one switch for each, by name. While you share a
-  single app window, clicks and keys go to that app only. **Off at the start of every session, never saved, no "always allow".** While it is
+  single app window, clicks and keys go to that app only. **Off at the start of every session**, unless the owner of this PC turned on *Auto-allow control for allowed devices* (off by default, paired devices only; phones do not have it). While it is
   on, the corner notice and tray say "*Laptop* is controlling your mouse and keyboard — Ctrl+Alt+F12 stops", with a
   **Stop control** button. **Ctrl+Alt+F12** on this PC stops it at once, as do Stop control, Stop sharing, a locked
   screen (allow again after unlocking) and the session ending. Your own mouse wins: for ½ s after you move it, the

@@ -23,6 +23,14 @@ public class BannerPlacementTests
     [Fact]
     public void A_banner_wider_than_the_screen_still_starts_on_it() =>
         Assert.Equal(new PixelPoint(0, 0), BannerPlacement.BottomRight(new PixelRect(0, 0, 300, 50), 1.0, new Size(360, 64)));
+
+    [Theory]
+    [InlineData(500, 300, 500, 300)]        // fits: left where it is
+    [InlineData(-900, -50, 0, 0)]           // off the top left
+    [InlineData(5000, 5000, 1560, 976)]     // off the bottom right
+    public void A_dragged_notice_stays_wholly_on_the_screen(int x, int y, int atX, int atY) =>
+        Assert.Equal(new PixelPoint(atX, atY),
+            BannerPlacement.Inside(new PixelRect(0, 0, 1920, 1040), new PixelPoint(x, y), new PixelSize(360, 64)));
 }
 
 public class SharingBannerWindowTests

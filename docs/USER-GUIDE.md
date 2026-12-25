@@ -68,8 +68,8 @@ greyed out) and turn on **Allow control (this session)**. Android 10 or later.
 |---|---|---|
 | ![Home](screenshots/android-home.png) | ![Remote files](screenshots/android-files-remote.png) | ![Phone files](screenshots/android-files-phone.png) |
 
-1. **Install** — copy `Ferry-0.19.5.apk` to the phone and open it (allow "install unknown apps" for your file manager
-   once), or from the PC: `adb install -r Ferry-0.19.5.apk`. Check the file's SHA-256 against the `.sha256` next to it.
+1. **Install** — copy `Ferry-0.19.6.apk` to the phone and open it (allow "install unknown apps" for your file manager
+   once), or from the PC: `adb install -r Ferry-0.19.6.apk`. Check the file's SHA-256 against the `.sha256` next to it.
 2. **Give Ferry a folder** — *Files* → ⋮ → *Add folder…* → pick a folder (Download, DCIM, a folder on the SD card) →
    *Use this folder* → *Allow*. Ferry only sees the folders you add; you can remove one in *Settings*. For the whole
    phone storage, *Settings* → *All files access* → *Allow* (off by default).
@@ -139,6 +139,9 @@ without a click each time. It is off by default. Use Ferry only on your own devi
   keyboard until the session ends. It is off again next time. The notice then says "… is controlling your mouse and
   keyboard" and has **Stop control**; **Ctrl+Alt+F12** stops it at once too, and so does locking the screen. When you
   move your own mouse, yours wins. Ctrl+Alt+Del, UAC prompts and programs running as administrator can't be controlled.
+- **The notice is in the way?** Drag it anywhere, or press **–** to make it small (*Show* opens it again). It stays on
+  screen while someone watches, so nobody can be watched without knowing, and opens again by itself when somebody new watches
+  or gets control.
 
 **From another PC:** *Overview* → the PC's tile → *Screen*. **From the phone:** *Home* → the PC → *Screen*.
 The first time you sign in (server user or share code) and the host clicks Allow; after *Always allow this device* the

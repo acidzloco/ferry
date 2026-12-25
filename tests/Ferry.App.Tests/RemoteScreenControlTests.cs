@@ -1,3 +1,4 @@
+using Avalonia.Headless;
 using Ferry.App.ViewModels;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
@@ -147,6 +148,68 @@ public class RemoteScreenControlTests
         stopControl.Command!.Execute(null);
         await UntilUiAsync(() => !stopControl.IsVisible && !world.Vm.IsControlled);
         Assert.NotNull(indicator.Banner); // still sharing the picture
+    }
+
+    [AvaloniaFact]
+    public async Task The_banner_can_be_small_but_opens_again_for_a_new_viewer_or_control()
+    {
+        await using var world = await ListeningAsync();
+        using var indicator = App.CreateSharingIndicator(world.Vm, _ => { });
+        var c = await world.ConnectAsync(Login, "Laptop", wantControl: true);
+        Watch(c);
+        await UntilUiAsync(() => indicator.Banner is { IsVisible: true } && world.Vm.CanAllowControl);
+        var banner = indicator.Banner!;
+        Button Named(string name) => banner.GetVisualDescendants().OfType<Button>().Single(b => b.Name == name);
+        void Click(string name) => Named(name).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+
+        Click("BannerShrinkButton");
+        Assert.True(banner.IsSmall);
+        Assert.True(banner.IsVisible && banner.Topmost); // small, never hidden
+        Assert.Contains(banner.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "1 watching");
+        Assert.False(Named("BannerStopButton").IsEffectivelyVisible);
+        Click("BannerExpandButton");
+        Assert.False(banner.IsSmall);
+        Assert.True(Named("BannerStopButton").IsEffectivelyVisible);
+
+        Click("BannerShrinkButton");
+        Shot(banner, "small");
+        world.Vm.AllowControl = true; // somebody gets control: say so in full
+        await UntilUiAsync(() => world.Vm.IsControlled && !banner.IsSmall);
+
+        Click("BannerShrinkButton");
+        world.Vm.AllowControl = false; // less access is no reason to pop up
+        await UntilUiAsync(() => !world.Vm.IsControlled);
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Assert.True(banner.IsSmall);
+
+        Watch(await world.ConnectAsync(Login, "Second laptop")); // somebody new watches
+        await UntilUiAsync(() => !banner.IsSmall && world.Vm.Viewers.Count == 2);
+        Shot(banner, "full");
+        Click("BannerShrinkButton");
+        Assert.Contains(banner.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "2 watching");
+    }
+
+    /// <summary>Saves a picture of the notice when FERRY_SHOTS names a folder, to look at by eye.</summary>
+    private static void Shot(Window window, string name)
+    {
+        if (Environment.GetEnvironmentVariable("FERRY_SHOTS") is not { Length: > 0 } dir) return;
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        window.CaptureRenderedFrame()?.Save(Path.Combine(dir, $"banner-{name}.png"), Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
+    }
+
+    [AvaloniaFact]
+    public async Task The_banner_can_be_dragged_and_stays_where_it_was_put()
+    {
+        await using var world = await ListeningAsync();
+        using var indicator = App.CreateSharingIndicator(world.Vm, _ => { });
+        Watch(await world.ConnectAsync(Login, "Laptop", wantControl: true));
+        await UntilUiAsync(() => indicator.Banner is { IsVisible: true });
+        var banner = indicator.Banner!;
+        var before = banner.Position;
+        banner.MouseDown(new Avalonia.Point(4, 4), Avalonia.Input.MouseButton.Left);
+        banner.MouseMove(new Avalonia.Point(-196, -96)); // 200 left, 100 up
+        banner.MouseUp(new Avalonia.Point(4, 4), Avalonia.Input.MouseButton.Left);
+        Assert.Equal(new Avalonia.PixelPoint(before.X - 200, before.Y - 100), banner.Position);
     }
 
     [AvaloniaFact]

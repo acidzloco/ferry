@@ -10,7 +10,19 @@ public partial class MainView : UserControl
 {
     private TopLevel? _top;
 
-    public MainView() => InitializeComponent();
+    private bool? _wide;
+
+    public MainView()
+    {
+        InitializeComponent();
+        SizeChanged += (_, e) =>
+        {
+            var wide = e.NewSize.Width > e.NewSize.Height;
+            if (wide == _wide || DataContext is not ShellViewModel shell) return;
+            _wide = wide;
+            shell.OnTurned(wide);
+        };
+    }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {

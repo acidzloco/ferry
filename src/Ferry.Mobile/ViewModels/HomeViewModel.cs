@@ -113,6 +113,17 @@ public sealed partial class HomeViewModel : ObservableObject, IBackTarget
     {
         Edit.CancelCommand.Execute(null);
         IsMapOpen = false;
+        _openedByTurn = false;
+    }
+
+    private bool _openedByTurn;
+
+    /// <summary>Phone sideways: the map fills the screen. Upright again: back to Home, unless the map was opened with a tap
+    /// or is being edited.</summary>
+    public void OnTurned(bool wide)
+    {
+        if (wide && !IsMapOpen) (_openedByTurn, IsMapOpen) = (true, true);
+        else if (!wide && _openedByTurn && !Edit.IsEditing) CloseMap();
     }
 
     /// <summary>Back: out of Edit map (nothing kept), then out of the full map.</summary>

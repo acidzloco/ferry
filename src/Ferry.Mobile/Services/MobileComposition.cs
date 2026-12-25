@@ -113,6 +113,7 @@ public sealed class MobileComposition
         Shell.IsWorking = () => FilesPage.Activity().Running > 0;
         Shell.HomePage = HomePage;
         Shell.HomeBack = HomePage;
+        Shell.HomeTurned = HomePage.OnTurned;
         Shell.FilesPage = FilesPage;
         Shell.FilesBack = FilesPage;
         Shell.QueuePage = FilesPage.Queue;

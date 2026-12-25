@@ -66,7 +66,7 @@ public class ShellTests
         var until = DateTime.UtcNow.AddSeconds(5);
         while (!connection.Disposed && DateTime.UtcNow < until) await Task.Delay(5, TestContext.Current.CancellationToken);
         Assert.True(connection.Disposed); // the session ends (Bye) without any fake time passing
-        Assert.Equal("orientation:Portrait", platform.Calls.Last(c => c.StartsWith("orientation:")));
+        Assert.Equal("orientation:User", platform.Calls.Last(c => c.StartsWith("orientation:"))); // Home turns too
         Assert.Equal("fullscreen:False", platform.Calls.Last(c => c.StartsWith("fullscreen:")));
     }
 

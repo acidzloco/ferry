@@ -82,7 +82,7 @@
         </StackPanel>
       </Panel>
     </Button>
-    <ScrollViewer Grid.Row="1">
+    <ScrollViewer x:Name="DeviceList" Grid.Row="1">
       <StackPanel Margin="12,4,12,12" Spacing="8">
         <TextBlock Classes="body" Text="No devices yet. On your PC open Ferry and press Add device, then scan the code here." Margin="4,8" IsVisible="{Binding HasNoSites}" />
         <ItemsControl x:Name="ConnectedList" ItemsSource="{Binding Connected}" IsVisible="{Binding HasConnected}">

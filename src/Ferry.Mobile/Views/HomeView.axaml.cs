@@ -7,10 +7,21 @@ using Ferry.Mobile.ViewModels;
 
 namespace Ferry.Mobile.Views;
 
-/// <summary>The live map on top, the devices below. A tap on a device opens its files.</summary>
+/// <summary>The live map on top, the devices below (beside it when the phone is sideways). A tap on a device opens its files.</summary>
 public partial class HomeView : UserControl
 {
-    public HomeView() => InitializeComponent();
+    public HomeView()
+    {
+        InitializeComponent();
+        SizeChanged += (_, e) =>
+        {
+            var wide = e.NewSize.Width > e.NewSize.Height;
+            Root.RowDefinitions = new RowDefinitions(wide ? "*" : "43*,57*");
+            Root.ColumnDefinitions = new ColumnDefinitions(wide ? "55*,45*" : "*");
+            Grid.SetRow(DeviceList, wide ? 0 : 1);
+            Grid.SetColumn(DeviceList, wide ? 1 : 0);
+        };
+    }
 
     private HomeViewModel? Vm => DataContext as HomeViewModel;
 

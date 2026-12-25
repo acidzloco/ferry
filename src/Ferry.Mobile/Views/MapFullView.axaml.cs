@@ -6,7 +6,8 @@ using Ferry.Mobile.ViewModels;
 
 namespace Ferry.Mobile.Views;
 
-/// <summary>The map full screen: as high as the screen, so wider than it. Starts at this phone's port.</summary>
+/// <summary>The map full screen. Upright it is as high as the screen, so wider than it, and starts at this phone's port;
+/// turned sideways all of it fits.</summary>
 public partial class MapFullView : UserControl
 {
     private HomeViewModel? _vm;
@@ -17,6 +18,7 @@ public partial class MapFullView : UserControl
         InitializeComponent();
         SizeChanged += (_, e) =>
         {
+            if (e.NewSize.Width > e.NewSize.Height != e.PreviousSize.Width > e.PreviousSize.Height) _placed = false; // turned
             MapPanel.Height = e.NewSize.Height;
             MapPanel.Width = Math.Max(e.NewSize.Width, e.NewSize.Height * MapLayout.Width / MapLayout.Height);
         };

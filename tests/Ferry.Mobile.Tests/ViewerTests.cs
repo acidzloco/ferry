@@ -22,7 +22,7 @@ public class ViewerTests
     }
 
     [AvaloniaFact]
-    public async Task Screen_opens_the_viewer_rotatable_full_screen_and_closing_restores_portrait()
+    public async Task Screen_opens_the_viewer_rotatable_full_screen_and_closing_gives_the_window_back()
     {
         using var platform = new FakePlatform();
         var connection = new FakeConnection();
@@ -36,13 +36,13 @@ public class ViewerTests
         var viewer = Assert.IsType<ScreenViewerViewModel>(app.Shell.Overlay);
         await Until(() => viewer.State == ViewerState.Streaming);
         Assert.Equal(("192.168.1.20", Site.DefaultScreenPort, (string?)"AB:CD"), asked);
-        Assert.Equal(["fullscreen:True", "orientation:Sensor"], platform.Calls.Take(2).Order());
+        Assert.Equal(["orientation:User", "orientation:Sensor", "fullscreen:True"], platform.Calls.Take(3));
         w.UpdateLayout();
         Assert.Contains("Close", Ui.ButtonTexts(w));
         viewer.DisconnectCommand.Execute(null);
         await Until(() => app.Shell.Overlay == null);
         Assert.True(connection.Disposed);
-        Assert.Equal("orientation:Portrait", platform.Calls.Last(c => c.StartsWith("orientation:")));
+        Assert.Equal("orientation:User", platform.Calls.Last(c => c.StartsWith("orientation:"))); // Home turns too
         Assert.Equal("fullscreen:False", platform.Calls.Last(c => c.StartsWith("fullscreen:")));
     }
 

@@ -33,11 +33,39 @@ public sealed partial class ShellViewModel(MobileDialogService dialogs, IPlatfor
     /// <summary>The tabs are covered.</summary>
     public bool HasOverlay => Overlay != null || FullMap != null;
 
+    partial void OnFullMapChanged(object? value) => FitWindow();
+    partial void OnTabChanged(MobileTab value) => FitWindow();
+
+    private (Orientation Turns, bool Full)? _window;
+
+    /// <summary>A remote screen and the full map turn with the phone, use the whole display and keep it on (a phone can
+    /// stand there as a monitor). Home turns too, unless rotation is locked; everything else is portrait.</summary>
+    private void FitWindow()
+    {
+        var full = FullMap != null || Overlay is ScreenViewerViewModel;
+        var turns = full ? Orientation.Sensor : Tab == MobileTab.Home && Overlay == null ? Orientation.User : Orientation.Portrait;
+        var old = _window;
+        _window = (turns, full);
+        if (old?.Turns != turns) platform.SetOrientation(turns);
+        if ((old?.Full ?? false) != full) platform.SetFullScreen(full);
+    }
+
+    /// <summary>Home's answer to a turn of the phone (set by the composition): sideways it is the full map.</summary>
+    public Action<bool>? HomeTurned { get; set; }
+
+    /// <summary>The window is now wider than high (<paramref name="wide"/>), or upright again. Also called when it first shows.</summary>
+    public void OnTurned(bool wide)
+    {
+        FitWindow();
+        if (!wide || (IsHome && Overlay == null && !Dialogs.HasSheet)) HomeTurned?.Invoke(wide);
+    }
+
     /// <summary>Ferry is on screen (not in the background).</summary>
     [ObservableProperty] public partial bool IsForeground { get; private set; } = true;
     public void OnForegrounded()
     {
         IsForeground = true;
+        if (_window is { } w) platform.SetOrientation(w.Turns); // Android may have made a new activity
         (Overlay as ScanViewModel)?.OnBack();
     }
 
@@ -117,6 +145,7 @@ public sealed partial class ShellViewModel(MobileDialogService dialogs, IPlatfor
         await CloseViewerAsync();
         await CloseScanAsync();
         Overlay = scan;
+        FitWindow();
         scan.CloseRequested += () => { if (ReferenceEquals(Overlay, scan)) _ = CloseScanAsync(); };
         await scan.StartAsync();
     }
@@ -126,6 +155,7 @@ public sealed partial class ShellViewModel(MobileDialogService dialogs, IPlatfor
     {
         if (Overlay is not ScanViewModel scan) return;
         Overlay = null;
+        FitWindow();
         await scan.DisposeAsync();
     }
 
@@ -136,8 +166,7 @@ public sealed partial class ShellViewModel(MobileDialogService dialogs, IPlatfor
         await CloseScanAsync();
         Overlay = viewer;
         viewer.CloseRequested += () => { if (ReferenceEquals(Overlay, viewer)) _ = CloseViewerAsync(); };
-        platform.SetOrientation(Orientation.Sensor);
-        platform.SetFullScreen(true);
+        FitWindow();
         await viewer.StartAsync();
     }
 
@@ -146,8 +175,7 @@ public sealed partial class ShellViewModel(MobileDialogService dialogs, IPlatfor
     {
         if (Overlay is not ScreenViewerViewModel viewer) return;
         Overlay = null;
-        platform.SetFullScreen(false);
-        platform.SetOrientation(Orientation.Portrait);
+        FitWindow();
         await viewer.DisposeAsync();
     }
 }

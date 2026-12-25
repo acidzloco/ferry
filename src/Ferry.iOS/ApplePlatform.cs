@@ -43,7 +43,7 @@ public sealed class ApplePlatform : IPlatform
 
     public void SetOrientation(Orientation o) => OnUi(() =>
     {
-        AppDelegate.Allowed = o == Orientation.Sensor ? UIInterfaceOrientationMask.AllButUpsideDown : UIInterfaceOrientationMask.Portrait;
+        AppDelegate.Allowed = o == Orientation.Portrait ? UIInterfaceOrientationMask.Portrait : UIInterfaceOrientationMask.AllButUpsideDown;
         Top()?.SetNeedsUpdateOfSupportedInterfaceOrientations();
     });
 

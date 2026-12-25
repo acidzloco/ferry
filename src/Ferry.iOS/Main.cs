@@ -15,7 +15,7 @@ public static class Program
 [Register("AppDelegate")]
 public sealed class AppDelegate : AvaloniaAppDelegate<MobileApp>
 {
-    /// <summary>Portrait, except while a remote screen is open.</summary>
+    /// <summary>Portrait, except on Home, the full map and a remote screen.</summary>
     internal static UIInterfaceOrientationMask Allowed { get; set; } = UIInterfaceOrientationMask.Portrait;
 
     protected override AppBuilder CustomizeAppBuilder(AppBuilder builder)

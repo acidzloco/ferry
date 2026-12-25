@@ -6,8 +6,9 @@ using Ferry.Screen.Viewer;
 
 namespace Ferry.Mobile.Services;
 
-/// <summary>Portrait everywhere; the screen viewer follows the sensor (a PC screen fits landscape).</summary>
-public enum Orientation { Portrait, Sensor }
+/// <summary><see cref="User"/> (Home) turns with the phone unless its owner locked rotation; <see cref="Sensor"/> (the screen
+/// viewer, the full map) always turns; the other pages are portrait.</summary>
+public enum Orientation { Portrait, User, Sensor }
 
 /// <summary>Everything Android-only, supplied by the head (fakes in tests).</summary>
 public interface IPlatform
@@ -29,6 +30,7 @@ public interface IPlatform
     /// <summary>The permissions in the installed manifest (Device check shows them; no microphone, ever).</summary>
     IReadOnlyList<string> DeclaredPermissions { get; }
     void SetOrientation(Orientation o);
+    /// <summary>Hides the system bars where the system allows it, and keeps the display on.</summary>
     void SetFullScreen(bool on);
     /// <summary>Leaves the screen without closing the app.</summary>
     void MoveToBack() { }

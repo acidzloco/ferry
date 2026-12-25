@@ -54,7 +54,12 @@ public sealed class AndroidPlatform(Context context) : IPlatform
     }
 
     public void SetOrientation(Orientation o) => OnActivity(a =>
-        a.RequestedOrientation = o == Orientation.Sensor ? ScreenOrientation.FullSensor : ScreenOrientation.Portrait);
+        a.RequestedOrientation = o switch
+        {
+            Orientation.Sensor => ScreenOrientation.FullSensor,
+            Orientation.User => ScreenOrientation.User,
+            _ => ScreenOrientation.Portrait,
+        });
 
     /// <summary>Android drops multicast packets unless a MulticastLock is held (mDNS discovery).</summary>
     public IDisposable? HoldMulticast()
@@ -253,6 +258,8 @@ public sealed class AndroidPlatform(Context context) : IPlatform
 
     public void SetFullScreen(bool on) => OnActivity(a =>
     {
+        if (on) a.Window?.AddFlags(WindowManagerFlags.KeepScreenOn);
+        else a.Window?.ClearFlags(WindowManagerFlags.KeepScreenOn);
         if (OperatingSystem.IsAndroidVersionAtLeast(30))
         {
             if (a.Window?.InsetsController is not { } bars) return;

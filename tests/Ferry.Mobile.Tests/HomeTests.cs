@@ -150,6 +150,91 @@ public class HomeTests
         w.Close();
     }
 
+    private static void Turn(Window w, bool wide)
+    {
+        (w.Width, w.Height) = wide ? (915, 412) : (412, 915);
+        w.UpdateLayout();
+        Dispatcher.UIThread.RunJobs();
+        w.UpdateLayout();
+    }
+
+    private static string[] WindowCalls(FakePlatform p) => [.. p.Calls.Where(c => c.StartsWith("orientation:") || c.StartsWith("fullscreen:"))];
+
+    private static void Picture(Window w, string name)
+    {
+        if (Environment.GetEnvironmentVariable("FERRY_FLEET_SCENE") is not { Length: > 0 } dir) return;
+        Directory.CreateDirectory(dir);
+        w.CaptureRenderedFrame()!.Save(Path.Combine(dir, name), new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+    }
+
+    [AvaloniaFact]
+    public async Task Sideways_Home_is_the_full_map_and_upright_it_is_Home_again()
+    {
+        using var platform = new FakePlatform();
+        var app = await ThreeAsync(platform);
+        var w = Ui.Phone(app);
+        Assert.Equal(["orientation:User"], WindowCalls(platform));
+        Turn(w, wide: true);
+        Assert.True(app.HomePage.IsMapOpen);
+        Assert.Equal(["orientation:User", "orientation:Sensor", "fullscreen:True"], WindowCalls(platform));
+        var map = w.GetVisualDescendants().OfType<MapFullView>().Single().GetVisualDescendants().OfType<FerryMapControl>().Single();
+        Assert.Equal(915, map.Bounds.Width, 0.5); // nothing to swipe
+        foreach (var slot in MapLayout.Slots) // every port is in sight
+        {
+            Assert.InRange(slot.At.X * map.View.Scale + map.View.OffsetX, 0, 915);
+            Assert.InRange(slot.At.Y * map.View.Scale + map.View.OffsetY, 0, 412);
+        }
+        Assert.True(app.HomePage.Presence.IsActive); // still watched
+        Picture(w, "phone-wide.png");
+        Turn(w, wide: false);
+        Assert.False(app.HomePage.IsMapOpen);
+        Assert.Equal(["orientation:User", "fullscreen:False"], WindowCalls(platform)[^2..]);
+
+        Turn(w, wide: true);
+        app.HomePage.CloseMapCommand.Execute(null); // the devices, still sideways
+        w.UpdateLayout();
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(app.HomePage.IsMapOpen);
+        var row = Row(w, "Rig");
+        Assert.True(row.TranslatePoint(default, w)!.Value.X > 450, "the list is beside the map");
+        Picture(w, "home-wide.png");
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task A_map_opened_with_a_tap_or_being_edited_stays_when_the_phone_turns()
+    {
+        using var platform = new FakePlatform();
+        var app = await ThreeAsync(platform);
+        var w = Ui.Phone(app);
+        app.HomePage.OpenMapCommand.Execute(null);
+        Turn(w, wide: true);
+        Turn(w, wide: false);
+        Assert.True(app.HomePage.IsMapOpen);
+        app.HomePage.CloseMapCommand.Execute(null);
+        Turn(w, wide: true);
+        app.HomePage.Edit.EditCommand.Execute(null);
+        Turn(w, wide: false);
+        Assert.True(app.HomePage.IsMapOpen);
+        Assert.True(app.HomePage.Edit.IsEditing);
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Other_tabs_stay_portrait_and_a_turn_there_opens_no_map()
+    {
+        using var platform = new FakePlatform();
+        var app = await ThreeAsync(platform);
+        var w = Ui.Phone(app);
+        app.Shell.Tab = MobileTab.Files;
+        Assert.Equal("orientation:Portrait", WindowCalls(platform)[^1]);
+        Turn(w, wide: true);
+        Assert.False(app.HomePage.IsMapOpen);
+        app.Shell.Tab = MobileTab.Home;
+        Assert.Equal("orientation:User", WindowCalls(platform)[^1]);
+        w.Close();
+    }
+
     [AvaloniaFact]
     public async Task In_the_background_or_on_another_tab_nothing_is_checked_or_drawn()
     {

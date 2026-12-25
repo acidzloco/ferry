@@ -697,6 +697,7 @@ public sealed class ScreenServer
             if (o.AutoAllowControlForAllowedDevices && paired != null && response.Method == "key" && WantsControl)
                 StartControl();
             long? unavailableSince = null;
+            var toldPaused = false; // the viewer shows "locked" until it hears otherwise, also across a new capture
             var sentAny = false; // a fresh capture has no picture for a moment: only a pause after a frame is a real one
             try
             {
@@ -809,9 +810,10 @@ public sealed class ScreenServer
                     {
                         // Locked, UAC / sign-in screen, monitor gone: tell the viewer rather than freeze if it lasts.
                         var now = Environment.TickCount64;
-                        if (unavailableSince == null && sentAny)
+                        if (unavailableSince == null && sentAny && !toldPaused)
                         {
                             server.Log($"Remote screen: picture paused for {name} — the screen is locked or can't be shown");
+                            toldPaused = true;
                             if (WantsPaused) await Send(new Paused(true));
                         }
                         unavailableSince ??= now;
@@ -833,8 +835,9 @@ public sealed class ScreenServer
                         }
                         continue;
                     }
-                    if (unavailableSince != null && sentAny)
+                    if (toldPaused)
                     {
+                        toldPaused = false;
                         server.Log($"Remote screen: picture back for {name}");
                         if (WantsPaused) await Send(new Paused(false));
                     }

@@ -110,7 +110,8 @@ public class FanOutFixesTests(Xunit.Abstractions.ITestOutputHelper output)
     public async Task A_failed_capture_is_started_again_but_not_for_ever(int failing, bool recovers)
     {
         var starts = 0;
-        await using var h = await ScreenHost.StartAsync(source: () => new Src(Interlocked.Increment(ref starts) <= failing ? 3 : int.MaxValue));
+        await using var h = await ScreenHost.StartAsync(source: () => new Src(Interlocked.Increment(ref starts) <= failing ? 3 : int.MaxValue),
+            configure: o => o.IdleTimeout = TimeSpan.FromSeconds(30)); // this viewer stays silent; the restarts alone take 1.8 s
         await using var v = await RawViewer.ConnectAsync(h.Server.Port);
         await v.ExpectStreamingAsync(await v.LoginAsync("password", ScreenHost.User, ScreenHost.Pass, "Laptop", [ScreenProtocol.FeaturePaused]));
         if (recovers)
@@ -129,10 +130,14 @@ public class FanOutFixesTests(Xunit.Abstractions.ITestOutputHelper output)
         private readonly Src _frames = new();
         private int _stopped;
         public VideoConfig Start(ScreenScope scope, int maxBitrate) { onStart(); return new("h264", size().W, size().H, 30, maxBitrate); }
-        public ValueTask<EncodedFrame?> NextAsync(CancellationToken ct) => _frames.NextAsync(ct);
+        public async ValueTask<EncodedFrame?> NextAsync(CancellationToken ct) // like a phone: no picture once stopped, no error
+        {
+            try { return Volatile.Read(ref _stopped) == 1 ? null : await _frames.NextAsync(ct); }
+            catch (OperationCanceledException) { return null; }
+        }
         public void RequestKeyframe() => _frames.RequestKeyframe();
         public void SetBitrate(int bps) { }
-        public void Stop() { if (Interlocked.Exchange(ref _stopped, 1) == 0) onStop(); }
+        public void Stop() { if (Interlocked.Exchange(ref _stopped, 1) == 0) { Thread.Sleep(40); onStop(); } } // an encoder takes a moment to stop
     }
 
     [Fact]
@@ -158,6 +163,61 @@ public class FanOutFixesTests(Xunit.Abstractions.ITestOutputHelper output)
         }
         Assert.Equal(2, starts);
         Assert.Equal(1, most);
+    }
+
+    private sealed class Pausing : IScreenSource // three pictures, then none
+    {
+        private readonly Src _frames = new();
+        private int _n;
+        public VideoConfig Start(ScreenScope scope, int maxBitrate) => _frames.Start(scope, maxBitrate);
+        public async ValueTask<EncodedFrame?> NextAsync(CancellationToken ct)
+        {
+            var f = await _frames.NextAsync(ct);
+            return ++_n <= 3 ? f : null;
+        }
+        public void RequestKeyframe() => _frames.RequestKeyframe();
+        public void SetBitrate(int bps) { }
+        public void Stop() { }
+    }
+
+    [Fact]
+    public async Task A_viewer_told_about_a_pause_hears_that_it_is_over_after_a_restart()
+    {
+        var starts = 0;
+        await using var h = await ScreenHost.StartAsync(source: () => Interlocked.Increment(ref starts) == 1 ? new Pausing() : new Src());
+        await using var v = await RawViewer.ConnectAsync(h.Server.Port);
+        await v.ExpectStreamingAsync(await v.LoginAsync("password", ScreenHost.User, ScreenHost.Pass, "PC-1", [ScreenProtocol.FeaturePaused]));
+        async Task<bool> Hears(bool paused)
+        {
+            for (var i = 0; i < 40; i++)
+            {
+                var m = await v.Read();
+                if (m is Paused p && p.On == paused) return true;
+            }
+            return false;
+        }
+        Assert.True(await Hears(true));
+        h.Server.RestartCapture();
+        Assert.True(await Hears(false), "the viewer still says the screen is locked");
+    }
+
+    [Fact]
+    public async Task Turning_a_phone_again_and_again_never_looks_like_a_locked_screen()
+    {
+        await using var h = await ScreenHost.StartAsync(source: () => new Turning(() => (1088, 2400), () => { }, () => { }));
+        await using var v = await RawViewer.ConnectAsync(h.Server.Port);
+        await v.ExpectStreamingAsync(await v.LoginAsync("password", ScreenHost.User, ScreenHost.Pass, "PC-1", [ScreenProtocol.FeaturePaused]));
+        for (var turn = 0; turn < 25; turn++)
+        {
+            await v.NextFrameAsync();
+            h.Server.RestartCapture();
+            ScreenMessage m;
+            do
+            {
+                m = await v.Read();
+                Assert.False(m is Paused, $"turn {turn}: a pause was sent");
+            } while (m is not VideoConfig);
+        }
     }
 
     [Fact]

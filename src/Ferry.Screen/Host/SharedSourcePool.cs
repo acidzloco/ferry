@@ -317,6 +317,7 @@ public sealed class SharedSourcePool(Func<IScreenSource> sourceFactory)
                         await _roomSignal.WaitAsync(50, ct).ConfigureAwait(false);
                     if (ct.IsCancellationRequested) break;
                     var frame = await source.NextAsync(ct).ConfigureAwait(false);
+                    if (_stopped) break; // stopped on purpose meanwhile: its "no picture" is not a pause
                     var closed = source.SourceClosed;
                     var locked = source.ScreenLocked;
                     var ev = new SourceEvent(frame, closed, locked);

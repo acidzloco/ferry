@@ -74,14 +74,30 @@ public sealed class AppServices
         var push = new PushHub(sites, leases, paths, sites.Resolve, TimeProvider.System, preflight: pushPreflight, locks: locks);
         push.Log += line => log.Info(line);
         var writeLog = new WriteLog(paths.ServerWrites); // the FTP server's and the AI helpers' writes, one file
+        // The Logbook: who connected, when and which files moved — kept on this PC, size-limited, never secrets.
+        var logbook = new Ferry.Core.Logs.Logbook(paths.Logbook, time: time);
+        var recorder = new LogbookRecorder(logbook, time);
+        var logbookVm = new LogbookViewModel(logbook, ui, dialogs, time);
+        recorder.EntryAdded += logbookVm.EntryAdded;
+        string DeviceName(ConnectionViewModel connection) =>
+            connection.SiteId is { } siteId && sites.Sites.FirstOrDefault(s => s.Id == siteId) is { Name.Length: > 0 } site
+                ? site.Name
+                : connection.Title;
         var serverVm = new ServerViewModel(paths, () => settings, Save, users, ui, dialogs, startup, trust, () => sites.Sites, writeLog);
+        serverVm.ServerChanged += server => { if (server != null) recorder.Attach(server); };
         BrowseViewModel? browse = null;
         var ai = new AiHelpersService(paths, () => settings, Save, sites, leases, locks, new DialogAiApprover(dialogs, ui), processes,
             createMcpPipe, () => new Ferry.Core.Ai.AiServerStatus(serverVm.IsRunning, serverVm.IsRunning ? serverVm.ActualPort : 0, serverVm.Sessions.Count),
             () => browse?.Queue.ActiveCount ?? 0, ui, time, writeLog, mcpShimPath);
         browse = new BrowseViewModel(sites, dialogs, ticker, () => settings, leases, ui, push, locks, ai.Connections);
+        recorder.Watch(browse.Connection, DeviceName); // the owner's own transfers (Browse)
         // Files dropped on a device: a connection and queue of their own, so Browse stays where it is.
-        var sender = new DeviceSender(sites, () => new ConnectionViewModel(sites, dialogs, () => settings, leases, ui: ui, locks: locks), push, dialogs);
+        var sender = new DeviceSender(sites, () =>
+        {
+            var connection = new ConnectionViewModel(sites, dialogs, () => settings, leases, ui: ui, locks: locks);
+            recorder.Watch(connection, DeviceName); // a drop's own queue is followed the same way, and let go with it
+            return connection;
+        }, push, dialogs);
         browse.Queue.AttachSender(sender);
         serverVm.ServerChanged += push.AttachServer;
         // LAN discovery: this PC announces itself as _ferry._tcp and watches the LAN for other Ferry hosts.
@@ -95,6 +111,7 @@ public sealed class AppServices
         var lastScreens = new LastScreens(time ?? TimeProvider.System, sites);
         var screenVm = new RemoteScreenViewModel(paths, () => settings, Save, users, ui, dialogs, log, screenSource, monitors, trust, ticker,
             audioSource: audioSource, monitorEntries: monitorEntries, inputInjector: inputInjector, inputGuard: inputGuard, windowSources: windowSources);
+        screenVm.ServerChanged += server => { if (server != null) recorder.Attach(server); };
         var pairing = new PairingContext
         {
             Name = () => machineInfo.Name, Users = users, Allowed = screenVm.Allowed, Paired = new PairedDevices(paths.Paired, users, screenVm.Allowed),
@@ -118,7 +135,7 @@ public sealed class AppServices
             screenVm,
             m => new OverviewViewModel(m, launcher ?? NoAppLauncher.Instance, machineInfo, ui, () => settings, Save, ticker, discovery, presenceProbe, time, sender.SendAsync, lastScreens,
                 new OverviewMapStore(paths), dialogs, pairing.Paired, new TailscalePeers()),
-            push, ai.IsAvailable ? ai : null);
+            push, ai.IsAvailable ? ai : null, logbookVm);
         var sitesVm = main.Sites!;
         void ByHand()
         {
@@ -210,6 +227,8 @@ public sealed class AppServices
         if (Main.Push is { } push) await Bounded.RunAsync("stop push", () => push.DisposeAsync().AsTask(), Left(), Log);
         await Bounded.RunAsync("stop server", () => Main.Server!.DisposeAsync().AsTask(), Left(), Log);
         await Bounded.RunAsync("stop remote screen", () => Main.Screen!.DisposeAsync().AsTask(), Left(), Log);
+        // The Logbook writes what is queued and lets go; bounded, so a stuck disk can't hold up closing.
+        Main.Logbook?.Dispose();
         Log.Info("Ferry closed");
     }
 

@@ -42,6 +42,12 @@ public sealed class TransferQueue : IAsyncDisposable
     /// <summary>The item's first write to the remote target succeeded (from then on, data there is Ferry's own).</summary>
     public event Action<TransferItem>? TargetWriteStarted;
 
+    private readonly EventPump<TransferReport> _reports = new();
+
+    /// <summary>A file reached the end of its run (same moment as <see cref="ItemSettled"/>), as a small report for
+    /// the Logbook. Delivered on a background loop: reports only, a slow or throwing listener never holds up the queue.</summary>
+    public event Action<TransferReport>? TransferDone;
+
     private enum StopReason { None, Pause, Cancel }
 
     /// <summary>
@@ -325,6 +331,7 @@ public sealed class TransferQueue : IAsyncDisposable
                         remote = null; // closed by RunItemAsync before the gate was released
                     }
                     ItemSettled?.Invoke(item);
+                    _reports.Publish(new TransferReport(item.Direction, item.Name, item.TransferredBytes, item.State), TransferDone);
                     item = next;
                 }
             }

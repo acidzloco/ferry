@@ -4,6 +4,7 @@ using System.Net.Sockets;
 using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using Ferry.Core;
 using Ferry.Core.Server;
 using Ferry.Screen.Auth;
 using Ferry.Screen.Protocol;
@@ -76,6 +77,15 @@ public sealed class ScreenServer
 
     public event Action? ActiveChanged;
     public event Action<string>? Activity;
+
+    private readonly EventPump<ScreenEvent> _viewerReports = new();
+
+    /// <summary>Viewers joining and leaving the screen, control starting and stopping (with the reason), and
+    /// viewers refused (see <see cref="ScreenEvent"/>). Delivered on a background loop: reports only, so a slow
+    /// or throwing listener never holds up or breaks a session.</summary>
+    public event Action<ScreenEvent>? ViewerEvent;
+
+    internal void Reported(ScreenEvent report) => _viewerReports.Publish(report, ViewerEvent);
 
     public ScreenMode Mode => _options.Mode;
     public bool IsListening => _listener != null;
@@ -273,6 +283,7 @@ public sealed class ScreenServer
         if (!Trusted(client, out var ip))
         {
             Log($"Refused {ip}: untrusted network (remote screen accepts only this PC, home networks and Tailscale)");
+            Reported(new ScreenEvent(ScreenEventKind.Refused, ip.ToString(), ip, "untrusted network"));
             client.Client.LingerState = new LingerOption(true, 0);
             return;
         }
@@ -280,6 +291,7 @@ public sealed class ScreenServer
         if (!EnterPending(ip))
         {
             Log($"Refused {ip}: too many connections that have not signed in");
+            Reported(new ScreenEvent(ScreenEventKind.Refused, ip.ToString(), ip, "too many connections"));
             client.Client.LingerState = new LingerOption(true, 0);
             return;
         }
@@ -314,6 +326,7 @@ public sealed class ScreenServer
             {
                 // A viewer from another Ferry version is told why (Bye) instead of seeing the connection drop.
                 Log($"Remote screen: refused a viewer speaking another protocol version ({ip})");
+                Reported(new ScreenEvent(ScreenEventKind.Refused, ip.ToString(), ip, "another protocol version"));
                 try { await ScreenCodec.WriteAsync(ssl, new Bye(e.Message), CancellationToken.None).AsTask().WaitAsync(TimeSpan.FromSeconds(2)); }
                 catch (Exception) { /* the viewer may already be gone */ }
                 return;
@@ -376,6 +389,7 @@ public sealed class ScreenServer
     private async Task RefuseBusyAsync(string name, IPAddress ip, Func<ScreenMessage, Task> send)
     {
         Log($"Remote screen: {name} ({ip}) refused: busy (someone is already viewing)");
+        Reported(new ScreenEvent(ScreenEventKind.Refused, name, ip, "busy"));
         await send(new Bye("busy"));
     }
 
@@ -600,6 +614,7 @@ public sealed class ScreenServer
             {
                 server._throttle.RecordFailure(ip);
                 server.Log($"Remote screen: {name} ({ip}) login failed");
+                server.Reported(new ScreenEvent(ScreenEventKind.Refused, name, ip, "login failed"));
                 await Send(new AuthResult(false, "Login failed."));
                 return;
             }
@@ -628,6 +643,7 @@ public sealed class ScreenServer
                 if (answer == Approval.Deny)
                 {
                     server.Log($"Remote screen: {name} ({ip}) was not allowed");
+                    server.Reported(new ScreenEvent(ScreenEventKind.Refused, name, ip, "the host declined"));
                     await Send(new AuthResult(false, "The host declined."));
                     return;
                 }
@@ -662,6 +678,7 @@ public sealed class ScreenServer
             }
             Info = new ScreenSessionInfo(Guid.NewGuid(), name, ip, DateTime.UtcNow);
             server.Log($"Remote screen: {name} ({ip}) is viewing your screen (session {Info.Id:N})");
+            server.Reported(new ScreenEvent(ScreenEventKind.ViewerJoined, name, ip));
             server.ActiveChanged?.Invoke();
             Touch();
 
@@ -1002,6 +1019,7 @@ public sealed class ScreenServer
             }
             if (!hotkey) server.Log("Remote screen: the stop hotkey Ctrl+Alt+F12 is not available (another program uses it) — use Stop control on the banner");
             server.Log($"Remote screen: control started by {name} ({ip})");
+            server.Reported(new ScreenEvent(ScreenEventKind.ControlStarted, name, ip));
             server.ActiveChanged?.Invoke();
             return true;
         }
@@ -1019,6 +1037,7 @@ public sealed class ScreenServer
                 if (notify) SendQuietly(new ControlState(false, reason));
             }
             server.Log($"Remote screen: control stopped ({reason})");
+            if (Info != null) server.Reported(new ScreenEvent(ScreenEventKind.ControlStopped, name, ip, reason));
             server.ActiveChanged?.Invoke();
         }
 
@@ -1299,7 +1318,11 @@ public sealed class ScreenServer
                 catch { /* best effort */ }
             }
             await _writer.DisposeAsync();
-            if (Info != null) server.Log($"Remote screen: {name} ({ip}) ended — {reason ?? "ended"}");
+            if (Info != null)
+            {
+                server.Log($"Remote screen: {name} ({ip}) ended — {reason ?? "ended"}");
+                server.Reported(new ScreenEvent(ScreenEventKind.ViewerLeft, name, ip, reason ?? "ended"));
+            }
             _cleaned.TrySetResult();
         }
     }

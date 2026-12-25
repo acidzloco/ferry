@@ -18,6 +18,8 @@ public sealed class AppPaths(string root)
     public string Logs => Path.Combine(Root, "logs");
     /// <summary>The server's record of changes in shared folders (who, when, path — no contents).</summary>
     public string ServerWrites => Path.Combine(Logs, "server-writes.log");
+    /// <summary>The owner's Logbook: who connected, when and which files moved (one JSON line per entry).</summary>
+    public string Logbook => Path.Combine(Root, "logbook.jsonl");
     /// <summary>Devices the user chose to "Always allow" for remote screen (public keys only).</summary>
     public string ScreenDevices => Path.Combine(Root, "screen-devices.json");
     /// <summary>Paired devices: names, kinds and dates (no secrets).</summary>

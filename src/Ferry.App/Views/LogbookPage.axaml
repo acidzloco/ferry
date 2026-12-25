@@ -1,0 +1,41 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Ferry.App.ViewModels"
+             x:Class="Ferry.App.Views.LogbookPage"
+             x:DataType="vm:LogbookViewModel">
+  <Grid Margin="28,24" RowDefinitions="Auto,Auto,*">
+    <DockPanel>
+      <Button x:Name="ClearLogbookButton" DockPanel.Dock="Right" Classes="danger small" Content="Clear" Command="{Binding ClearCommand}"
+              ToolTip.Tip="Remove every Logbook entry from this PC" />
+      <StackPanel>
+        <TextBlock Classes="title" Text="Logbook" />
+        <TextBlock Classes="meta" Text="Who connected, when, which files moved and who had control. Kept on this PC only." />
+      </StackPanel>
+    </DockPanel>
+
+    <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8" Margin="0,14,0,10">
+      <ComboBox x:Name="LogbookKindBox" ItemsSource="{Binding Kinds}" SelectedItem="{Binding SelectedKind}" Width="150" />
+      <ComboBox x:Name="LogbookDeviceBox" ItemsSource="{Binding Devices}" SelectedItem="{Binding SelectedDevice}" Width="170" />
+      <TextBlock Classes="meta" Text="{Binding CountText}" VerticalAlignment="Center" Margin="4,0,0,0" />
+    </StackPanel>
+
+    <Border Grid.Row="2" Classes="card" Padding="6">
+      <Grid>
+        <TextBlock Classes="meta" Text="Nothing here yet. Viewers, server sign-ins and file transfers show up here."
+                   IsVisible="{Binding IsEmpty}" TextWrapping="Wrap" Margin="14,18" />
+        <ListBox x:Name="LogbookList" ItemsSource="{Binding Rows}" Background="Transparent" BorderThickness="0">
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:LogbookRowViewModel">
+              <Grid ColumnDefinitions="74,104,118,*" Margin="0,2">
+                <TextBlock Classes="mono" FontSize="12" Text="{Binding Time}" VerticalAlignment="Center" />
+                <TextBlock Classes="meta" Grid.Column="1" Text="{Binding Kind}" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="2" FontSize="12.5" Text="{Binding Device}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="3" FontSize="12.5" Text="{Binding Text}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+              </Grid>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </Grid>
+    </Border>
+  </Grid>
+</UserControl>

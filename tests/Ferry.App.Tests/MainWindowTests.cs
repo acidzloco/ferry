@@ -18,7 +18,7 @@ public class MainWindowTests
         window.Show();
         var nav = window.GetVisualDescendants().OfType<FANavigationView>().Single();
         var titles = nav.MenuItems.OfType<FANavigationViewItem>().Select(i => i.Content?.ToString()).ToList();
-        Assert.Equal(["Overview", "Browse", "Server", "Remote screen", "Sites", "Settings"], titles);
+        Assert.Equal(["Overview", "Browse", "Server", "Remote screen", "Sites", "Logbook", "Settings"], titles);
         Assert.Equal("overview", vm.SelectedPage.Key);
         Assert.Equal("Overview", (nav.SelectedItem as FANavigationViewItem)?.Content?.ToString());
     }

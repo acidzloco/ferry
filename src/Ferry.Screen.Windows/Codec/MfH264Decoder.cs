@@ -111,10 +111,7 @@ public sealed class MfH264Decoder : IScreenDecoder
                 if (r.Code == Mf.StreamChange) { PickOutputType(); continue; }
                 r.CheckError();
                 if (!_typed) continue;
-                var nv12 = Mf.Bytes(buffer.Sample);
-                if (nv12.Length < _stride * _planeHeight * 3 / 2) continue;
-                var bgra = new byte[_width * _height * 4];
-                Nv12.ToBgra(nv12, _width, _height, _stride, _planeHeight, bgra);
+                if (Picture(buffer.Sample) is not { } bgra) continue;
                 last = new DecodedFrame(buffer.Sample.SampleTime / 10_000, _width, _height, bgra);
             }
             finally
@@ -123,6 +120,21 @@ public sealed class MfH264Decoder : IScreenDecoder
                 buffer.Events?.Dispose();
             }
         }
+    }
+
+    /// <summary>The picture in screen colours, read straight from the decoder's own memory; null when it is cut short.</summary>
+    private unsafe byte[]? Picture(IMFSample sample)
+    {
+        using var memory = sample.ConvertToContiguousBuffer();
+        memory.Lock(out var p, out _, out var length);
+        try
+        {
+            if (length < _stride * _planeHeight * 3 / 2) return null;
+            var bgra = GC.AllocateUninitializedArray<byte>(_width * _height * 4); // every byte is written below
+            Nv12.ToBgra(new ReadOnlySpan<byte>((void*)p, length), _width, _height, _stride, _planeHeight, bgra);
+            return bgra;
+        }
+        finally { memory.Unlock(); }
     }
 
     public void Dispose() => _mft.Dispose();

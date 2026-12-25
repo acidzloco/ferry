@@ -1,3 +1,7 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
+
 namespace Ferry.Screen.Windows.Capture;
 
 /// <summary>BGRA → NV12 (BT.709, limited range), the input format of the H.264 encoders.</summary>
@@ -46,7 +50,7 @@ public static class Nv12
             var yRow = nv12.Slice(y * stride, w);
             var uvRow = nv12.Slice(uvBase + (y / 2) * stride, w);
             var o = bgra.Slice(y * w * 4, w * 4);
-            for (var x = 0; x < w; x++)
+            for (var x = ToBgraFast(yRow, uvRow, o); x < w; x++)
             {
                 var c = 298 * (yRow[x] - 16);
                 var u = uvRow[x & ~1] - 128;
@@ -57,6 +61,40 @@ public static class Nv12
                 o[x * 4 + 3] = 255;
             }
         }
+    }
+
+    /// <summary>Eight pixels at a time, with the same whole-number sums as the plain loop, so the colours are the same to
+    /// the last bit. Returns how many pixels of the row are done (0 on a CPU without 256-bit vectors).</summary>
+    private static int ToBgraFast(ReadOnlySpan<byte> yRow, ReadOnlySpan<byte> uvRow, Span<byte> o)
+    {
+        if (!Vector256.IsHardwareAccelerated || !BitConverter.IsLittleEndian) return 0;
+        var end = yRow.Length & ~7;
+        if (uvRow.Length < end || o.Length < end * 4) return 0;
+        ref var yRef = ref MemoryMarshal.GetReference(yRow);
+        ref var uvRef = ref MemoryMarshal.GetReference(uvRow);
+        ref var oRef = ref MemoryMarshal.GetReference(o);
+        var pickU = Vector128.Create((byte)0, 0, 2, 2, 4, 4, 6, 6, 255, 255, 255, 255, 255, 255, 255, 255);
+        var pickV = Vector128.Create((byte)1, 1, 3, 3, 5, 5, 7, 7, 255, 255, 255, 255, 255, 255, 255, 255);
+        var k16 = Vector256.Create(16);
+        var k128 = Vector256.Create(128);
+        var alpha = Vector256.Create(unchecked((int)0xFF000000));
+        for (var x = 0; x < end; x += 8)
+        {
+            var uv = Vector128.CreateScalar(Unsafe.ReadUnaligned<ulong>(ref Unsafe.Add(ref uvRef, x))).AsByte();
+            var c = (Widen(Vector128.CreateScalar(Unsafe.ReadUnaligned<ulong>(ref Unsafe.Add(ref yRef, x))).AsByte()) - k16) * 298 + k128;
+            var u = Widen(Vector128.Shuffle(uv, pickU)) - k128;
+            var v = Widen(Vector128.Shuffle(uv, pickV)) - k128;
+            var b = ToByte(c + u * 541);
+            var g = ToByte(c - u * 55 - v * 136);
+            var r = ToByte(c + v * 459);
+            var px = b | Vector256.ShiftLeft(g, 8) | Vector256.ShiftLeft(r, 16) | alpha;
+            Unsafe.WriteUnaligned(ref Unsafe.Add(ref oRef, x * 4), px);
+        }
+        return end;
+
+        static Vector256<int> Widen(Vector128<byte> b8) => Vector256.WidenLower(Vector128.WidenLower(b8).ToVector256Unsafe()).AsInt32();
+        static Vector256<int> ToByte(Vector256<int> v) =>
+            Vector256.Min(Vector256.Max(Vector256.ShiftRightArithmetic(v, 8), Vector256<int>.Zero), Vector256.Create(255));
     }
 
     private static byte Clamp(int v) => (byte)(v < 0 ? 0 : v > 255 ? 255 : v);

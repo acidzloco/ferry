@@ -189,8 +189,12 @@ public sealed class PhoneScreenHost
         // Rotating the phone restarts the capture: the session sends the viewer a new VideoConfig (new dimensions).
         _rotation = _platform.WatchDisplayRotation(() =>
         {
-            try { server.SetScope(ScreenScope.AllMonitors); }
-            catch (Exception e) when (e is ObjectDisposedException or InvalidOperationException) { }
+            _log.Info("screen host: the display changed its shape");
+            _ = Task.Run(() => // stopping an encoder takes a moment: not on the UI thread
+            {
+                try { server.RestartCapture(); }
+                catch (Exception e) { _log.Error("screen host: the capture was not restarted", e); }
+            });
         });
         _stoppedWatch = _platform.WatchScreenCaptureStopped(() => _ui.Post(() =>
         {

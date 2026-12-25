@@ -61,6 +61,19 @@ public sealed class SharedSourcePool(Func<IScreenSource> sourceFactory)
         }
     }
 
+    /// <summary>Stops every running capture; whoever subscribes next gets a fresh one, never an old one. Then tells the
+    /// viewers (<paramref name="ended"/>), and only after that closes the old queues, so a viewer whose queue closes knows why.</summary>
+    public void EndAll(Action ended)
+    {
+        List<Subscriber> waiting = [];
+        lock (_gate)
+        {
+            foreach (var entry in _entries.Values.ToList()) waiting.AddRange(entry.End());
+        }
+        ended();
+        foreach (var s in waiting) s.Channel.Writer.TryComplete();
+    }
+
     private void ReleaseEntry(SharedEntry entry)
     {
         lock (_gate)
@@ -229,6 +242,22 @@ public sealed class SharedSourcePool(Func<IScreenSource> sourceFactory)
         {
             if (Interlocked.Exchange(ref _sourceStopped, 1) == 1) return;
             try { source.Stop(); } catch { /* best effort */ }
+        }
+
+        /// <summary>Stops this capture now and returns the viewers whose queues are still to be closed. Call with the pool's gate held.</summary>
+        public List<Subscriber> End()
+        {
+            List<Subscriber> waiting;
+            lock (_subGate)
+            {
+                if (_stopped) return [];
+                _stopped = true;
+                waiting = [.. _subscribers];
+            }
+            _stop.Cancel();
+            StopSource();
+            pool.ReleaseEntry(this);
+            return waiting;
         }
 
         /// <summary>The capture ended by itself (its window closed, or it failed): every viewer's queue is closed, so nobody

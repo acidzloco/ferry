@@ -197,45 +197,60 @@ public sealed class AndroidPlatform(Context context) : IPlatform
     public IDisposable? WatchDisplayRotation(Action onRotated)
     {
         if (context.GetSystemService(Context.DisplayService) is not global::Android.Hardware.Display.DisplayManager dm) return null;
-        var listener = new RotationListener(dm, onRotated);
-        return listener;
+        return new ShapeWatch(dm, context, () => _screenCapture?.CapturedSize, onRotated);
     }
 
-    private sealed class RotationListener : Java.Lang.Object, global::Android.Hardware.Display.DisplayManager.IDisplayListener, IDisposable
+    /// <summary>
+    /// Compares the display's size with the size being captured: when Android says the display changed, and once a second
+    /// besides. Some phones (seen on a Huawei) turn without a usable message, or send it before the new size is known, and
+    /// the picture then stayed small inside an upright frame.
+    /// </summary>
+    private sealed class ShapeWatch : Java.Lang.Object, global::Android.Hardware.Display.DisplayManager.IDisplayListener, IDisposable
     {
+        private const int PollMs = 1000, SettleMs = 250;
         private readonly global::Android.Hardware.Display.DisplayManager _dm;
-        private readonly Action _onRotated;
-        private int _last;
+        private readonly Context _context;
+        private readonly Func<(int Width, int Height)?> _captured;
+        private readonly Action _onChanged;
+        private readonly global::Android.OS.Handler _handler = new(global::Android.OS.Looper.MainLooper!);
+        private (int Width, int Height)? _asked;
+        private bool _closed;
 
-        public RotationListener(global::Android.Hardware.Display.DisplayManager dm, Action onRotated)
+        public ShapeWatch(global::Android.Hardware.Display.DisplayManager dm, Context context, Func<(int Width, int Height)?> captured, Action onChanged)
         {
-            _dm = dm;
-            _onRotated = onRotated;
-            _last = Current();
-            global::Android.Util.Log.Info("FerryScreen", $"RotationListener registered: initial rotation={_last}");
-            dm.RegisterDisplayListener(this, new global::Android.OS.Handler(global::Android.OS.Looper.MainLooper!));
-        }
-
-        private int Current()
-        {
-            var rotation = _dm.GetDisplay(global::Android.Views.Display.DefaultDisplay)?.Rotation;
-            return rotation == null ? -1 : (int)rotation;
+            (_dm, _context, _captured, _onChanged) = (dm, context, captured, onChanged);
+            dm.RegisterDisplayListener(this, _handler);
+            _handler.PostDelayed(Poll, PollMs);
         }
 
         public void OnDisplayAdded(int displayId) { }
         public void OnDisplayRemoved(int displayId) { }
         public void OnDisplayChanged(int displayId)
         {
-            var now = Current();
-            global::Android.Util.Log.Info("FerryScreen", $"OnDisplayChanged displayId={displayId} last={_last} now={now}");
-            if (displayId != global::Android.Views.Display.DefaultDisplay) return;
-            if (now == _last) return;
-            _last = now;
-            _onRotated();
+            if (displayId == global::Android.Views.Display.DefaultDisplay && !_closed) _handler.PostDelayed(Check, SettleMs);
+        }
+
+        private void Poll()
+        {
+            if (_closed) return;
+            Check();
+            _handler.PostDelayed(Poll, PollMs);
+        }
+
+        private void Check()
+        {
+            if (_closed) return;
+            var now = Platform.AndroidScreenSource.DisplaySize(_context);
+            if (_captured() is not { } captured || captured == now) { _asked = null; return; }
+            if (_asked == now) return; // asked for already; the new capture is starting
+            _asked = now;
+            _onChanged();
         }
 
         void IDisposable.Dispose()
         {
+            _closed = true;
+            _handler.RemoveCallbacksAndMessages(null);
             try { _dm.UnregisterDisplayListener(this); } catch (Java.Lang.IllegalStateException) { }
         }
     }

@@ -163,6 +163,16 @@ public sealed class ScreenServer
         foreach (var s in SnapshotSessions()) s.OnHostPolicyChanged(restart: true);
     }
 
+    /// <summary>The shared screen changed its shape (a phone was turned): every viewer gets a fresh capture in the new size.
+    /// One that still holds the old capture must not hand it to the others.</summary>
+    public void RestartCapture()
+    {
+        _sources.EndAll(ended: () =>
+        {
+            foreach (var s in SnapshotSessions()) s.OnHostPolicyChanged(restart: true);
+        });
+    }
+
     /// <summary>"Viewer may choose monitor" on or off; a viewer's pick is dropped when it goes off.</summary>
     public void SetViewerMayChooseMonitor(bool allowed)
     {
@@ -739,6 +749,7 @@ public sealed class ScreenServer
                         unavailableSince = null;
                         _missingSince = null;
                         SetWindow(changed);
+                        server.Log($"Remote screen: {name}: the picture is now {changed.Width}×{changed.Height}");
                         await Send(changed);
                         _lease.RequestKeyframe();
                         // The new source counts from 0 again: map it to now on the session clock, so time spent
@@ -766,6 +777,7 @@ public sealed class ScreenServer
                     try { ev = await _lease.NextAsync(ct); }
                     catch (System.Threading.Channels.ChannelClosedException)
                     {
+                        if (PendingScope != null) continue; // ended on purpose: a new one is asked for already
                         if (!(_lease.SourceClosed && _shownScope.Kind == CaptureSourceKind.Window))
                         {
                             // The capture or the encoder failed: start a fresh one, but not for ever.

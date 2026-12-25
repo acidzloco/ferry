@@ -124,6 +124,42 @@ public class FanOutFixesTests(Xunit.Abstractions.ITestOutputHelper output)
         Assert.Equal(4, starts);
     }
 
+    private sealed class Turning(Func<(int W, int H)> size, Action onStart, Action onStop) : IScreenSource
+    {
+        private readonly Src _frames = new();
+        private int _stopped;
+        public VideoConfig Start(ScreenScope scope, int maxBitrate) { onStart(); return new("h264", size().W, size().H, 30, maxBitrate); }
+        public ValueTask<EncodedFrame?> NextAsync(CancellationToken ct) => _frames.NextAsync(ct);
+        public void RequestKeyframe() => _frames.RequestKeyframe();
+        public void SetBitrate(int bps) { }
+        public void Stop() { if (Interlocked.Exchange(ref _stopped, 1) == 0) onStop(); }
+    }
+
+    [Fact]
+    public async Task A_turned_phone_gives_every_viewer_one_new_capture_in_the_new_size()
+    {
+        var size = (W: 1088, H: 2400);
+        int starts = 0, running = 0, most = 0;
+        await using var h = await ScreenHost.StartAsync(source: () => new Turning(() => size,
+            () => { Interlocked.Increment(ref starts); most = Math.Max(most, Interlocked.Increment(ref running)); },
+            () => Interlocked.Decrement(ref running)), configure: o => o.MaxConcurrentViewers = 8);
+        await using var a = await RawViewer.ConnectAsync(h.Server.Port);
+        await a.ExpectStreamingAsync(await a.LoginAsync("password", ScreenHost.User, ScreenHost.Pass, "PC-1", [ScreenProtocol.FeaturePaused]));
+        await using var b = await RawViewer.ConnectAsync(h.Server.Port);
+        await b.ExpectStreamingAsync(await b.LoginAsync("password", ScreenHost.User, ScreenHost.Pass, "PC-2", [ScreenProtocol.FeaturePaused]));
+        size = (2400, 1088);
+        h.Server.RestartCapture();
+        foreach (var v in new[] { a, b })
+        {
+            VideoConfig? got = null;
+            for (var i = 0; i < 200 && got == null; i++) got = await v.Read() as VideoConfig;
+            Assert.NotNull(got);
+            Assert.Equal((2400, 1088), (got.Width, got.Height));
+        }
+        Assert.Equal(2, starts);
+        Assert.Equal(1, most);
+    }
+
     [Fact]
     public async Task Control_consent_and_the_stop_hotkey_with_two_viewers()
     {

@@ -68,8 +68,8 @@ greyed out) and turn on **Allow control (this session)**. Android 11 or later.
 |---|---|---|
 | ![Home](screenshots/android-home.png) | ![Remote files](screenshots/android-files-remote.png) | ![Phone files](screenshots/android-files-phone.png) |
 
-1. **Install** — copy `Ferry-0.15.2.apk` to the phone and open it (allow "install unknown apps" for your file manager
-   once), or from the PC: `adb install -r Ferry-0.15.2.apk`. Check the file's SHA-256 against the `.sha256` next to it.
+1. **Install** — copy `Ferry-0.18.1.apk` to the phone and open it (allow "install unknown apps" for your file manager
+   once), or from the PC: `adb install -r Ferry-0.18.1.apk`. Check the file's SHA-256 against the `.sha256` next to it.
 2. **Give Ferry a folder** — *Files* → ⋮ → *Add folder…* → pick a folder (Download, DCIM, a folder on the SD card) →
    *Use this folder* → *Allow*. Ferry only sees the folders you add; you can remove one in *Settings*. For the whole
    phone storage, *Settings* → *All files access* → *Allow* (off by default).
@@ -104,7 +104,10 @@ greyed out) and turn on **Allow control (this session)**. Android 11 or later.
 
    ![Device check](screenshots/android-device-check.png)
 
-**Home** shows the live map (tap it for the whole screen, swipe sideways, *Edit map*) and your devices. Tap a device for
+**iPhone:** install `Ferry.ipa` from a PC with a sideloading tool such as Sideloadly and your own Apple ID (a free one
+lasts 7 days, then install again). It views and controls other devices; it does not share its own screen or files.
+
+**Home** shows the live map (tap it for the whole screen or turn the phone sideways, swipe, *Edit map*) and your devices. Tap a device for
 its files, *Screen* for its screen, ⋮ for **Edit**, **Check connection** and **Delete**. Back button: the screen viewer or the full map closes;
 in Files it goes up a folder, then to Home; on Home it leaves Ferry.
 
@@ -126,7 +129,7 @@ for the mouse and keyboard. Built into Ferry, nothing else to install.
 - **Share sound** (optional): viewers hear what the PC plays — never the microphone.
 - **Viewer may choose monitor** (optional, only while sharing *All monitors*): the viewer gets a monitor picker.
 - While someone watches, a notice in the corner says who, with **Stop sharing**. The remote screen port is **2122**.
-- **Allow control for this session** (on the page while someone is watching): that viewer may use your mouse and
+- **Allow control for this session** (on the page while someone is watching; one switch per viewer): that viewer may use your mouse and
   keyboard until the session ends. It is off again next time. The notice then says "… is controlling your mouse and
   keyboard" and has **Stop control**; **Ctrl+Alt+F12** stops it at once too, and so does locking the screen. When you
   move your own mouse, yours wins. Ctrl+Alt+Del, UAC prompts and programs running as administrator can't be controlled.

@@ -57,7 +57,8 @@ jobs:
           xcrun simctl boot "$id" && xcrun simctl bootstatus "$id" -b
           xcrun simctl install "$id" "$app"
           xcrun simctl launch --stdout="$PWD/out/stdout.txt" --stderr="$PWD/out/stderr.txt" "$id" io.github.acidzloco.ferry --self-test
-          sleep 35
+          # A busy Mac can take minutes: wait for the result, not for a fixed time.
+          for i in $(seq 36); do cat out/stdout.txt out/stderr.txt | grep -q 'SELF-TEST DONE' && break; sleep 5; done
           xcrun simctl io "$id" screenshot out/home.png
           data=$(xcrun simctl get_app_container "$id" io.github.acidzloco.ferry data)
           find "$data/Library/Application Support" -type f | sed "s|$data||"; cat "$data/Library/Application Support/Ferry/logs/"*.log || true

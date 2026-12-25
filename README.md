@@ -1,10 +1,18 @@
 # <img src="docs/ferry-logo.svg" width="104" align="center" alt="Ferry logo"> Ferry
 
 Your PCs, phone and PS5 as ports on one live map: **drop a file on a device and a ferry carries it there**.
-Underneath is a full **FTP/FTPS/SFTP client and FTP/FTPS server in one app**, with remote screen, for Windows and
-Android (macOS later), on the LAN or from outside. The PS5 is a jailbroken one (nexHEN's ftpsrv on port 2121).
+Underneath is a full **FTP/FTPS/SFTP client and FTP/FTPS server in one app**, with remote screen, for Windows,
+Android and iPhone, on the LAN or from outside. The PS5 is a jailbroken one (nexHEN's ftpsrv on port 2121).
 
 ![Overview](docs/screenshots/overview.png)
+
+**Every device sails its own ship.** Pick from 24, modelled for Ferry; a device that drops off gets sunk.
+
+![A device drops off: its ship is sunk](docs/screenshots/fleet-battle.gif)
+
+**Turn the phone sideways and it is a full-screen monitor of everything you own.** The display stays on.
+
+![The map on a phone held sideways](docs/screenshots/phone-map-sideways.png)
 
 | Browse | Remote screen | Light theme |
 |---|---|---|
@@ -50,7 +58,7 @@ C++") and `vswhere.exe` on PATH. Or run from source:
 `%AppData%\Ferry\`; saved passwords are encrypted with Windows DPAPI (`secrets.dat`, readable only by your
 Windows account).
 
-## Ferry for Android (0.15.2, test build)
+## Ferry for Android (0.18.1, test build)
 
 The phone app is a **client and, when the owner turns it on, a host**: Home (the live map and your devices), Files (Phone |
 Remote), Queue and Settings, the PS5 browse preset and the remote screen viewer with sound and the monitor picker.
@@ -72,12 +80,12 @@ has *+ Add site*. Android 11 (API 30) or later, arm64.
 dotnet build src/Ferry.Android -c Release
 ```
 
-→ `publish\android-0.15.2\Ferry-0.15.2.apk` and `Ferry-0.15.2.apk.sha256` (`<hex> *Ferry-0.15.2.apk`). Check it with
-`certutil -hashfile publish\android-0.15.2\Ferry-0.15.2.apk SHA256` (or `sha256sum`). The test APK is signed with the
+→ `publish\android-0.18.1\Ferry-0.18.1.apk` and `Ferry-0.18.1.apk.sha256` (`<hex> *Ferry-0.18.1.apk`). Check it with
+`certutil -hashfile publish\android-0.18.1\Ferry-0.18.1.apk SHA256` (or `sha256sum`). The test APK is signed with the
 Android **debug key**; a later release key is yours and comes from environment variables, never from the repo.
 `Ferry.Android` is not in `Ferry.sln`: `dotnet build/test Ferry.sln` keeps working without the Android workload.
 
-**Install:** `adb install -r publish\android-0.15.2\Ferry-0.15.2.apk`, or copy the APK to the phone and open it
+**Install:** `adb install -r publish\android-0.18.1\Ferry-0.18.1.apk`, or copy the APK to the phone and open it
 (allow "install unknown apps" for your file manager once). Sideload only; there is no store listing.
 
 **Phone storage:** Files → ⋮ → *Add folder…* grants a folder through Android's picker (Download, DCIM, an SD card
@@ -100,6 +108,17 @@ only your phone's run counts.
 **Prerequisites (owner's machine):** .NET SDK 10.0.405+, `dotnet workload install android`, Android SDK at
 `C:\Android\sdk` with `platforms;android-36` and `build-tools;36.0.0`, user env `ANDROID_HOME=C:\Android\sdk`, JDK 21
 (`JAVA_HOME`, e.g. Temurin 21). No emulator needed.
+
+## Ferry for iPhone (0.18.1, test build)
+
+The same phone app: the live map, scan to pair, files both ways, and the remote screen with sound and touch control.
+An iPhone **views and controls other devices; it does not share its own screen or files**. iPhone or iPad with iOS 16
+or later. Downloads show in the Files app under *On My iPhone* → *Ferry*. iOS stops transfers soon after you leave
+Ferry: they are paused, and you resume them in *Queue*.
+
+It is not in the App Store. `Ferry.ipa` is built on GitHub's Macs (`.github/workflows/ios.yml`); install it from a PC
+with a sideloading tool such as Sideloadly and your own Apple ID. With a free Apple ID, Apple lets it run for 7 days,
+then you install it again. Check the file first: `certutil -hashfile Ferry.ipa SHA256`.
 
 ## Using it
 
@@ -159,7 +178,7 @@ prompt. *Check* on a saved device tests a real connection and names the likely c
 
 ## Remote screen
 
-Watch another PC's screen from Ferry, PC to PC — view only unless the host allows control **for that session**
+Watch another PC's screen from Ferry on a PC or phone — view only unless the host allows control **for that session**
 (there is no "always allow" for input). The viewer may pick a monitor if the host lets it.
 Built in, nothing else to install: Windows' own screen capture (DXGI) and H.264 (Media Foundation; the GPU
 encoder when there is one).
@@ -176,15 +195,16 @@ encoder when there is one).
   if it is watching); *Rename* changes how it is listed.
 - While someone watches, a small always-on-top notice in the corner says who, with **Stop sharing** (also when
   an allowed device came in without asking); the tray tooltip says it too, and the tray menu has *Stop screen
-  sharing*. The page shows who, from where and since when. One viewer at a time.
-- Connections that haven't signed in are limited (3 per address, 8 in all); an unanswered connection can't block
-  the one viewer slot.
+  sharing*. The page shows who, from where and since when. Up to 8 devices can watch at once.
+- Connections that haven't signed in are limited (3 per address, 8 in all); an unanswered connection can't
+  take a viewer's place.
 - **Share**: all monitors (side by side, as Windows arranges them) or one monitor. **Port** 2122 (FTP uses 2121).
 - **Viewer may choose monitor** (saved, off by default; only while sharing *All monitors* — your choice is the limit):
   the viewer gets a picker (all monitors or one) in its window. Untick it, or pick one monitor yourself, and the
   picture follows your choice again. The log notes each switch.
 - **Allow control for this session** (on the live-session card, only when the viewer can take control): the viewer
-  uses this PC's mouse and keyboard. **Off at the start of every session, never saved, no "always allow".** While it is
+  uses this PC's mouse and keyboard. With several viewers there is one switch for each, by name. While you share a
+  single app window, clicks and keys go to that app only. **Off at the start of every session, never saved, no "always allow".** While it is
   on, the corner notice and tray say "*Laptop* is controlling your mouse and keyboard — Ctrl+Alt+F12 stops", with a
   **Stop control** button. **Ctrl+Alt+F12** on this PC stops it at once, as do Stop control, Stop sharing, a locked
   screen (allow again after unlocking) and the session ending. Your own mouse wins: for ½ s after you move it, the
@@ -495,7 +515,7 @@ host mouse priority, lock, old 0.11 peers both ways, phone picker without contro
 
 ### Android (on the phone)
 
-1. Install: `adb install -r Ferry-0.15.2.apk` (or copy and open the APK). First run, no crash, portrait.
+1. Install: `adb install -r Ferry-0.18.1.apk` (or copy and open the APK). First run, no crash, portrait.
 2. Settings → Device check: all six pass (restart once for item 2).
 3. Add the PC (FTPS) → trust prompt → browse → download a 1 GB file to a granted folder; kill Wi-Fi halfway →
    resumes. Upload a folder back. Same with SFTP to a server you have.

@@ -12,7 +12,7 @@ namespace Ferry.Core;
 public sealed class EventPump<T>
 {
     private readonly Channel<(T Item, Delegate Listener)> _items = Channel.CreateBounded<(T, Delegate)>(
-        new BoundedChannelOptions(1024) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true });
+        new BoundedChannelOptions(1024) { FullMode = BoundedChannelFullMode.DropOldest });
     private int _running;
 
     /// <summary>Queues <paramref name="item"/> for <paramref name="listener"/> (the event's handler list, taken now).
@@ -21,15 +21,15 @@ public sealed class EventPump<T>
     {
         if (listener == null) return;
         _items.Writer.TryWrite((item, listener));
-        if (Interlocked.CompareExchange(ref _running, 1, 0) == 0) _ = Task.Run(LoopAsync);
+        if (Interlocked.CompareExchange(ref _running, 1, 0) == 0) _ = Task.Run(Loop);
     }
 
-    private void LoopAsync()
+    private void Loop()
     {
         while (true)
         {
             while (_items.Reader.TryRead(out var next)) Deliver(next);
-            Volatile.Write(ref _running, 0);
+            Interlocked.Exchange(ref _running, 0); // a full fence: the look at the queue below must not come first
             // Something written between the last TryRead and _running = 0 saw a running loop and left the work
             // here: pick it up again (exactly one of the two starts the loop again).
             if (!_items.Reader.TryPeek(out _) || Interlocked.CompareExchange(ref _running, 1, 0) != 0) return;

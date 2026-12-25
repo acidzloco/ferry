@@ -68,6 +68,19 @@ public class EventPumpTests
     }
 
     [Fact]
+    public async Task No_report_is_left_behind_when_the_pump_stops_and_starts_all_the_time()
+    {
+        var pump = new EventPump<int>();
+        for (var i = 0; i < 20_000; i++)
+        {
+            var got = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            Action<int> listener = _ => got.TrySetResult();
+            pump.Publish(i, listener); // often just as the loop from the last one is stopping
+            await got.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+    }
+
+    [Fact]
     public async Task Nothing_is_delivered_when_nobody_listened_then()
     {
         var pump = new EventPump<int>();

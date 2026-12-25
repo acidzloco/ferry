@@ -62,7 +62,7 @@ while you scan a PC's code, and its pictures are never saved or sent.
 Screen capture only runs while you start sharing, after Android's "Start recording or casting" prompt; remote control
 is always off at the start of a session and only works if you enable **Ferry remote control** in Android Accessibility
 settings (for sideloaded APKs on Android 13+, open App info → ⋮ → *Allow restricted settings* first if the toggle is
-greyed out) and turn on **Allow control (this session)**. Android 11 or later.
+greyed out) and turn on **Allow control (this session)**. Android 10 or later.
 
 | Home | Files (PC) | Files (phone) |
 |---|---|---|

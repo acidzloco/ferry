@@ -74,7 +74,7 @@ for every new session and requires both enabling Ferry's Accessibility service i
 **Allow control (this session)** while sharing). It has no Push and no AI
 helpers and never records from a microphone. The camera is used for one thing, **Scan to pair a PC**: it runs only while
 the scanner is open and its pictures are never saved or sent; a phone without a camera, or a refused permission, still
-has *+ Add site*. Android 11 (API 30) or later, arm64.
+has *+ Add site*. Android 10 (API 29) or later, arm64.
 
 **Build** (the one command; Android SDK and the `android` workload needed, see Prerequisites):
 

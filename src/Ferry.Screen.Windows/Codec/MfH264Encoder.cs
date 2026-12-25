@@ -24,6 +24,9 @@ public sealed class MfH264Encoder : IDisposable
     private int? _pendingBitrate;
     private byte[]? _sequenceHeader;
 
+    /// <summary>How long Encode waits for the picture it just handed in (tests: 0 = a busy graphics card).</summary>
+    internal int OutputWaitMs { get; set; }
+
     public MfH264Encoder(int width, int height, int fps, int bitrate, EncoderChoice choice = EncoderChoice.Auto)
         : this(width, height, fps, bitrate, choice, null) { }
 
@@ -33,6 +36,7 @@ public sealed class MfH264Encoder : IDisposable
     {
         Mf.Startup();
         (_w, _h, _fps) = (width, height, fps);
+        OutputWaitMs = 1000 / fps + 5; // about one frame
         string? failure = null;
 
         if (choice == EncoderChoice.Auto)
@@ -192,11 +196,11 @@ public sealed class MfH264Encoder : IDisposable
         if (_events != null)
         {
             // A busy encoder drops this picture rather than stalling capture.
-            if (_needInput.Wait(500))
+            if (WaitForInput(500))
             {
                 _mft.ProcessInput(0, sample, 0);
                 // Usually ready within a few ms; wait up to ~one frame so it goes out now, not a frame late.
-                if (_ready.Count == 0 && _haveOutput.Wait(1000 / _fps + 5)) PullOne();
+                if (_ready.Count == 0 && _haveOutput.Wait(OutputWaitMs)) PullOne();
             }
             while (_haveOutput.Wait(0)) PullOne();
         }
@@ -211,6 +215,19 @@ public sealed class MfH264Encoder : IDisposable
             PullSync();
         }
         return _ready.Count > 0 ? _ready.Dequeue() : null;
+    }
+
+    /// <summary>Waits until the encoder asks for a picture, taking finished ones out meanwhile: it asks for nothing
+    /// while one is waiting to be taken, so a picture that got ready late would otherwise cost the whole wait.</summary>
+    private bool WaitForInput(int ms)
+    {
+        var until = Environment.TickCount64 + ms;
+        while (true)
+        {
+            while (_haveOutput.Wait(0)) PullOne();
+            if (_needInput.Wait(5)) return true;
+            if (Environment.TickCount64 >= until) return false;
+        }
     }
 
     /// <summary>Finishes every frame still inside the encoder.</summary>

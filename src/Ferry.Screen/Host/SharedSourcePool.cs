@@ -11,8 +11,9 @@ public readonly record struct SourceEvent(EncodedFrame? Frame, bool SourceClosed
 /// Multiple viewers watching the same monitor or app window share one encode pass. A source starts lazily on
 /// subscriber transition <c>0 -&gt; 1</c> and tears down immediately when its subscriber count drops back to <c>0</c>.
 /// </summary>
-public sealed class SharedSourcePool(Func<IScreenSource> sourceFactory)
+public sealed class SharedSourcePool(Func<IScreenSource> sourceFactory, TimeProvider? time = null)
 {
+    private readonly TimeProvider _time = time ?? TimeProvider.System;
     private readonly Lock _gate = new();
     private readonly Dictionary<string, SharedEntry> _entries = new(StringComparer.OrdinalIgnoreCase);
 
@@ -38,6 +39,7 @@ public sealed class SharedSourcePool(Func<IScreenSource> sourceFactory)
             // An entry that is ending (its last viewer left, or its capture died) takes nobody new.
             if (_entries.TryGetValue(key, out var existing) && existing.AddSubscriber(initialBitrate) is { } joined)
             {
+                joined.AgeMs = existing.AgeMs;
                 existing.RequestKeyframe();
                 return joined;
             }
@@ -95,6 +97,10 @@ public sealed class SharedSourcePool(Func<IScreenSource> sourceFactory)
             _entry = entry;
             _subscriber = subscriber;
         }
+
+        /// <summary>How long the capture had been running when this viewer joined (0 = started for them). Its pictures
+        /// are stamped from its own start, not from the viewer's.</summary>
+        public long AgeMs { get; internal set; }
 
         public ScreenScope Scope => _entry.Scope;
         public string SourceId => _entry.Key;
@@ -154,6 +160,9 @@ public sealed class SharedSourcePool(Func<IScreenSource> sourceFactory)
         private int _sourceStopped;
         private long _keyAskedMs = long.MinValue / 2;
         private Task? _pump;
+
+        private readonly long _startedAt = pool._time.GetTimestamp();
+        public long AgeMs => (long)pool._time.GetElapsedTime(_startedAt).TotalMilliseconds;
 
         public string Key { get; } = key;
         public ScreenScope Scope { get; } = scope;

@@ -69,7 +69,7 @@ public sealed class ScreenServer
         _fingerprint = ChannelBinding.HostFingerprint(certificate);
         _allowed = allowed;
         _codes = codes;
-        _sources = new SharedSourcePool(sourceFactory);
+        _sources = new SharedSourcePool(sourceFactory, _time);
         _approver = approver;
         _throttle = throttle ?? new LoginThrottle();
         _allowed.Revoked += OnRevoked;
@@ -669,7 +669,8 @@ public sealed class ScreenServer
             {
                 _lease = server._sources.Subscribe(o.Scope, _rate.Current);
                 config = _lease.Config;
-                _clockStart = server._time.GetTimestamp(); // SessionMs = 0 = the first source's own pts 0
+                _clockStart = server._time.GetTimestamp(); // SessionMs = 0 = the first source's own pts 0 …
+                _ptsBase = -_lease.AgeMs; // … or its age now, when another viewer had it running already
             }
             catch (Exception e) when (e is not OperationCanceledException)
             {
@@ -753,9 +754,10 @@ public sealed class ScreenServer
                         server.Log($"Remote screen: {name}: the picture is now {changed.Width}×{changed.Height}");
                         await Send(changed);
                         _lease.RequestKeyframe();
-                        // The new source counts from 0 again: map it to now on the session clock, so time spent
-                        // restarting the capture shows on the timeline (and stays in step with sound).
-                        lock (_flow) { _inFlight.Clear(); _ptsBase = startedAt; _needKey = true; }
+                        // The new source counts from its own start (0 now, or a while ago when another viewer has it
+                        // running): map that to the session clock, so time spent restarting the capture shows on the
+                        // timeline, and the picture stays in step with sound.
+                        lock (_flow) { _inFlight.Clear(); _ptsBase = startedAt - _lease.AgeMs; _needKey = true; }
                         if (WantsMonitors)
                         {
                             _listDirty = false; // this list is the newest state
@@ -810,15 +812,9 @@ public sealed class ScreenServer
                     {
                         // Locked, UAC / sign-in screen, monitor gone: tell the viewer rather than freeze if it lasts.
                         var now = Environment.TickCount64;
-                        if (unavailableSince == null && sentAny && !toldPaused)
-                        {
-                            server.Log($"Remote screen: picture paused for {name} — the screen is locked or can't be shown");
-                            toldPaused = true;
-                            if (WantsPaused) await Send(new Paused(true));
-                        }
                         unavailableSince ??= now;
                         _missingSince ??= server._time.GetTimestamp();
-                        // A frame or two missing is an encoder hiccup; longer, or a lock, is a pause: sound follows it,
+                        // A frame or two missing is an encoder hiccup; longer, or a lock, is a pause: the viewer is told, sound follows,
                         // and input must never reach a lock / UAC / sign-in screen: control stops, to be allowed again.
                         var locked = ev.ScreenLocked || _lease.ScreenLocked;
                         if (locked || server._time.GetElapsedTime(_missingSince.Value) >= SoundPauseGrace)
@@ -826,6 +822,12 @@ public sealed class ScreenServer
                             _picturePaused = true;
                             _pictureMissing = true;
                             StopControl(locked ? "host screen locked" : "host screen can't be shown");
+                            if (sentAny && !toldPaused)
+                            {
+                                server.Log($"Remote screen: picture paused for {name} — the screen is locked or can't be shown");
+                                toldPaused = true;
+                                if (WantsPaused) await Send(new Paused(true));
+                            }
                         }
                         await UpdateSoundAsync(frameSent: false);
                         if (now - unavailableSince.Value > (long)o.UnavailableTimeout.TotalMilliseconds)

@@ -38,17 +38,17 @@ public class ScreenServerAudioTests
     private static async Task<List<ScreenMessage>> Quiet(RawViewer v, int ms)
     {
         var list = new List<ScreenMessage>();
-        using var cts = new CancellationTokenSource(ms);
+        var until = Environment.TickCount64 + ms;
         try
         {
             while (true)
             {
-                var m = await ScreenCodec.ReadAsync(v.Ssl, cts.Token);
+                var m = await v.Read(TimeSpan.FromMilliseconds(Math.Max(0, until - Environment.TickCount64)));
                 if (m is Frame f) await v.Send(new Ack(f.PtsMs));
                 list.Add(m);
             }
         }
-        catch (OperationCanceledException) { }
+        catch (TimeoutException) { }
         return list;
     }
 
@@ -173,6 +173,43 @@ public class ScreenServerAudioTests
         var after = await Frames(v, 5);
         Assert.DoesNotContain(during.Concat(after), m => m is AudioState);
         Assert.Equal(0, h.AudioLog.Stops);
+    }
+
+    [Fact]
+    public async Task A_missing_frame_or_two_is_not_shown_as_a_locked_screen()
+    {
+        var clock = new FakeTimeProvider();
+        await using var h = await ScreenHost.StartAsync(null, clock);
+        await using var v = await Viewer(h, OldViewer);
+        await Frames(v, 3);
+        h.Log.Unavailable = true;
+        clock.Advance(ScreenServer.SoundPauseGrace - TimeSpan.FromMilliseconds(50));
+        var during = await Quiet(v, 300);
+        h.Log.Unavailable = false;
+        var after = await Frames(v, 5);
+        Assert.DoesNotContain(during.Concat(after), m => m is Paused);
+        Assert.DoesNotContain(h.Activity, a => a.Contains("picture paused"));
+    }
+
+    [Fact]
+    public async Task A_viewer_who_joins_a_running_capture_gets_picture_and_sound_on_one_timeline()
+    {
+        var clock = new FakeTimeProvider();
+        await using var h = await ScreenHost.StartAsync(o => { o.ShareSound = true; o.MaxConcurrentViewers = 2; }, clock);
+        h.Log.Clock = clock;
+        h.AudioLog.Clock = clock;
+        await using var first = await Viewer(h, AudioViewer);
+        await Frames(first, 3);
+        using var stop = new CancellationTokenSource();
+        var watching = Task.Run(async () => { while (!stop.IsCancellationRequested) await Frames(first, 1); });
+        clock.Advance(TimeSpan.FromSeconds(20)); // the capture is 20 s old when the second one joins
+        await using var second = await Viewer(h, AudioViewer);
+        var seen = await Collect(second, l => l.Any(m => m is Frame) && l.Count(m => m is Audio) >= 3);
+        stop.Cancel();
+        await watching;
+        var video = ((Frame)seen.Last(m => m is Frame)).PtsMs;
+        var audio = ((Audio)seen.Last(m => m is Audio)).PtsMs;
+        Assert.True(Math.Abs(video - audio) <= 200, $"video {video} audio {audio}");
     }
 
     [Fact]

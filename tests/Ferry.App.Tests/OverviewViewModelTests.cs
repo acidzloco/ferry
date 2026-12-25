@@ -89,7 +89,7 @@ public class OverviewViewModelTests
     public void Overview_is_the_first_and_default_page()
     {
         using var w = new World();
-        Assert.Equal(["overview", "browse", "server", "screen", "sites", "settings"], w.Main.Pages.Select(p => p.Key));
+        Assert.Equal(["overview", "browse", "server", "screen", "sites", "shipyard", "settings"], w.Main.Pages.Select(p => p.Key));
         Assert.Equal("overview", w.Main.SelectedPage.Key);
         Assert.Same(w.Main.Overview, w.Main.PageViewModel("overview"));
         Assert.Equal("server", w.Main.Page("server").Key);

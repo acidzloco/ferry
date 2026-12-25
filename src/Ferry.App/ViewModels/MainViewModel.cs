@@ -26,9 +26,11 @@ public sealed partial class MainViewModel : ObservableObject
                 await browse.ConnectSiteAsync(site);
             };
         Overview = overview?.Invoke(this); // last: it reads the other pages
+        Shipyard = new ShipyardViewModel(Overview);
     }
 
     public OverviewViewModel? Overview { get; }
+    public ShipyardViewModel? Shipyard { get; }
 
     /// <summary>AI helpers (null where this platform has none).</summary>
     public Ferry.App.Services.AiHelpersService? Ai { get; }
@@ -61,6 +63,7 @@ public sealed partial class MainViewModel : ObservableObject
         new("server", "Server", "Globe"),
         new("screen", "Remote screen", "ShareScreen"),
         new("sites", "Sites", "Library"),
+        new("shipyard", "Shipyard", "Directions"),
         new("settings", "Settings", "Settings"),
     ];
 
@@ -74,6 +77,7 @@ public sealed partial class MainViewModel : ObservableObject
         "browse" => Browse,
         "server" => Server,
         "sites" => Sites,
+        "shipyard" => Shipyard,
         "settings" => Settings,
         "screen" => Screen,
         _ => null,

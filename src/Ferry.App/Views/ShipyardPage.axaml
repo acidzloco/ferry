@@ -1,0 +1,166 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Ferry.App.ViewModels"
+             xmlns:views="using:Ferry.App.Views"
+             x:Class="Ferry.App.Views.ShipyardPage"
+             x:DataType="vm:ShipyardViewModel">
+  <UserControl.Styles>
+    <Style Selector="Path.glyph">
+      <Setter Property="Stroke" Value="{DynamicResource Ferry.Ink2}" />
+      <Setter Property="StrokeThickness" Value="1.6" />
+      <Setter Property="StrokeJoin" Value="Round" />
+      <Setter Property="StrokeLineCap" Value="Round" />
+      <Setter Property="Width" Value="16" />
+      <Setter Property="Height" Value="16" />
+      <Setter Property="Stretch" Value="Uniform" />
+    </Style>
+    <Style Selector="Path.glyph.ps5"><Setter Property="Stroke" Value="{DynamicResource Ferry.Violet}" /></Style>
+    <Style Selector="Path.glyph.phone"><Setter Property="Stroke" Value="{DynamicResource Ferry.Amber}" /></Style>
+    <Style Selector="Path.glyph.pc"><Setter Property="Stroke" Value="{DynamicResource Ferry.Mint}" /></Style>
+
+    <Style Selector="Button.deviceChip">
+      <Setter Property="Background" Value="{DynamicResource Ferry.CardRaised}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Ferry.Line}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="MinHeight" Value="38" />
+      <Setter Property="Padding" Value="10,6" />
+    </Style>
+    <Style Selector="Button.deviceChip:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Ferry.RowHover}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Ferry.Line}" />
+    </Style>
+    <Style Selector="Button.deviceChip.selected">
+      <Setter Property="Background" Value="{DynamicResource Ferry.RowSelected}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Ferry.Mint}" />
+      <Setter Property="BorderThickness" Value="1.5" />
+    </Style>
+    <Style Selector="Button.deviceChip.selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Ferry.RowSelected}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Ferry.Mint}" />
+    </Style>
+
+    <Style Selector="Button.shipCard">
+      <Setter Property="Background" Value="{DynamicResource Ferry.Card}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Ferry.Line}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="Padding" Value="8" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="VerticalContentAlignment" Value="Stretch" />
+    </Style>
+    <Style Selector="Button.shipCard:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Ferry.RowHover}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Ferry.Mint}" />
+    </Style>
+    <Style Selector="Button.shipCard.inUse">
+      <Setter Property="Background" Value="{DynamicResource Ferry.RowSelected}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Ferry.Mint}" />
+      <Setter Property="BorderThickness" Value="2" />
+    </Style>
+    <Style Selector="Button.shipCard.inUse:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Ferry.RowSelected}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Ferry.Mint}" />
+    </Style>
+
+    <Style Selector="Border.inUseBadge">
+      <Setter Property="Background" Value="{DynamicResource Ferry.Mint}" />
+      <Setter Property="CornerRadius" Value="999" />
+      <Setter Property="Padding" Value="7,2" />
+    </Style>
+    <Style Selector="Border.defaultBadge">
+      <Setter Property="Background" Value="{DynamicResource Ferry.Card}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Ferry.Line}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="999" />
+      <Setter Property="Padding" Value="7,1" />
+    </Style>
+  </UserControl.Styles>
+
+  <DockPanel Margin="20,16">
+    <!-- Header and device picker -->
+    <StackPanel DockPanel.Dock="Top" Spacing="10" Margin="0,0,0,12">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+        <TextBlock Classes="title" Text="Shipyard" VerticalAlignment="Center" />
+        <TextBlock x:Name="ThemeSummaryText" Grid.Column="1" Classes="meta" Text="{Binding ThemeSummary}" VerticalAlignment="Center" />
+      </Grid>
+
+      <Border Classes="card" Padding="14,10">
+        <StackPanel Spacing="8">
+          <ItemsControl x:Name="DevicesList" ItemsSource="{Binding Devices}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="6" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:ShipyardDeviceViewModel">
+                <Button Classes="deviceChip" Classes.selected="{Binding IsSelected}" Command="{Binding SelectCommand}"
+                        ToolTip.Tip="{Binding CurrentShipLabel}">
+                  <Grid ColumnDefinitions="Auto,Auto" ColumnSpacing="8">
+                    <Path Classes="glyph" Classes.pc="{Binding IsPc}" Classes.ps5="{Binding IsPs5}" Classes.phone="{Binding IsPhone}"
+                          Data="{Binding Glyph}" VerticalAlignment="Center" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                      <TextBlock Text="{Binding Name}" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource Ferry.Ink}"
+                                 MaxWidth="140" TextTrimming="CharacterEllipsis" />
+                      <TextBlock Classes="meta" FontSize="11" Text="{Binding CurrentShipLabel}"
+                                 MaxWidth="140" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                  </Grid>
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+            <StackPanel VerticalAlignment="Center" Spacing="1">
+              <TextBlock x:Name="SelectedSummaryText" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource Ferry.Ink}"
+                         Text="{Binding SelectedDeviceSummary}" TextTrimming="CharacterEllipsis" />
+              <TextBlock x:Name="DefaultHintText" Classes="meta" FontSize="11.5" Text="{Binding DefaultHint}" TextTrimming="CharacterEllipsis" />
+            </StackPanel>
+            <Button x:Name="UseDefaultButton" Grid.Column="1" Classes="ghost small" Content="Default for this kind"
+                    Command="{Binding UseDefaultCommand}" IsEnabled="{Binding CanUseDefault}" VerticalAlignment="Center"
+                    ToolTip.Tip="Go back to the active theme's default ship for this device kind" />
+          </Grid>
+        </StackPanel>
+      </Border>
+    </StackPanel>
+
+    <!-- All ships in the active theme -->
+    <ScrollViewer x:Name="GalleryScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+      <ItemsControl x:Name="ShipsList" ItemsSource="{Binding Ships}" Margin="-4" VerticalAlignment="Top">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate>
+            <UniformGrid Columns="{Binding $parent[views:ShipyardPage].GalleryColumns}" />
+          </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:ShipyardShipViewModel">
+            <Button Classes="shipCard" Classes.inUse="{Binding IsInUse}" Margin="4" Command="{Binding PickCommand}"
+                    AutomationProperties.Name="{Binding Label}" ToolTip.Tip="{Binding Label}">
+              <Grid RowDefinitions="74,Auto" RowSpacing="6">
+                <Panel>
+                  <views:ShipPreviewControl FleetTheme="{Binding Theme}" ShipId="{Binding Id}" />
+                  <Border Classes="inUseBadge" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="5"
+                          IsVisible="{Binding IsInUse}">
+                    <TextBlock Text="In use" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource Ferry.OnMint}" />
+                  </Border>
+                  <Border Classes="defaultBadge" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="5"
+                          IsVisible="{Binding ShowDefaultBadge}">
+                    <TextBlock Text="Default" FontSize="10" Foreground="{DynamicResource Ferry.Muted}" />
+                  </Border>
+                </Panel>
+                <TextBlock Grid.Row="1" Text="{Binding Label}" FontSize="12.5" FontWeight="SemiBold"
+                           Foreground="{DynamicResource Ferry.Ink}" TextTrimming="CharacterEllipsis"
+                           HorizontalAlignment="Center" />
+              </Grid>
+            </Button>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </ScrollViewer>
+  </DockPanel>
+</UserControl>

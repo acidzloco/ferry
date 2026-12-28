@@ -138,9 +138,16 @@ An iPhone **views and controls other devices; it does not share its own screen o
 or later. Downloads show in the Files app under *On My iPhone* → *Ferry*. iOS stops transfers soon after you leave
 Ferry: they are paused, and you resume them in *Queue*.
 
-It is not in the App Store. `Ferry.ipa` is built on GitHub's Macs (`.github/workflows/ios.yml`); install it from a PC
-with a sideloading tool such as Sideloadly and your own Apple ID. With a free Apple ID, Apple lets it run for 7 days,
-then you install it again. Check the file first: `certutil -hashfile Ferry.ipa SHA256`.
+It is not in the App Store. `Ferry-0.20.0.ipa` is on the [release page](https://github.com/acidzloco/ferry/releases/latest),
+built on GitHub's Macs (`.github/workflows/ios.yml`) and not signed. Install it from a PC with a sideloading tool such as
+Sideloadly and an Apple ID; a separate free one is enough. With a free Apple ID, Apple lets it run for 7 days, then you
+install it again **over the old one** (don't delete the app first: your paired devices go with it). Check the file first:
+`certutil -hashfile Ferry-0.20.0.ipa SHA256`.
+
+If the iPhone refuses it (for example with error `0xe8008018`):
+1. *Settings* → *General* → *Date & Time* → turn on **Set Automatically**, then install again. This fixed it on our iPhone 14 Plus.
+2. *Settings* → *Privacy & Security* → turn on **Developer Mode** and restart the iPhone.
+3. *Settings* → *General* → *VPN & Device Management* → trust your Apple ID.
 
 ## Using it
 

@@ -27,7 +27,7 @@ public class PushRecordTests
     }
 
     [Fact]
-    public async Task Save_waits_out_a_brief_lock_on_the_file()
+    public void Save_waits_out_a_brief_lock_on_the_file()
     {
         // Antivirus or the search indexer often has a just-written file open for a moment; the replace must not fail.
         using var dir = new TempDir();
@@ -36,9 +36,11 @@ public class PushRecordTests
         r.Save();
         r.Set(new PushEntry("a.pkg", 1000, T1, PushMark.Sent, DateTimeOffset.UnixEpoch, null));
         var reader = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-        var release = Task.Run(async () => { await Task.Delay(150); await reader.DisposeAsync(); });
+        // A thread of its own: on a busy machine the pool can let go of the file later than Save waits for it.
+        var release = new Thread(() => { Thread.Sleep(150); reader.Dispose(); });
+        release.Start();
         r.Save();
-        await release;
+        release.Join();
         Assert.Equal(PushMark.Sent, PushRecord.Load(path).Get("a.pkg")!.Mark);
         Assert.False(File.Exists(path + ".tmp"));
     }

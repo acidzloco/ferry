@@ -7,6 +7,21 @@ namespace Ferry.Core.Tests;
 public class CertificateProviderTests
 {
     [Fact]
+    public async Task Many_callers_at_first_start_get_the_same_certificate()
+    {
+        using var dir = new TempDir();
+        var pfx = dir.Combine("first.pfx");
+        using var start = new Barrier(8);
+        var prints = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Task.Factory.StartNew(() =>
+        {
+            start.SignalAndWait();
+            using var c = CertificateProvider.LoadOrCreate(pfx);
+            return CertificateProvider.Fingerprint(c);
+        }, TaskCreationOptions.LongRunning)));
+        Assert.Single(prints.Distinct());
+    }
+
+    [Fact]
     public void Creates_once_then_reloads_same_cert()
     {
         using var dir = new TempDir();

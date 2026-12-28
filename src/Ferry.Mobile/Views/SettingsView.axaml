@@ -67,6 +67,8 @@
           </DockPanel>
           <Button Content="Enable Accessibility control in Settings…" HorizontalAlignment="Stretch"
                   IsVisible="{Binding ShowEnableControlHint}" Command="{Binding OpenAccessibilitySettingsCommand}" />
+          <TextBlock Classes="caption" IsVisible="{Binding ShowEnableControlHint}"
+                     Text="Only needed when a PC should control this phone. If Android says &quot;App was denied access&quot; or &quot;Controlled by restricted setting&quot;: close that, open this app's App info (hold its icon), tap ⋮ at the top right, then Allow restricted settings, and turn the switch on again." />
         </StackPanel>
       </Border>
       <Border Classes="card" x:Name="PairedSection">

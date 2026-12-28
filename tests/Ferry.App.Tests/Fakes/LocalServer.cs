@@ -1,3 +1,4 @@
+using Ferry.Core.Tests.TestUtil;
 using System.Net;
 using System.Security.Cryptography.X509Certificates;
 using Ferry.App.Services;
@@ -9,7 +10,6 @@ namespace Ferry.App.Tests.Fakes;
 /// <summary>A real Ferry FtpServer on loopback with a temp root and user ali/rahsia123.</summary>
 public sealed class LocalServer : IAsyncDisposable
 {
-    private static int _nextPassive = 5000; // Core tests use 40000+; both suites may run at once
     private static readonly Lazy<X509Certificate2> SharedCert = new(() =>
         CertificateProvider.LoadOrCreate(Path.Combine(Path.GetTempPath(), "ferry-app-test-cert.pfx")));
 
@@ -26,7 +26,7 @@ public sealed class LocalServer : IAsyncDisposable
     private LocalServer(int port, TempDir? root)
     {
         Root = root ?? new TempDir();
-        var first = 40000 + Interlocked.Add(ref _nextPassive, 100) % 10000; // wraps: Windows reserves port blocks above 50000
+        var first = FreePorts.Block();
         var options = new FtpServerOptions { Port = port, BindAddress = IPAddress.Loopback, PassiveFirst = first, PassiveLast = first + 99 };
         Users = new UserStore(Data.Combine("users.json"));
         Users.AddOrUpdate(User, Pass, Root.Path, false);

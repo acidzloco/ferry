@@ -6,7 +6,14 @@ namespace Ferry.Core.Server;
 /// <summary>Self-signed server certificate for FTPS, created once and kept in app data.</summary>
 public static class CertificateProvider
 {
+    private static readonly Lock Gate = new(); // two callers at first start must not both write the file
+
     public static X509Certificate2 LoadOrCreate(string pfxPath)
+    {
+        lock (Gate) return LoadOrCreateLocked(pfxPath);
+    }
+
+    private static X509Certificate2 LoadOrCreateLocked(string pfxPath)
     {
         if (!File.Exists(pfxPath))
         {

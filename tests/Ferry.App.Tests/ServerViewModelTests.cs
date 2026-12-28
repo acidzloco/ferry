@@ -1,3 +1,4 @@
+using Ferry.Core.Tests.TestUtil;
 using System.Net;
 using System.Net.Sockets;
 using Ferry.App.Services;
@@ -10,7 +11,6 @@ namespace Ferry.App.Tests;
 
 public sealed class ServerFixture : IAsyncDisposable
 {
-    private static int _nextPassive = 47000;
     public TempDir Dir { get; } = new();
     public TempDir Share { get; } = new();
     public AppSettings Settings { get; } = new();
@@ -21,7 +21,7 @@ public sealed class ServerFixture : IAsyncDisposable
 
     public ServerFixture()
     {
-        var first = Interlocked.Add(ref _nextPassive, 100);
+        var first = FreePorts.Block();
         Settings.Server.Port = 0;
         Settings.Server.PassiveFirst = first;
         Settings.Server.PassiveLast = first + 99;

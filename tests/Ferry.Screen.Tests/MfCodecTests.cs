@@ -97,6 +97,26 @@ public class MfCodecTests
         Assert.True(got >= 15, $"only {got} of 20 pictures came out");
     }
 
+    [Fact]
+    public void A_hardware_encoder_finishes_its_work_before_it_goes_away()
+    {
+        // NVIDIA's went on working on Windows' threads after it was closed and took the whole program down with it.
+        if (!MfH264Encoder.HardwareAvailable) return;
+        var closing = new List<long>();
+        for (var i = 0; i < 15; i++)
+        {
+            var enc = new MfH264Encoder(W, H, Fps, 2_000_000) { OutputWaitMs = 0 };
+            if (!enc.IsHardware) { enc.Dispose(); return; }
+            for (var f = 0; f < i % 4; f++) enc.Encode(TestPattern.Nv12Of(TestPattern.Bgra(W, H, f), W, H), f * 50);
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            enc.Dispose();
+            closing.Add(sw.ElapsedMilliseconds);
+            enc.Dispose(); // twice does nothing
+        }
+        // It hears that the work is done; it doesn't just wait the full second.
+        Assert.True(closing.Count(t => t < 900) >= 10, $"ms to close: {string.Join(' ', closing)}");
+    }
+
     private const int W = 640, H = 360, Fps = 20;
 
     public static TheoryData<bool> Kinds()

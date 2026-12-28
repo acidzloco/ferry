@@ -28,7 +28,7 @@ internal static class Program
             new Ferry.Core.Server.SystemAdapterLookup(WindowsNetworkProfiles.Snapshot));
         Ferry.App.App.CreateFirewall = () => new WindowsFirewall(program);
         // Remote screen: DXGI Desktop Duplication + Media Foundation H.264. Nothing is captured until the host allows a viewer.
-        Ferry.App.App.CreateScreenSource = () => new Ferry.Screen.Windows.Codec.WindowsScreenSource();
+        Ferry.App.App.CreateScreenSource = () => new Ferry.Screen.Windows.Codec.WindowsScreenSource(fps: 60);
         Ferry.App.App.CreateDecoder = () => new Ferry.Screen.Windows.Codec.MfH264Decoder();
         // Remote screen sound: WASAPI loopback of the default output device (never a microphone); nothing is captured
         // unless the host turned "Share sound" on and allowed a viewer that asked for sound.

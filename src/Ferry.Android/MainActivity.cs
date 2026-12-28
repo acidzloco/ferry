@@ -10,7 +10,7 @@ namespace Ferry.Android;
 
 /// <summary>The one activity. Portrait (the screen viewer switches to the sensor); rotation is handled in-process.
 /// Back is handled by Ferry.Mobile's shell through Avalonia's BackRequested.</summary>
-[Activity(Label = "Ferry", MainLauncher = true, Exported = true, Theme = "@style/FerryTheme", Icon = "@mipmap/ic_launcher",
+[Activity(MainLauncher = true, Exported = true, Theme = "@style/FerryTheme", Icon = "@mipmap/ic_launcher",
     ScreenOrientation = ScreenOrientation.Portrait, LaunchMode = LaunchMode.SingleTask,
     ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.ScreenLayout
         | ConfigChanges.SmallestScreenSize | ConfigChanges.UiMode | ConfigChanges.Keyboard | ConfigChanges.KeyboardHidden)]

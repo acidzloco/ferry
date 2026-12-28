@@ -347,7 +347,7 @@ public sealed class ScreenServer
                 await RefuseBusyAsync(ssl, name, ip);
                 return;
             }
-            session = new Session(this, ssl, name, ip, hello.DevicePublicKey, serverCt, () => client.Close(), LeavePending)
+            session = new Session(this, ssl, name, ip, hello.DevicePublicKey, serverCt, () => client.Close(), LeavePending, () => LineProbe.RoundTripMs(client.Client))
             {
                 WantsPaused = _options.SendPaused && hello.Features?.Contains(ScreenProtocol.FeaturePaused) == true,
                 WantsAudio = _options.SendAudio && hello.Features?.Contains(ScreenProtocol.FeatureAudio) == true,
@@ -398,7 +398,7 @@ public sealed class ScreenServer
 
     private async Task RefuseBusyAsync(string name, IPAddress ip, Func<ScreenMessage, Task> send)
     {
-        Log($"Remote screen: {name} ({ip}) refused: busy (someone is already viewing)");
+        Log($"Remote screen: {name} ({ip}) refused: busy ({MaxViewers} already viewing, the most at once)");
         Reported(new ScreenEvent(ScreenEventKind.Refused, name, ip, "busy"));
         await send(new Bye("busy"));
     }
@@ -441,7 +441,7 @@ public sealed class ScreenServer
     /// watchdog, which closes the socket.
     /// </summary>
     private sealed class Session(ScreenServer server, SslStream ssl, string name, IPAddress ip, byte[] key,
-        CancellationToken serverCt, Action abort, Action signedIn)
+        CancellationToken serverCt, Action abort, Action signedIn, Func<int?> lineMs)
     {
         private IReadOnlySet<MessageType>? _fromViewer;
 
@@ -463,10 +463,11 @@ public sealed class ScreenServer
         private readonly SessionWriter _writer = new(ssl, abort, server._time);
         private long _lastHeardTicks = Environment.TickCount64;
 
-        // Flow control: at most _maxInFlight un-acked frames (about 250 ms of video, at least 2). When the window is
+        // Flow control: at most _window.Size un-acked frames (see SendWindow; at least 2). When the window is
         // full nothing is captured until an ack makes room, so no reference frame is lost and no keyframe is needed;
         // frames are dropped (stream resumes at a keyframe) only if one is somehow produced into a full window.
-        private int _maxInFlight = 2;
+        private readonly SendWindow _window = new();
+        private long _lineCheckedTicks;
         private readonly SemaphoreSlim _room = new(0);
         private readonly Lock _flow = new();
         private readonly Queue<(long Pts, long Ticks)> _inFlight = new();
@@ -554,9 +555,9 @@ public sealed class ScreenServer
             StopControl("session ended", notify: false);
         }
 
-        private void SetWindow(VideoConfig config) => _maxInFlight = Math.Max(2, (int)Math.Ceiling(config.Fps / 4.0));
+        private void SetWindow(VideoConfig config) { lock (_flow) _window.SetFps(config.Fps); }
 
-        private bool WindowFull { get { lock (_flow) return _inFlight.Count >= _maxInFlight; } }
+        private bool WindowFull { get { lock (_flow) return _inFlight.Count >= _window.Size; } }
 
         private void Abort(string reason)
         {
@@ -1110,7 +1111,7 @@ public sealed class ScreenServer
             long? admit;
             lock (_flow)
             {
-                if (_inFlight.Count >= _maxInFlight)
+                if (_inFlight.Count >= _window.Size)
                 {
                     _dropped++;
                     _needKey = true;
@@ -1145,15 +1146,24 @@ public sealed class ScreenServer
         private void OnAck(long pts)
         {
             if (pts < 0) return; // heartbeat
-            int? newRate = null;
+            int? newRate = null, line = null;
+            var now = Environment.TickCount64;
+            if (now - _lineCheckedTicks >= 1000) // only the read loop comes here
+            {
+                _lineCheckedTicks = now;
+                line = lineMs();
+            }
             lock (_flow)
             {
+                if (line is { } l) _window.OnLine(l);
+                var wasFull = _inFlight.Count >= _window.Size;
                 long? sentTicks = null;
                 while (_inFlight.Count > 0 && _inFlight.Peek().Pts <= pts)
                 {
                     sentTicks = _inFlight.Dequeue().Ticks;
                     _acked++;
                 }
+                if (sentTicks is { } since) _window.OnAck((int)Math.Min(int.MaxValue, now - since), wasFull, now);
                 if (sentTicks != null && _room.CurrentCount == 0) _room.Release();
                 if (sentTicks is { } t)
                 {

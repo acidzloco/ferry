@@ -10,15 +10,18 @@ public sealed partial class WindowMenuTests
 {
     private const uint Popup = 0x80000000, Caption = 0x90CF0000, NoActivateTopmost = 0x08000008;
 
-    [Fact]
-    public void A_shared_window_is_pixel_exact_and_shows_its_menu_but_not_other_windows()
+    /// <summary>-1 = an old app that Windows stretches, -2 = one scaling for all monitors (MT4), -4 = per monitor.</summary>
+    [Theory, InlineData(-1), InlineData(-2), InlineData(-4)]
+    public void A_shared_window_is_pixel_exact_and_shows_its_menu_but_not_other_windows(int appScaling)
     {
+        var scalingBefore = SetThreadDpiAwarenessContext(-4); // as Ferry itself runs
         nint window = 0, other = 0;
         using var ready = new ManualResetEventSlim();
         using var open = new ManualResetEventSlim();
         var quit = false;
         var ui = new Thread(() =>
         {
+            SetThreadDpiAwarenessContext(appScaling);
             window = CreateWindowEx(NoActivateTopmost, "STATIC", "Ferry menu test", Caption, 200, 200, 701, 501, 0, 0, 0, 0);
             // Same program, same thread, on top of it, but not a part of it.
             other = CreateWindowEx(NoActivateTopmost, "STATIC", "Ferry other test", Popup | 0x10000000, 640, 420, 120, 120, 0, 0, 0, 0);
@@ -59,6 +62,9 @@ public sealed partial class WindowMenuTests
             Thread.Sleep(300);
             var during = Grab(capture);
             Assert.InRange(Changed(before, during, capture.Width, menu, frame), 3, 100);
+            // The menu fills its whole place: no black where Windows stretches the app.
+            var corner = ((menu.Y - frame.Y + menu.Height - 12) * capture.Width + menu.X - frame.X + menu.Width - 12) * 4;
+            Assert.True(during[corner] > 100, "the menu is drawn in the wrong size");
 
             PostMessage(window, 0x1F, 0, 0); // WM_CANCELMODE closes the menu
             Assert.True(SpinWait.SpinUntil(() => WindowPopups.Of(window).Count == 0, 3000));
@@ -69,6 +75,7 @@ public sealed partial class WindowMenuTests
             PostMessage(window, 0x1F, 0, 0);
             Volatile.Write(ref quit, true);
             ui.Join(3000);
+            SetThreadDpiAwarenessContext(scalingBefore);
         }
     }
 
@@ -101,6 +108,7 @@ public sealed partial class WindowMenuTests
 
     [DllImport("user32.dll", EntryPoint = "CreateWindowExW", CharSet = CharSet.Unicode)]
     private static extern nint CreateWindowEx(uint ex, string cls, string name, uint style, int x, int y, int w, int h, nint parent, nint menu, nint instance, nint param);
+    [DllImport("user32.dll")] private static extern nint SetThreadDpiAwarenessContext(nint context);
     [DllImport("user32.dll")] private static extern bool DestroyWindow(nint hwnd);
     [DllImport("user32.dll")] private static extern nint CreatePopupMenu();
     [DllImport("user32.dll", EntryPoint = "AppendMenuW", CharSet = CharSet.Unicode)] private static extern bool AppendMenu(nint menu, uint flags, nint id, string text);

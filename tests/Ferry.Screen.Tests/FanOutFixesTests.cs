@@ -147,7 +147,7 @@ public class FanOutFixesTests(Xunit.Abstractions.ITestOutputHelper output)
         int starts = 0, running = 0, most = 0;
         await using var h = await ScreenHost.StartAsync(source: () => new Turning(() => size,
             () => { Interlocked.Increment(ref starts); most = Math.Max(most, Interlocked.Increment(ref running)); },
-            () => Interlocked.Decrement(ref running)), configure: o => o.MaxConcurrentViewers = 8);
+            () => Interlocked.Decrement(ref running)), configure: o => o.MaxConcurrentViewers = 2);
         await using var a = await RawViewer.ConnectAsync(h.Server.Port);
         await a.ExpectStreamingAsync(await a.LoginAsync("password", ScreenHost.User, ScreenHost.Pass, "PC-1", [ScreenProtocol.FeaturePaused]));
         await using var b = await RawViewer.ConnectAsync(h.Server.Port);
@@ -227,7 +227,7 @@ public class FanOutFixesTests(Xunit.Abstractions.ITestOutputHelper output)
         var users = new UserStore(dir.Combine("users.json"));
         users.AddOrUpdate(ScreenHost.User, ScreenHost.Pass, dir.Path, false);
         var guard = new Guard();
-        var server = new ScreenServer(new ScreenServerOptions { Port = 0, BindAddress = IPAddress.Loopback, Mode = ScreenMode.AskEveryTime, MaxConcurrentViewers = 8 },
+        var server = new ScreenServer(new ScreenServerOptions { Port = 0, BindAddress = IPAddress.Loopback, Mode = ScreenMode.AskEveryTime, MaxConcurrentViewers = 2 },
             users, CertificateProvider.LoadOrCreate(Path.Combine(Path.GetTempPath(), "ferry-test-cert.pfx")), new AllowedDevices(dir.Combine("d.json")), new ShareCodes(),
             () => new Src(), new FakeApprover(), inputFactory: () => new Injector(), guard: guard);
         await server.StartAsync(CancellationToken.None);
@@ -320,5 +320,27 @@ public class FanOutFixesTests(Xunit.Abstractions.ITestOutputHelper output)
         Assert.True(focused.Select(w => w.AppName).Distinct().Count() <= 1, string.Join(", ", focused.Select(w => w.AppName)));
         Assert.False(gate.HasFocus(0));
         output.WriteLine($"{windows.Count} windows, {focused.Count} with focus, {windows.Count(w => gate.IsAt(w.WindowHandle, w.X + w.Width / 2, w.Y + w.Height / 2))} seen at their middle");
+    }
+
+    /// <summary>The limit is the host's own: no setting, on either side, gets a third viewer in.</summary>
+    [Fact]
+    public async Task A_third_viewer_is_refused_whatever_the_settings_say_and_gets_in_when_one_leaves()
+    {
+        await using var h = await ScreenHost.StartAsync(source: () => new Src(), configure: o => o.MaxConcurrentViewers = 99);
+        async Task<RawViewer> Join(string name)
+        {
+            var v = await RawViewer.ConnectAsync(h.Server.Port);
+            await v.ExpectStreamingAsync(await v.LoginAsync("password", ScreenHost.User, ScreenHost.Pass, name, [ScreenProtocol.FeaturePaused]));
+            return v;
+        }
+        await using var a = await Join("PC-1");
+        var b = await Join("PC-2");
+        await Assert.ThrowsAnyAsync<Exception>(() => Join("PC-3"));
+        Assert.Equal(["PC-1", "PC-2"], h.Server.ActiveSessions.Select(s => s.Device).Order());
+        Assert.NotNull(await a.NextFrameAsync()); // the two go on
+        await b.DisposeAsync();
+        for (var i = 0; i < 150 && h.Server.ActiveSessions.Count > 1; i++) await Task.Delay(20);
+        await using var c = await Join("PC-3");
+        Assert.Equal(2, h.Server.ActiveSessions.Count);
     }
 }

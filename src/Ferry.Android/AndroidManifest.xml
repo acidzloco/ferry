@@ -26,7 +26,7 @@
     <package android:name="com.limelight" />
     <package android:name="com.carriez.flutter_h264" />
   </queries>
-  <application android:label="Ferry"
+  <application android:label="${ferryLabel}"
                android:icon="@mipmap/ic_launcher"
                android:allowBackup="false"
                android:fullBackupContent="false"
@@ -50,7 +50,7 @@
     </service>
     <!-- Share log: hands the log copy in the cache folder to the share sheet. -->
     <provider android:name="androidx.core.content.FileProvider"
-              android:authorities="io.github.acidzloco.ferry.files"
+              android:authorities="${applicationId}.files"
               android:exported="false"
               android:grantUriPermissions="true">
       <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />

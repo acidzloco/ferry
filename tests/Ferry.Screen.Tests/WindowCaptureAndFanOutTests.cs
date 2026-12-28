@@ -152,7 +152,7 @@ public class WindowCaptureAndFanOutTests
             BindAddress = IPAddress.Loopback,
             Mode = ScreenMode.AskEveryTime,
             ViewerMayChooseMonitor = true,
-            MaxConcurrentViewers = 8,
+            MaxConcurrentViewers = 2,
             ApprovalTimeout = TimeSpan.FromSeconds(5),
             IdleTimeout = TimeSpan.FromSeconds(5),
         };

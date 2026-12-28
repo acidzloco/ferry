@@ -106,7 +106,7 @@ public sealed class MfH264Encoder : IDisposable
                 {
                     case 601: _needInput.Release(); break;  // METransformNeedInput
                     case 602: _haveOutput.Release(); break; // METransformHaveOutput
-                    case 606: _drained.Release(); break;    // METransformDrainComplete
+                    case 603: _drained.Release(); break;    // METransformDrainComplete
                 }
             }
         }
@@ -286,9 +286,28 @@ public sealed class MfH264Encoder : IDisposable
         }
     }
 
+    private bool _disposed;
+
+    /// <summary>A hardware encoder works on Windows' own threads. NVIDIA's goes on there after it was shut down, into a lock
+    /// that is gone by then, and takes the whole program with it: so it finishes what it has first.</summary>
+    private void Finish()
+    {
+        try
+        {
+            _mft.ProcessMessage(TMessageType.MessageCommandDrain, 0);
+            var until = Environment.TickCount64 + 1000;
+            while (!_drained.Wait(0) && Environment.TickCount64 < until)
+                if (_haveOutput.Wait(5)) PullOne();
+        }
+        catch (SharpGenException) { /* it failed already: nothing is running */ }
+    }
+
     public void Dispose()
     {
+        if (_disposed) return;
+        _disposed = true;
         try { _mft.ProcessMessage(TMessageType.MessageNotifyEndOfStream, 0); } catch (SharpGenException) { }
+        if (_events != null) Finish();
         if (_eventThread != null)
         {
             // Shutting the transform down ends the blocked GetEvent with MF_E_SHUTDOWN.

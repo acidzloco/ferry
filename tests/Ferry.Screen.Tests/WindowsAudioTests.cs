@@ -94,6 +94,57 @@ public class WindowsAudioTests
         Assert.InRange(20 * Math.Log10(rms / expected), -1.0, 1.0);
     }
 
+    private static short[] Convert(PcmConverter c, float[] data, int channels)
+    {
+        for (var at = 0; at < data.Length; at += 480 * channels) c.Push(data.AsSpan(at, Math.Min(480 * channels, data.Length - at)));
+        var all = new List<short>();
+        var f = new short[AudioFormat.FrameSamples * 2];
+        while (c.TryTakeFrame(f)) all.AddRange(f);
+        return [.. all];
+    }
+
+    [Theory]
+    [InlineData(4, 0x33, false)]  // front and back: a PlayStation controller, vibration on the last two
+    [InlineData(4, 0, false)]
+    [InlineData(4, 0x107, true)]  // front, centre, back centre
+    [InlineData(6, 0x3F, true)]
+    [InlineData(6, 0, true)]
+    [InlineData(8, 0x63F, true)]
+    public void Only_a_real_centre_is_mixed_in(int channels, int mask, bool centre)
+    {
+        var data = new float[4800 * channels];
+        for (var i = 0; i < 4800; i++) data[i * channels + 2] = (float)(0.8 * Math.Sin(2 * Math.PI * 60 * i / 48000)); // only the third channel
+        var pcm = Convert(new PcmConverter(48000, channels, mask), data, channels);
+        Assert.Equal(centre, pcm.Any(v => v != 0));
+    }
+
+    [Fact]
+    public void A_bang_over_full_scale_is_turned_down_not_cut_off_and_the_rest_is_untouched()
+    {
+        // Loud music just below full scale, then a 60 Hz bang of one and a half times full scale, then the music again.
+        var data = new float[48000 * 2 * 2];
+        for (var i = 0; i < 96000; i++)
+        {
+            var v = i is >= 24000 and < 38400 ? 1.5 * Math.Sin(2 * Math.PI * 60 * i / 48000) : 0.95 * Math.Sin(2 * Math.PI * 440 * i / 48000);
+            data[2 * i] = data[2 * i + 1] = (float)v;
+        }
+        var c = new PcmConverter(48000, 2);
+        var pcm = Convert(c, data, 2);
+        for (var i = 0; i < 23000 * 2; i++) Assert.Equal((short)Math.Clamp(MathF.Round(data[i] * 32767f), -32768, 32767), pcm[i]);
+        Assert.All(pcm, v => Assert.InRange(v, -32700, 32700));
+        // Still a sine: next to nothing at three times its pitch (cut off flat it is over 10 %).
+        double At(double hz)
+        {
+            double s = 0, k = 0;
+            for (var i = 28800; i < 38400; i++) { s += pcm[2 * i] * Math.Sin(2 * Math.PI * hz * i / 48000); k += pcm[2 * i] * Math.Cos(2 * Math.PI * hz * i / 48000); }
+            return Math.Sqrt(s * s + k * k);
+        }
+        Assert.InRange(At(180) / At(60), 0, 0.05);
+        Assert.Equal((short)Math.Round(data[90000 * 2] * 32767f), pcm[90000 * 2]); // and it lets go again
+        Assert.Contains("loudest 1.50", c.Levels.Describe());
+        Assert.DoesNotContain(" 0 over", c.Levels.Describe());
+    }
+
     [Fact]
     public void Zero_buffers_send_nothing()
     {

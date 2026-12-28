@@ -34,7 +34,7 @@ public static class ScreenProtocol
     public const int MaxMonitors = 16, MaxMonitorName = 64;
 
     /// <summary>Most app windows a <see cref="MonitorList.Sources"/> carries, longest title/app name, and concurrent viewer cap.</summary>
-    public const int MaxWindows = 64, MaxWindowTitle = 128, MaxAppName = 64, MaxConcurrentViewers = 8;
+    public const int MaxWindows = 64, MaxWindowTitle = 128, MaxAppName = 64, MaxConcurrentViewers = 2;
 
     /// <summary>Pointer coordinates are normalised to 0..MaxCoordinate over the picture being shown.</summary>
     public const int MaxCoordinate = 65535;

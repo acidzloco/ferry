@@ -8,7 +8,11 @@ using NAudio.Wave;
 namespace Ferry.Screen.Windows.Sound;
 
 /// <param name="Bits">Bits per sample (32 float, or 16/24/32 integer PCM).</param>
-public sealed record LoopbackFormat(int SampleRate, int Channels, bool IsFloat, int Bits);
+public sealed record LoopbackFormat(int SampleRate, int Channels, bool IsFloat, int Bits)
+{
+    /// <summary>What the channels are (dwChannelMask); 0 = not told.</summary>
+    public int ChannelMask { get; init; }
+}
 
 /// <summary>What the default output device plays, as raw buffers (seam for tests; real one is <see cref="NaudioLoopback"/>).</summary>
 public interface ILoopbackCapture : IDisposable
@@ -117,7 +121,7 @@ public sealed class WasapiLoopbackSource : IAudioSource
                 {
                     old = _capture;
                     _capture = capture;
-                    _converter = capture == null ? null : new PcmConverter(capture.Format.SampleRate, capture.Format.Channels);
+                    _converter = capture == null ? null : new PcmConverter(capture.Format.SampleRate, capture.Format.Channels, capture.Format.ChannelMask);
                 }
             }
             DisposeQuietly(old); // outside _gate: its capture thread may be waiting for it
@@ -236,7 +240,7 @@ public sealed class WasapiLoopbackSource : IAudioSource
         if (_floats.Length < samples.Length) _floats = new float[samples.Length];
         var inv = 1f / scalar;
         for (var i = 0; i < samples.Length; i++)
-            _floats[i] = Math.Clamp(samples[i] * inv, -1f, 1f);
+            _floats[i] = samples[i] * inv; // the converter turns down what is too loud
         return _floats.AsSpan(0, samples.Length);
     }
 
@@ -275,7 +279,8 @@ public sealed class NaudioLoopback : ILoopbackCapture
         DeviceName = name;
         var w = recorder.WaveFormat;
         Format = new LoopbackFormat(w.SampleRate, w.Channels, w.Encoding == WaveFormatEncoding.IeeeFloat
-            || (w is WaveFormatExtensible x && x.SubFormat == IeeeFloat), w.BitsPerSample);
+            || (w is WaveFormatExtensible x && x.SubFormat == IeeeFloat), w.BitsPerSample)
+            { ChannelMask = w is WaveFormatExtensible e ? (int)e.ChannelMask : 0 };
         _recorder.DataAvailable += (data, flags, _, _) => Data?.Invoke(data.ToArray(), (flags & AudioClientBufferFlags.Silent) != 0);
         _recorder.RecordingStopped += (_, e) => Stopped?.Invoke(e.Exception);
     }

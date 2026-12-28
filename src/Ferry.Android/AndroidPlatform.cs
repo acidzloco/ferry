@@ -16,7 +16,8 @@ namespace Ferry.Android;
 /// orientation/full-screen/share.</summary>
 public sealed class AndroidPlatform(Context context) : IPlatform
 {
-    public const string FileProviderAuthority = "io.github.acidzloco.ferry.files";
+    /// <summary>The app's own id + this, as in the manifest: two builds with different ids can then be on one phone.</summary>
+    private const string FileProviderSuffix = ".files";
 
     private readonly Lazy<ISecretStore> _secrets = new(() =>
         new SealedSecretFile(new AppPaths(context.FilesDir!.AbsolutePath).Secrets, new KeystoreSealer(),
@@ -306,7 +307,7 @@ public sealed class AndroidPlatform(Context context) : IPlatform
         Directory.CreateDirectory(dir);
         var copy = Path.Combine(dir, Path.GetFileName(path));
         File.Copy(path, copy, overwrite: true);
-        var uri = AndroidX.Core.Content.FileProvider.GetUriForFile(context, FileProviderAuthority, new Java.IO.File(copy));
+        var uri = AndroidX.Core.Content.FileProvider.GetUriForFile(context, context.PackageName + FileProviderSuffix, new Java.IO.File(copy));
         var send = new Intent(Intent.ActionSend);
         send.SetType("text/plain");
         send.PutExtra(Intent.ExtraStream, uri);

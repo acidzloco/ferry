@@ -152,7 +152,7 @@ public sealed class ScreenServerOptions
     public bool SendControl { get; set; } = true;
     /// <summary>False only to model a host from before per-window capture in tests.</summary>
     public bool SendWindows { get; set; } = true;
-    /// <summary>Maximum concurrent streaming viewers (1..8). Default 1 for compatibility; the desktop app uses 8.</summary>
+    /// <summary>Maximum concurrent streaming viewers (1..2). Default 1 for compatibility; the desktop app uses 2.</summary>
     public int MaxConcurrentViewers { get; set; } = 1;
     /// <summary>Auto-allow control on connect for paired devices in AllowedDevices (unattended access; off by default).</summary>
     public bool AutoAllowControlForAllowedDevices { get; set; }

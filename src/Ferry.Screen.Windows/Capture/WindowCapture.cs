@@ -19,7 +19,7 @@ public sealed class WindowCapture : IFrameProvider
     /// <summary>The app itself draws a menu's picture for us, and its own drawing waits meanwhile: not on every frame.</summary>
     private const int PopupRefreshMs = 100;
 
-    private sealed class PopupPicture { public byte[] Bgra = []; public OutputRect At; public long TakenMs; }
+    private sealed class PopupPicture { public byte[] Bgra = []; public OutputRect At; public (int Width, int Height) Size; public long TakenMs; }
 
     private readonly Dictionary<nint, PopupPicture> _popups = [];
     private byte[] _raw = [];
@@ -99,7 +99,7 @@ public sealed class WindowCapture : IFrameProvider
             // WGC may take one frame after StartCapture: fall through once to PrintWindow so viewer gets instant picture.
         }
 
-        if (Print(new nint(_hwnd), ref _raw, out var printed))
+        if (Print(new nint(_hwnd), ref _raw, out _, out var printed))
         {
             (_rawWidth, _rawHeight) = (printed.Width, printed.Height);
             var above = WindowPopups.Of(_hwnd);
@@ -123,7 +123,7 @@ public sealed class WindowCapture : IFrameProvider
         {
             if (_popups.TryGetValue(popup, out var known) && now - known.TakenMs < PopupRefreshMs) continue;
             known ??= new PopupPicture();
-            if (!Print(popup, ref known.Bgra, out known.At, WindowPopups.IsMenu(popup) ? 0 : PW_RENDERFULLCONTENT)) continue;
+            if (!Print(popup, ref known.Bgra, out known.At, out known.Size, WindowPopups.IsMenu(popup) ? 0 : PW_RENDERFULLCONTENT)) continue;
             known.TakenMs = now;
             _popups[popup] = known;
             changed = true;
@@ -149,7 +149,7 @@ public sealed class WindowCapture : IFrameProvider
         {
             if (!_popups.TryGetValue(popup, out var picture)) continue;
             var at = picture.At;
-            FrameComposer.Blit(picture.Bgra, at.Width, at.Height, at.Width * 4, _canvas, Width, Height, Width * 4,
+            FrameComposer.Blit(picture.Bgra, picture.Size.Width, picture.Size.Height, picture.Size.Width * 4, _canvas, Width, Height, Width * 4,
                 dx + (int)Math.Round((at.X - frame.X) * scale), dy + (int)Math.Round((at.Y - frame.Y) * scale),
                 Math.Max(1, (int)Math.Round(at.Width * scale)), Math.Max(1, (int)Math.Round(at.Height * scale)), ScreenRotation.Identity);
         }
@@ -164,15 +164,22 @@ public sealed class WindowCapture : IFrameProvider
         return (w, h);
     }
 
-    /// <summary>One window's own picture, cut to what the user sees of it (<paramref name="frame"/>, on the screen).</summary>
-    private static bool Print(nint hwnd, ref byte[] bgra, out OutputRect frame, uint flags = PW_RENDERFULLCONTENT)
+    /// <summary>One window's own picture, cut to what the user sees of it (<paramref name="frame"/>, on the screen).
+    /// An app that Windows scales (a different scaling than its monitor's) draws itself in its own size: <paramref name="size"/>.</summary>
+    private static bool Print(nint hwnd, ref byte[] bgra, out OutputRect frame, out (int Width, int Height) size, uint flags = PW_RENDERFULLCONTENT)
     {
+        size = default;
         if (!WindowEnumerator.TryGetWindowFrame(hwnd, out frame) || IsHungAppWindow(hwnd)) return false;
         if (!WindowEnumerator.GetWindowRect(hwnd, out var whole)) return false;
         var (width, height) = (whole.Right - whole.Left, whole.Bottom - whole.Top);
         var (left, top) = (Math.Max(0, frame.X - whole.Left), Math.Max(0, frame.Y - whole.Top));
         frame = new OutputRect(whole.Left + left, whole.Top + top, Math.Min(frame.Width, width - left), Math.Min(frame.Height, height - top));
         if (frame.Width <= 0 || frame.Height <= 0) return false;
+        var own = OwnScale(hwnd);
+        int Own(int n) => (int)Math.Round(n * own);
+        (width, height, left, top) = (Math.Max(1, Own(width)), Math.Max(1, Own(height)), Own(left), Own(top));
+        size = (Math.Min(Math.Max(1, Own(frame.Width)), width - left), Math.Min(Math.Max(1, Own(frame.Height)), height - top));
+        if (size.Width <= 0 || size.Height <= 0) return false;
         var screenDc = GetDC(0);
         if (screenDc == 0) return false;
         var memDc = CreateCompatibleDC(screenDc);
@@ -199,10 +206,10 @@ public sealed class WindowCapture : IFrameProvider
         try
         {
             if (!PrintWindow(hwnd, memDc, flags)) return false;
-            var row = frame.Width * 4;
-            var bytes = row * frame.Height;
+            var row = size.Width * 4;
+            var bytes = row * size.Height;
             if (bgra.Length < bytes) bgra = new byte[bytes];
-            for (var y = 0; y < frame.Height; y++)
+            for (var y = 0; y < size.Height; y++)
                 Marshal.Copy(bits + (nint)((long)(top + y) * width + left) * 4, bgra, y * row, row);
             // Force opaque alpha (GDI leaves alpha byte 0 on some controls).
             for (var i = 3; i < bytes; i += 4) bgra[i] = 255;
@@ -216,6 +223,18 @@ public sealed class WindowCapture : IFrameProvider
             ReleaseDC(0, screenDc);
         }
     }
+
+    /// <summary>The app's own pixels per screen pixel: 1 unless Windows stretches or shrinks it.</summary>
+    private static double OwnScale(nint hwnd)
+    {
+        var app = GetDpiForWindow(hwnd);
+        if (app == 0 || GetDpiForMonitor(MonitorFromWindow(hwnd, 2), 0, out var monitor, out _) != 0 || monitor == 0) return 1;
+        return (double)app / monitor;
+    }
+
+    [DllImport("user32.dll")] private static extern uint GetDpiForWindow(nint hwnd);
+    [DllImport("user32.dll")] private static extern nint MonitorFromWindow(nint hwnd, uint flags);
+    [DllImport("shcore.dll")] private static extern int GetDpiForMonitor(nint monitor, int type, out uint x, out uint y);
 
     private void OnWgcClosed()
     {

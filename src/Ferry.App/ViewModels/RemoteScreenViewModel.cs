@@ -355,6 +355,7 @@ public sealed partial class RemoteScreenViewModel : ObservableObject, IAsyncDisp
         {
             Port = Port, Mode = Mode, Scope = Scope(), ShareSound = ShareSound, SendFullSoundLevel = SendFullSoundLevel,
             ViewerMayChooseMonitor = ViewerMayChooseMonitor, AutoAllowControlForAllowedDevices = AutoAllowControl,
+            MaxBitrate = 12_000_000, MinBitrate = 4_000_000,
             MaxConcurrentViewers = Math.Clamp(s.MaxConcurrentViewers, 1, Ferry.Screen.Protocol.ScreenProtocol.MaxConcurrentViewers),
         };
         if (_trust != null) _options.Trust = _trust;

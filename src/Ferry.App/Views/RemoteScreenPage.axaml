@@ -96,7 +96,7 @@
           <StackPanel Grid.Row="1" Grid.Column="1" Spacing="2">
             <CheckBox x:Name="ViewerChooseBox" Content="Viewer may choose monitor or app window" IsChecked="{Binding ViewerMayChooseMonitor}"
                       IsEnabled="{Binding CanViewerChooseMonitor}" />
-            <TextBlock Classes="meta" Text="Only while sharing All monitors: up to 8 connected devices can each pick a monitor or open app window as an extra virtual screen." TextWrapping="Wrap" />
+            <TextBlock Classes="meta" Text="Only while sharing All monitors: up to 2 connected devices can each pick a monitor or open app window as an extra virtual screen." TextWrapping="Wrap" />
           </StackPanel>
           <TextBlock Grid.Row="2" Text="Port" VerticalAlignment="Center" />
           <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Spacing="10">

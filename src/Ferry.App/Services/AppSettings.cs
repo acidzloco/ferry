@@ -51,7 +51,7 @@ public sealed class ScreenSettings
     public bool ViewerMayChooseMonitor { get; set; }
     /// <summary>Auto-allow input for paired devices in AllowedDevices on reconnect (unattended access; off by default).</summary>
     public bool AutoAllowInput { get; set; }
-    /// <summary>Maximum concurrent devices viewing this PC's screen or app windows (1–8; default 8).</summary>
+    /// <summary>Maximum concurrent devices viewing this PC's screen or app windows (1–2; default 2; a larger saved number counts as 2).</summary>
     public int MaxConcurrentViewers { get; set; } = Ferry.Screen.Protocol.ScreenProtocol.MaxConcurrentViewers;
 }
 

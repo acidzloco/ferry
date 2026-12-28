@@ -34,9 +34,30 @@ AI helpers: [Settings](docs/screenshots/settings-ai.png) · [approval](docs/scre
 **New here? Start with the [user guide](docs/USER-GUIDE.md)** (PC setup, phone setup, remote screen, PS5 push, AI helpers,
 troubleshooting).
 
+## Ferry and Ferry Pro
+
+Ferry is free and open source, and stays that way. **Ferry Pro** is a separate version the 3bros are building for people who
+want more; it helps to keep the project going. This is how far it is (28 December 2026):
+
+| | Ferry (free) | Ferry Pro |
+|---|---|---|
+| Files: FTP, FTPS, SFTP, drag onto the map | Yes | Yes |
+| Remote screen with sound | up to 60 fps, Full HD | up to 60 fps, with a choice up to 4K *(being tested)* |
+| Devices watching one PC at once | 2 | up to 8 *(being tested)* |
+| Time limit | None | None |
+| Chat with pictures, video and files | – | being tested |
+| Voice and video calls | – | being tested |
+| Camera during a remote screen session | – | being tested |
+| Groups and group calls | – | planned |
+| Plugins for detecting movement of people and objects | – | planned |
+| Source code | Public (MIT) | Private |
+
+The free version has no chat, call or microphone code in it. In Pro, chats and calls go from device to device, over your own
+network or Tailscale. Pro can't be bought or downloaded yet; news will be here.
+
 ## Why Ships on a Map?
 
-Under the hood, Ferry is built for serious daily work: low-latency screen, app-window, and audio streaming over your own LAN or Tailscale mesh, up to 8 concurrent devices, and strict opt-in input control per session.
+Under the hood, Ferry is built for serious daily work: low-latency screen, app-window, and audio streaming over your own LAN or Tailscale mesh, up to 2 devices at once, and strict opt-in input control per session.
 
 Most remote-desktop dashboards look like spreadsheets with green and red dots. Ferry takes a different turn on the surface: every connected device sails as its own ship across Borneo (`1 device = 1 ship`). Your main host PC can launch as a Soviet-style aircraft carrier with fighter jets on the ski-jump deck, a phone cruises alongside as a light warship, heavy 4K/backup links can fly an Oil Tanker (VLCC), and your PS5 can even sail on a Borneo *Rakit Buluh* or *Perahu Panjang*. Streaming ships sail their routes, idle devices dock at port, and any device that drops offline takes a cannon shot before respawning on reconnect.
 
@@ -60,7 +81,7 @@ C++") and `vswhere.exe` on PATH. Or run from source:
 `%AppData%\Ferry\`; saved passwords are encrypted with Windows DPAPI (`secrets.dat`, readable only by your
 Windows account).
 
-## Ferry for Android (0.19.8, test build)
+## Ferry for Android (0.20.0, test build)
 
 The phone app is a **client and, when the owner turns it on, a host**: Home (the live map and your devices), Files (Phone |
 Remote), Queue and Settings, the PS5 browse preset and the remote screen viewer with sound and the monitor picker.
@@ -82,12 +103,12 @@ has *+ Add site*. Android 10 (API 29) or later, arm64.
 dotnet build src/Ferry.Android -c Release
 ```
 
-→ `publish\android-0.19.8\Ferry-0.19.8.apk` and `Ferry-0.19.8.apk.sha256` (`<hex> *Ferry-0.19.8.apk`). Check it with
-`certutil -hashfile publish\android-0.19.8\Ferry-0.19.8.apk SHA256` (or `sha256sum`). The test APK is signed with the
+→ `publish\android-0.20.0\Ferry-0.20.0.apk` and `Ferry-0.20.0.apk.sha256` (`<hex> *Ferry-0.20.0.apk`). Check it with
+`certutil -hashfile publish\android-0.20.0\Ferry-0.20.0.apk SHA256` (or `sha256sum`). The test APK is signed with the
 Android **debug key**; a later release key is yours and comes from environment variables, never from the repo.
 `Ferry.Android` is not in `Ferry.sln`: `dotnet build/test Ferry.sln` keeps working without the Android workload.
 
-**Install:** `adb install -r publish\android-0.19.8\Ferry-0.19.8.apk`, or copy the APK to the phone and open it
+**Install:** `adb install -r publish\android-0.20.0\Ferry-0.20.0.apk`, or copy the APK to the phone and open it
 (allow "install unknown apps" for your file manager once). Sideload only; there is no store listing.
 
 **Phone storage:** Files → ⋮ → *Add folder…* grants a folder through Android's picker (Download, DCIM, an SD card
@@ -111,7 +132,7 @@ only your phone's run counts.
 `C:\Android\sdk` with `platforms;android-36` and `build-tools;36.0.0`, user env `ANDROID_HOME=C:\Android\sdk`, JDK 21
 (`JAVA_HOME`, e.g. Temurin 21). No emulator needed.
 
-## Ferry for iPhone (0.19.8, test build)
+## Ferry for iPhone (0.20.0, test build)
 
 The same phone app: the live map, scan to pair, files both ways, and the remote screen with sound and touch control.
 An iPhone **views and controls other devices; it does not share its own screen or files**. iPhone or iPad with iOS 16
@@ -212,7 +233,7 @@ encoder when there is one).
   if it is watching); *Rename* changes how it is listed.
 - While someone watches, a small always-on-top notice in the corner says who, with **Stop sharing** (also when
   an allowed device came in without asking); the tray tooltip says it too, and the tray menu has *Stop screen
-  sharing*. The page shows who, from where and since when. Up to 8 devices can watch at once.
+  sharing*. The page shows who, from where and since when. Up to 2 devices can watch at once, with no time limit.
 - Connections that haven't signed in are limited (3 per address, 8 in all); an unanswered connection can't
   take a viewer's place.
 - **Share**: all monitors (side by side, as Windows arranges them) or one monitor. **Port** 2122 (FTP uses 2121).
@@ -533,7 +554,7 @@ host mouse priority, lock, old 0.11 peers both ways, phone picker without contro
 
 ### Android (on the phone)
 
-1. Install: `adb install -r Ferry-0.19.8.apk` (or copy and open the APK). First run, no crash, portrait.
+1. Install: `adb install -r Ferry-0.20.0.apk` (or copy and open the APK). First run, no crash, portrait.
 2. Settings → Device check: all six pass (restart once for item 2).
 3. Add the PC (FTPS) → trust prompt → browse → download a 1 GB file to a granted folder; kill Wi-Fi halfway →
    resumes. Upload a folder back. Same with SFTP to a server you have.

@@ -49,7 +49,6 @@ want more; it helps to keep the project going. This is how far it is (28 Decembe
 | Voice and video calls | – | being tested |
 | Camera during a remote screen session | – | being tested |
 | Groups and group calls | – | planned |
-| Plugins for detecting movement of people and objects | – | planned |
 | Source code | Public (MIT) | Private |
 
 The free version has no chat, call or microphone code in it. In Pro, chats and calls go from device to device, over your own

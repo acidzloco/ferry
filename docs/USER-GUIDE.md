@@ -104,8 +104,9 @@ greyed out) and turn on **Allow control (this session)**. Android 10 or later.
 
    ![Device check](screenshots/android-device-check.png)
 
-**iPhone:** install `Ferry.ipa` from a PC with a sideloading tool such as Sideloadly and your own Apple ID (a free one
-lasts 7 days, then install again). It views and controls other devices; it does not share its own screen or files.
+**iPhone:** install `Ferry-0.20.0.ipa` from a PC with a sideloading tool such as Sideloadly and an Apple ID (a free one
+lasts 7 days, then install again over the old one). If the iPhone refuses it, turn on *Settings* → *General* →
+*Date & Time* → *Set Automatically* first; more in the README. It views and controls other devices; it does not share its own screen or files.
 
 **Home** shows the live map (tap it for the whole screen or turn the phone sideways, swipe, *Edit map*) and your devices. Tap a device for
 its files, *Screen* for its screen, ⋮ for **Edit**, **Check connection** and **Delete**. Back button: the screen viewer or the full map closes;

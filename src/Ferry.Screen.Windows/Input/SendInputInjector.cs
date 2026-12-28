@@ -24,6 +24,11 @@ public static class PointerMath
                 Axis(y, area.Y, area.Height, virtualScreen.Y, virtualScreen.Height));
     }
 
+    /// <summary>Maps normalized 0..65535 pointer coordinates over a captured window's rectangle on the screen
+    /// into SendInput's 0..65535 virtual-desktop space.</summary>
+    public static (int X, int Y) WindowToVirtualDesktop(int x, int y, OutputRect windowOnScreen, OutputRect virtualScreen) =>
+        ToAbsolute(x, y, windowOnScreen, virtualScreen);
+
     /// <summary>The rectangle around all monitors (what an "all monitors" picture shows).</summary>
     public static OutputRect Bounds(IReadOnlyList<OutputRect> monitors)
     {
@@ -41,12 +46,14 @@ public static class WindowsMonitors
         {
             var primary = m.Rect.X == 0 && m.Rect.Y == 0;
             return new MonitorEntry(m.Index, $"Monitor {m.Index + 1} — {m.Rect.Width}×{m.Rect.Height}{(primary ? " (main)" : "")}",
-                m.Rect.Width, m.Rect.Height, primary);
+                m.Rect.Width, m.Rect.Height, primary, m.Rect.X, m.Rect.Y);
         }).ToList();
 
-    /// <summary>Where a scope lies on the Windows desktop; null if that monitor is gone.</summary>
+    /// <summary>Where a scope lies on the Windows desktop; null if that monitor or window is gone.</summary>
     public static OutputRect? Area(ScreenScope scope)
     {
+        if (scope.WindowHandle is { } hwnd)
+            return WindowEnumerator.TryGetWindowFrame(hwnd, out var rect) ? rect : null;
         var all = DxgiDuplicationSet.ListMonitors();
         if (all.Count == 0) return null;
         if (scope.MonitorIndex is { } i) return all.FirstOrDefault(m => m.Index == i)?.Rect;
@@ -55,14 +62,48 @@ public static class WindowsMonitors
 }
 
 /// <summary>Puts a viewer's input into this PC with SendInput. Windows itself refuses injection into windows of
-/// higher integrity (elevated apps, UAC) and the secure desktop.</summary>
-public sealed class SendInputInjector(Func<ScreenScope, OutputRect?>? areaOf = null) : IInputInjector
+/// higher integrity (elevated apps, UAC) and the secure desktop. While one app window is shared, clicks, the wheel and keys
+/// go to that app only: it is brought to the front if needed, and what would still reach another app is dropped.</summary>
+public sealed class SendInputInjector : IInputInjector
 {
-    private readonly Func<ScreenScope, OutputRect?> _areaOf = areaOf ?? WindowsMonitors.Area;
+    private const int FrontRetryMs = 500;
+
+    public SendInputInjector(Func<ScreenScope, OutputRect?>? areaOf = null) : this(areaOf, null, null) { }
+
+    internal SendInputInjector(Func<ScreenScope, OutputRect?>? areaOf, IWindowGate? gate, Action<Native.INPUT[]>? send)
+    {
+        _areaOf = areaOf ?? WindowsMonitors.Area;
+        _gate = gate ?? new WindowGate();
+        _send = send ?? Send;
+    }
+
+    private readonly IWindowGate _gate;
+    private readonly Action<Native.INPUT[]> _send;
+    private long _frontFailedMs = long.MinValue / 2;
+
+    /// <summary>True when input reaches the shared window now, if need be after bringing it to the front.</summary>
+    private bool Reaches(long window, Func<bool> now)
+    {
+        if (now()) return true;
+        if (Environment.TickCount64 - _frontFailedMs < FrontRetryMs) return false; // don't hold up the queue on every key
+        _gate.BringToFront(window);
+        for (var i = 0; i < 6; i++)
+        {
+            if (now()) return true;
+            Thread.Sleep(10);
+        }
+        _frontFailedMs = Environment.TickCount64;
+        return false;
+    }
+
+    private readonly Func<ScreenScope, OutputRect?> _areaOf;
+    private ScreenScope _scope = ScreenScope.AllMonitors;
     private OutputRect? _area;
 
     public void SetArea(ScreenScope scope)
     {
+        _scope = scope;
+        _frontFailedMs = long.MinValue / 2;
         try { _area = _areaOf(scope); }
         catch (Exception) { _area = null; }
     }
@@ -73,14 +114,30 @@ public sealed class SendInputInjector(Func<ScreenScope, OutputRect?>? areaOf = n
 
     public void Pointer(PointerAction action, int x, int y, MouseButton button, int delta)
     {
+        OutputRect? liveArea = _area;
+        if (_scope.WindowHandle is { } window && action != PointerAction.Up) // a held button is always lifted
+        {
+            // Ask again where it is, so moving/resizing the app window keeps input aligned.
+            try { liveArea = _areaOf(_scope); }
+            catch (Exception) { liveArea = null; }
+            if (liveArea == null) return; // window minimized or closed: drop safely instead of clicking background
+            var a = liveArea.Value;
+            if (action is PointerAction.Wheel or PointerAction.HWheel && !Reaches(window, () => _gate.IsUnderMouse(window))) return;
+            if (action == PointerAction.Down)
+            {
+                int px = a.X + (int)Math.Round(x * (a.Width - 1) / (double)ScreenProtocol.MaxCoordinate), py = a.Y + (int)Math.Round(y * (a.Height - 1) / (double)ScreenProtocol.MaxCoordinate);
+                if (!Reaches(window, () => _gate.IsAt(window, px, py))) return;
+            }
+        }
         var vs = VirtualScreen();
-        Send(BuildPointer(action, x, y, button, delta, _area ?? vs, vs));
+        _send(BuildPointer(action, x, y, button, delta, liveArea ?? vs, vs));
     }
 
     public void Key(int vk, int scan, bool down, bool extended)
     {
+        if (down && _scope.WindowHandle is { } window && !Reaches(window, () => _gate.HasFocus(window))) return;
         if (scan == 0) scan = (int)Native.MapVirtualKey((uint)vk, 0); // MAPVK_VK_TO_VSC, this PC's layout
-        Send([BuildKey(vk, scan, down, extended)]);
+        _send([BuildKey(vk, scan, down, extended)]);
     }
 
     private static void Send(Native.INPUT[] inputs)

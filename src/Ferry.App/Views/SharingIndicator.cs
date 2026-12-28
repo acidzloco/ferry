@@ -1,3 +1,4 @@
+using System.Collections.Specialized;
 using System.ComponentModel;
 using Avalonia.Threading;
 using Ferry.App.ViewModels;
@@ -18,6 +19,7 @@ public sealed class SharingIndicator : IDisposable
         _screen = screen;
         _setTooltip = setTooltip;
         screen.PropertyChanged += OnChanged;
+        screen.Viewers.CollectionChanged += OnViewers;
         Dispatcher.UIThread.Post(Update);
     }
 
@@ -29,6 +31,8 @@ public sealed class SharingIndicator : IDisposable
             Dispatcher.UIThread.Post(Update);
     }
 
+    private void OnViewers(object? sender, NotifyCollectionChangedEventArgs e) => Dispatcher.UIThread.Post(Update);
+
     private void Update()
     {
         if (_screen.IsSharing)
@@ -39,6 +43,7 @@ public sealed class SharingIndicator : IDisposable
                 Banner.Closed += (s, _) => { if (ReferenceEquals(Banner, s)) Banner = null; }; // the user may close it
                 Banner.Show();
             }
+            Banner.Refresh(_screen);
             _setTooltip($"Ferry — {_screen.SessionText}");
         }
         else
@@ -53,6 +58,7 @@ public sealed class SharingIndicator : IDisposable
     public void Dispose()
     {
         _screen.PropertyChanged -= OnChanged;
+        _screen.Viewers.CollectionChanged -= OnViewers;
         Banner?.Close();
         Banner = null;
     }

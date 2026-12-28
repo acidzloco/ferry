@@ -29,6 +29,10 @@ public sealed class AppServices
     /// <summary>LAN discovery (mDNS <c>_ferry._tcp</c>): announces this PC and lists other Ferry hosts. Null in tests that
     /// build view models directly.</summary>
     public LanDiscovery? Discovery { get; private set; }
+    /// <summary>Files dropped on a device.</summary>
+    internal DeviceSender? Sender { get; private init; }
+    /// <summary>Last-seen screens, in memory only.</summary>
+    internal LastScreens? LastScreens { get; private init; }
 
     /// <summary>Test hook: an extra step run during shutdown.</summary>
     internal Func<Task>? ExtraShutdownStep { get; set; }
@@ -45,7 +49,10 @@ public sealed class AppServices
         Ferry.Core.Ai.IProcessInfo? processes = null, TimeProvider? time = null, string? mcpShimPath = null,
         Func<IReadOnlyList<Ferry.Screen.Protocol.MonitorEntry>>? monitorEntries = null,
         Func<Ferry.Screen.Host.IInputInjector>? inputInjector = null, Ferry.Screen.Host.IHostInputGuard? inputGuard = null,
-        Func<Ferry.Core.Discovery.IMdnsTransport>? discoveryTransport = null)
+        Func<Ferry.Core.Discovery.IMdnsTransport>? discoveryTransport = null,
+        Func<string, int, CancellationToken, Task<bool>>? presenceProbe = null, IFirewall? firewall = null,
+        Action<Func<AddDeviceViewModel>>? showAddDevice = null,
+        Func<IReadOnlyList<Ferry.Screen.Protocol.CaptureSource>>? windowSources = null)
     {
         time ??= TimeProvider.System;
         log ??= new FileLog(paths.Logs);
@@ -67,12 +74,31 @@ public sealed class AppServices
         var push = new PushHub(sites, leases, paths, sites.Resolve, TimeProvider.System, preflight: pushPreflight, locks: locks);
         push.Log += line => log.Info(line);
         var writeLog = new WriteLog(paths.ServerWrites); // the FTP server's and the AI helpers' writes, one file
+        // The Logbook: who connected, when and which files moved — kept on this PC, size-limited, never secrets.
+        var logbook = new Ferry.Core.Logs.Logbook(paths.Logbook, time: time);
+        var recorder = new LogbookRecorder(logbook, time);
+        var logbookVm = new LogbookViewModel(logbook, ui, dialogs, time);
+        recorder.EntryAdded += logbookVm.EntryAdded;
+        string DeviceName(ConnectionViewModel connection) =>
+            connection.SiteId is { } siteId && sites.Sites.FirstOrDefault(s => s.Id == siteId) is { Name.Length: > 0 } site
+                ? site.Name
+                : connection.Title;
         var serverVm = new ServerViewModel(paths, () => settings, Save, users, ui, dialogs, startup, trust, () => sites.Sites, writeLog);
+        serverVm.ServerChanged += server => { if (server != null) recorder.Attach(server); };
         BrowseViewModel? browse = null;
         var ai = new AiHelpersService(paths, () => settings, Save, sites, leases, locks, new DialogAiApprover(dialogs, ui), processes,
             createMcpPipe, () => new Ferry.Core.Ai.AiServerStatus(serverVm.IsRunning, serverVm.IsRunning ? serverVm.ActualPort : 0, serverVm.Sessions.Count),
             () => browse?.Queue.ActiveCount ?? 0, ui, time, writeLog, mcpShimPath);
         browse = new BrowseViewModel(sites, dialogs, ticker, () => settings, leases, ui, push, locks, ai.Connections);
+        recorder.Watch(browse.Connection, DeviceName); // the owner's own transfers (Browse)
+        // Files dropped on a device: a connection and queue of their own, so Browse stays where it is.
+        var sender = new DeviceSender(sites, () =>
+        {
+            var connection = new ConnectionViewModel(sites, dialogs, () => settings, leases, ui: ui, locks: locks);
+            recorder.Watch(connection, DeviceName); // a drop's own queue is followed the same way, and let go with it
+            return connection;
+        }, push, dialogs);
+        browse.Queue.AttachSender(sender);
         serverVm.ServerChanged += push.AttachServer;
         // LAN discovery: this PC announces itself as _ferry._tcp and watches the LAN for other Ferry hosts.
         var machineInfo = machine ?? MachineInfo.Detect();
@@ -82,6 +108,16 @@ public sealed class AppServices
                 machineInfo.LanIp is { } lan && System.Net.IPAddress.TryParse(lan, out var lanAddr) ? [lanAddr] : [],
                 settings.Server.Port, screenShared ? settings.Screen.Port : 0, identity.Value.Id),
             time, discoveryTransport);
+        var lastScreens = new LastScreens(time ?? TimeProvider.System, sites);
+        var screenVm = new RemoteScreenViewModel(paths, () => settings, Save, users, ui, dialogs, log, screenSource, monitors, trust, ticker,
+            audioSource: audioSource, monitorEntries: monitorEntries, inputInjector: inputInjector, inputGuard: inputGuard, windowSources: windowSources);
+        screenVm.ServerChanged += server => { if (server != null) recorder.Attach(server); };
+        var pairing = new PairingContext
+        {
+            Name = () => machineInfo.Name, Users = users, Allowed = screenVm.Allowed, Paired = new PairedDevices(paths.Paired, users, screenVm.Allowed),
+            Sites = sites, Key = () => identity.Value, Certificate = () => CertificateProvider.LoadOrCreate(paths.Certificate), Trust = trust,
+            Discovery = discovery, Firewall = firewall, Time = time ?? TimeProvider.System,
+        };
         var main = new MainViewModel(
             browse,
             serverVm,
@@ -90,15 +126,25 @@ public sealed class AppServices
                 var trust = new DialogCertificateTrust(dialogs);
                 showViewer(new ScreenViewerViewModel(target,
                     pin => new Ferry.Screen.Viewer.ScreenClient(target.Host, target.Port, pin, trust, identity.Value, Environment.MachineName,
-                        wantAudio: audioOutput != null, wantMonitors: true, wantControl: true),
-                    decoder, dialogs, ui, savePin, saveMuted: saveMuted, createAudio: audioOutput, log: log, saveVolume: saveVolume));
+                        wantAudio: audioOutput != null, wantMonitors: true, wantControl: true, otherHosts: target.OtherHosts, wantWindows: true),
+                    decoder, dialogs, ui, savePin, saveMuted: saveMuted, createAudio: audioOutput, log: log, saveVolume: saveVolume,
+                    keepLast: frame => { if (target.SiteId is { } id) lastScreens.Put(id, frame); }));
             }, ai.Connections.DropSiteAsync, discovery: discovery, ui: ui),
-            new SettingsViewModel(() => settings, Save, applyTheme, ai.IsAvailable ? ai : null, dialogs, path => OpenLog(launcher, path)),
-            new RemoteScreenViewModel(paths, () => settings, Save, users, ui, dialogs, log, screenSource, monitors, trust, ticker,
-                audioSource: audioSource, monitorEntries: monitorEntries, inputInjector: inputInjector, inputGuard: inputGuard),
-            m => new OverviewViewModel(m, launcher ?? NoAppLauncher.Instance, machine ?? MachineInfo.Detect(), ui, () => settings, Save),
-            push, ai.IsAvailable ? ai : null);
-        self = new AppServices(paths, settings, store, main, log) { _startup = startup, Discovery = discovery };
+            new SettingsViewModel(() => settings, Save, applyTheme, ai.IsAvailable ? ai : null, dialogs, path => OpenLog(launcher, path),
+                new PairedDevicesViewModel(pairing, dialogs, ui)),
+            screenVm,
+            m => new OverviewViewModel(m, launcher ?? NoAppLauncher.Instance, machineInfo, ui, () => settings, Save, ticker, discovery, presenceProbe, time, sender.SendAsync, lastScreens,
+                new OverviewMapStore(paths), dialogs, pairing.Paired, new TailscalePeers()),
+            push, ai.IsAvailable ? ai : null, logbookVm);
+        var sitesVm = main.Sites!;
+        void ByHand()
+        {
+            main.Go("sites");
+            _ = sitesVm.AddCommand.ExecuteAsync(null);
+        }
+        AddDeviceViewModel AddDevice() => new(pairing, serverVm, screenVm, ui, dialogs, ticker, sitesVm.Reload, ByHand);
+        if (showAddDevice != null) sitesVm.OpenPairing = () => showAddDevice(AddDevice);
+        self = new AppServices(paths, settings, store, main, log) { _startup = startup, Discovery = discovery, Sender = sender, LastScreens = lastScreens };
         return self;
     }
 
@@ -172,13 +218,17 @@ public sealed class AppServices
         await Bounded.RunAsync("save settings", () => { SaveSettings(); return Task.CompletedTask; }, Left(), Log);
         if (browse.Connection.IsConnected)
             await Bounded.RunAsync("disconnect", () => browse.DisconnectCommand.ExecuteAsync(null), Left(), Log);
+        if (Sender is { } sender) await Bounded.RunAsync("stop sending", () => sender.DisposeAsync().AsTask(), Left(), Log);
         if (ExtraShutdownStep is { } extra) await Bounded.RunAsync("extra step", extra, Left(), Log);
         // Push pauses its file (resumed with APPE next start) and lets go of each PS5.
+        Main.Overview?.DevicePresence.Dispose();
         if (Discovery != null) await Bounded.RunAsync("stop discovery", () => { Discovery.Dispose(); return Task.CompletedTask; }, Left(), Log);
         if (Main.Ai is { } ai) await Bounded.RunAsync("stop AI helpers", () => ai.DisposeAsync().AsTask(), Left(), Log);
         if (Main.Push is { } push) await Bounded.RunAsync("stop push", () => push.DisposeAsync().AsTask(), Left(), Log);
         await Bounded.RunAsync("stop server", () => Main.Server!.DisposeAsync().AsTask(), Left(), Log);
         await Bounded.RunAsync("stop remote screen", () => Main.Screen!.DisposeAsync().AsTask(), Left(), Log);
+        // The Logbook writes what is queued and lets go; bounded, so a stuck disk can't hold up closing.
+        Main.Logbook?.Dispose();
         Log.Info("Ferry closed");
     }
 

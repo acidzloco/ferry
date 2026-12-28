@@ -108,11 +108,14 @@ public class DeviceCheckTests
     }
 
     [Fact]
-    public void Permission_check_flags_record_audio_and_camera()
+    public void Permission_check_says_what_the_camera_is_for_and_refuses_background_camera_and_microphone()
     {
-        Assert.True(DeviceChecks.Permissions(["android.permission.INTERNET", "android.permission.FOREGROUND_SERVICE_DATA_SYNC"]).Passed);
-        foreach (var bad in new[] { "android.permission.RECORD_AUDIO", "android.permission.CAMERA",
-                     "android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION", "android.permission.FOREGROUND_SERVICE_MICROPHONE" })
+        var fine = DeviceChecks.Permissions(["android.permission.INTERNET", "android.permission.CAMERA", "android.permission.RECORD_AUDIO",
+            "android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"]);
+        Assert.True(fine.Passed);
+        Assert.Contains("only while the pairing scanner is open", fine.Detail);
+        Assert.Contains("never saved or sent", fine.Detail);
+        foreach (var bad in new[] { "android.permission.FOREGROUND_SERVICE_CAMERA", "android.permission.FOREGROUND_SERVICE_MICROPHONE" })
         {
             var r = DeviceChecks.Permissions(["android.permission.INTERNET", bad]);
             Assert.False(r.Passed);

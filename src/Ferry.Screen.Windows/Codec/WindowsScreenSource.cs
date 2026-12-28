@@ -11,7 +11,10 @@ namespace Ferry.Screen.Windows.Codec;
 /// </summary>
 public sealed class WindowsScreenSource : IScreenSource
 {
-    private readonly int _fps;
+    private int _fps;
+    /// <summary>Pictures a second when the graphics card has no encoder left: the processor does the work then, and at full
+    /// speed it slowed the PC's own programs down.</summary>
+    internal const int OverflowFps = 20;
     private readonly Func<ScreenScope, IFrameProvider> _providerFactory;
     private readonly EncoderChoice _choice;
     private readonly TimeProvider _time;
@@ -26,7 +29,9 @@ public sealed class WindowsScreenSource : IScreenSource
     private readonly Func<bool> _userDesktopShowing;
 
     public WindowsScreenSource(int fps = 30, int maxLongEdge = 1920, EncoderChoice choice = EncoderChoice.Auto)
-        : this(fps, scope => new DesktopDuplicationCapture(scope, maxLongEdge), choice, null) { }
+        : this(fps, scope => scope.Kind == CaptureSourceKind.Window
+            ? new WindowCapture(scope, maxLongEdge)
+            : new DesktopDuplicationCapture(scope, maxLongEdge), choice, null) { }
 
     internal WindowsScreenSource(int fps, Func<ScreenScope, IFrameProvider> providerFactory, EncoderChoice choice = EncoderChoice.Auto,
         TimeProvider? time = null, Func<bool>? userDesktopShowing = null)
@@ -61,7 +66,9 @@ public sealed class WindowsScreenSource : IScreenSource
                 _frames = null;
                 throw;
             }
+            if (!_encoder.IsHardware && _choice == EncoderChoice.Auto && MfH264Encoder.HardwareAvailable) _fps = Math.Min(_fps, OverflowFps);
             _nv12 = new byte[Nv12.Size(_frames.Width, _frames.Height)];
+            if (!_fineTimer) _fineTimer = timeBeginPeriod(1) == 0; // Windows waits in steps of 15.6 ms otherwise: too coarse for 60 fps
             _started = _due = _time.GetUtcNow();
             return new VideoConfig("h264", _frames.Width, _frames.Height, _fps, maxBitrate);
         }
@@ -98,13 +105,21 @@ public sealed class WindowsScreenSource : IScreenSource
     /// <summary>Locked, UAC or sign-in screen: the same check the capture uses before showing anything.</summary>
     public bool ScreenLocked => !_userDesktopShowing();
 
+    /// <summary>True when a captured desktop app window closed on the host.</summary>
+    public bool SourceClosed => _frames?.IsClosed == true;
+
     public void SetBitrate(int bps) => _pendingBitrate = bps;
+
+    private bool _fineTimer;
+    [System.Runtime.InteropServices.DllImport("winmm.dll")] private static extern uint timeBeginPeriod(uint ms);
+    [System.Runtime.InteropServices.DllImport("winmm.dll")] private static extern uint timeEndPeriod(uint ms);
 
     public void Stop()
     {
         _stopped.Cancel();
         lock (_gate)
         {
+            if (_fineTimer) { _fineTimer = false; timeEndPeriod(1); }
             _encoder?.Dispose();
             _encoder = null;
             _frames?.Dispose();

@@ -41,6 +41,9 @@ public sealed partial class ConnectionViewModel(SiteStore sites, IDialogService 
     [ObservableProperty] public partial string Title { get; set; } = "Not connected";
     [ObservableProperty] public partial string? Error { get; set; }
 
+    /// <summary>What the last failed connect threw (null = none, or the owner refused the certificate).</summary>
+    public Exception? Failure { get; private set; }
+
     public ConnectionProfile? Profile { get; private set; }
     public Guid? SiteId { get; private set; }
     public TransferQueue? Queue { get; private set; }
@@ -66,6 +69,7 @@ public sealed partial class ConnectionViewModel(SiteStore sites, IDialogService 
         await DisconnectAsync();
         IsConnecting = true;
         Error = null;
+        Failure = null;
         // Disconnect (or connecting elsewhere) abandons a connect that is still waiting for a busy PS5.
         var life = _life.Token;
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, life);
@@ -174,6 +178,14 @@ public sealed partial class ConnectionViewModel(SiteStore sites, IDialogService 
             else ArmIdle();
             _browseLock.Release();
         }
+    }
+
+    /// <summary>Closes the browse connection now and keeps the queue (whoever only sends files does not browse).</summary>
+    public async Task ReleaseBrowserAsync()
+    {
+        await _browseLock.WaitAsync();
+        try { await LetGoAsync(); }
+        finally { _browseLock.Release(); }
     }
 
     private void OnSomeoneWaiting() => _ = LetGoIfIdleAsync();
@@ -376,7 +388,9 @@ public sealed partial class ConnectionViewModel(SiteStore sites, IDialogService 
             catch (Exception e) when (RemoteErrors.IsExpected(e) || e is FingerprintMismatchException)
             {
                 await remote.DisposeAsync();
-                Error = RemoteErrors.Describe(e);
+                Error = profile.OtherHosts != null && e is FluentFTP.Exceptions.FtpAuthenticationException
+                    ? "That device no longer lets this one in. Pair the two again." : RemoteErrors.Describe(e);
+                Failure = e;
                 return null;
             }
         }

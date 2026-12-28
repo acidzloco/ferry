@@ -26,8 +26,11 @@ public class MdnsTests
         public readonly List<byte[]> Sent = [];
         public event Action<ReceivedPacket>? Received;
 
+        public bool Offline { get; set; }
+
         public void Send(byte[] packet, IPEndPoint? to = null)
         {
+            if (Offline) throw new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.HostUnreachable);
             lock (Sent) Sent.Add(packet);
         }
 
@@ -53,6 +56,17 @@ public class MdnsTests
         }
 
         public void Dispose() { }
+    }
+
+    [Fact]
+    public void A_browser_that_may_not_send_still_starts_and_still_hears()
+    {
+        var transport = new FakeTransport { Offline = true };
+        using var browser = new MdnsBrowser(transport, TimeProvider.System);
+        browser.Start();
+        browser.Query();
+        Assert.Empty(browser.Hosts);
+        Assert.Empty(transport.Sent);
     }
 
     [Fact]
@@ -271,6 +285,35 @@ public class MdnsTests
         time.Advance(TimeSpan.FromSeconds(2));
         browser.Sweep();
         Assert.True(browser.Hosts.Count == 0, $"after: {browser.Hosts.Count} now={time.GetUtcNow():O}");
+    }
+
+    [Fact]
+    public void The_sweep_that_drops_a_silent_host_also_takes_it_off_the_list()
+    {
+        var time = new FakeTimeProvider(Start);
+        using var transport = new FakeTransport();
+        using var browser = new MdnsBrowser(transport, time); // not started: no timer sweeps along
+        transport.Feed(Announcement(Ad()));
+        var seen = -1;
+        browser.Changed += () => seen = browser.Hosts.Count;
+        time.Advance(MdnsBrowser.ForgetAfter + TimeSpan.FromSeconds(1));
+        browser.Sweep();
+        Assert.Equal((0, 0), (browser.Hosts.Count, seen));
+    }
+
+    [Fact]
+    public void An_address_that_is_no_longer_announced_goes_when_there_is_a_newer_one()
+    {
+        var time = new FakeTimeProvider(Start);
+        using var transport = new FakeTransport();
+        using var browser = new MdnsBrowser(transport, time);
+        transport.Feed(Announcement(Ad()));
+        var moved = IPAddress.Parse("192.168.1.77");
+        time.Advance(TimeSpan.FromSeconds(100));
+        transport.Feed(Announcement(Ad() with { Addresses = [moved] }));
+        time.Advance(TimeSpan.FromSeconds(30));
+        browser.Sweep();
+        Assert.Equal([moved], Assert.Single(browser.Hosts).Addresses);
     }
 
     [Fact]

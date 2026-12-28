@@ -50,6 +50,9 @@ public sealed record MdnsAdvertisement(
     string DeviceId,
     string DisplayName)
 {
+    /// <summary>The pairing port while the owner has "Add device" open; 0 = not announced.</summary>
+    public ushort PairPort { get; init; }
+
     public string InstanceName => FerryService.InstanceName(InstanceLabel);
     public string HostName => HostLabel + "." + FerryService.Root;
 
@@ -61,6 +64,7 @@ public sealed record MdnsAdvertisement(
     public IReadOnlyList<DnsRecord> Records(uint ttl = FerryService.DefaultTtl)
     {
         var txt = new List<string> { "v=1", "id=" + DeviceId, "ftp=" + FtpPort, "screen=" + ScreenPort };
+        if (PairPort > 0) txt.Add("pair=" + PairPort);
         var name = DisplayName.Trim();
         while (Encoding.UTF8.GetByteCount(name) > 64) name = name[..^1];
         if (name.Length > 0) txt.Add("name=" + name);

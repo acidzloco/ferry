@@ -284,7 +284,8 @@ public class PushServiceTests
         await r.UntilAsync(() => r.Service.Held.Count == 1, what: "held");
         var walks = r.Scanner.Walks;
         for (var i = 0; i < 100; i++) Assert.Equal("phone.mp4", Assert.Single(r.Service.Held).RelativePath);
-        Assert.Equal(walks, r.Scanner.Walks);
+        // The service's own loop may walk now and then meanwhile; a read that walked would add a hundred.
+        Assert.InRange(r.Scanner.Walks - walks, 0, 20);
     }
 
     [Fact]

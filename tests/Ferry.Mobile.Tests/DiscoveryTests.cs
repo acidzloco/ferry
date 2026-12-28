@@ -100,13 +100,13 @@ public class DiscoveryTests
     }
 
     [Fact]
-    public void The_phone_does_not_announce_itself_yet()
+    public void The_phone_announces_presence_with_zero_ports_until_it_hosts()
     {
         using var platform = new FakePlatform();
         var transport = new FakeTransport();
         _ = Ui.Compose(platform, discoveryTransport: () => transport);
 
         var sent = transport.Parsed();
-        Assert.DoesNotContain(sent, m => m.IsResponse); // browse only: no announcement until the phone hosts
+        Assert.Contains(sent, m => m.IsResponse && m.Records.OfType<SrvRecord>().Any(s => s.Port == 0));
     }
 }

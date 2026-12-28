@@ -31,6 +31,7 @@ public sealed partial class RemoteScreenViewModel : ObservableObject, IAsyncDisp
     private readonly Func<IScreenSource>? _sourceFactory;
     private readonly Func<IAudioSource>? _audioSource;
     private readonly Func<IReadOnlyList<Ferry.Screen.Protocol.MonitorEntry>>? _monitorEntries;
+    private readonly Func<IReadOnlyList<Ferry.Screen.Protocol.CaptureSource>>? _windowSources;
     private readonly Func<IInputInjector>? _inputInjector;
     private readonly IHostInputGuard? _inputGuard;
     private bool _syncingControl;
@@ -49,9 +50,11 @@ public sealed partial class RemoteScreenViewModel : ObservableObject, IAsyncDisp
         IUiDispatcher ui, IDialogService dialogs, ILog log, Func<IScreenSource>? sourceFactory,
         Func<IReadOnlyList<string>>? monitors = null, NetworkTrust? trust = null, ITicker? ticker = null, TimeProvider? time = null,
         Func<IAudioSource>? audioSource = null, Func<IReadOnlyList<Ferry.Screen.Protocol.MonitorEntry>>? monitorEntries = null,
-        Func<IInputInjector>? inputInjector = null, IHostInputGuard? inputGuard = null)
+        Func<IInputInjector>? inputInjector = null, IHostInputGuard? inputGuard = null,
+        Func<IReadOnlyList<Ferry.Screen.Protocol.CaptureSource>>? windowSources = null)
     {
         _monitorEntries = monitorEntries;
+        _windowSources = windowSources;
         _inputInjector = inputInjector;
         _inputGuard = inputGuard;
         _paths = paths;
@@ -89,6 +92,16 @@ public sealed partial class RemoteScreenViewModel : ObservableObject, IAsyncDisp
 
         _ticker = ticker;
         if (ticker != null) ticker.Tick += OnTick;
+    }
+
+    /// <summary>The devices that may view without asking; one list for this page, the listener and pairing.</summary>
+    public AllowedDevices Allowed => _allowed;
+
+    /// <summary>"Turn on" in Add device: paired devices view without a question, anyone else must be allowed.</summary>
+    public Task StartForPairingAsync()
+    {
+        if (Mode == ScreenMode.Off) Mode = ScreenMode.OnlyAllowedDevices; // applies in the background...
+        return Mode == ScreenMode.Off ? Task.CompletedTask : ApplyAsync(); // ...and this waits its turn behind it
     }
 
     /// <summary>Test aid: adjust the options before the listener starts (e.g. loopback, port 0).</summary>
@@ -129,6 +142,29 @@ public sealed partial class RemoteScreenViewModel : ObservableObject, IAsyncDisp
 
     /// <summary>The viewing device controls the mouse and keyboard right now.</summary>
     [ObservableProperty] public partial bool IsControlled { get; private set; }
+
+    /// <summary>With several viewers: one switch each, so control goes to the one the host means.</summary>
+    public ObservableCollection<ViewerControlViewModel> Viewers { get; } = [];
+    [ObservableProperty] public partial bool HasSeveralViewers { get; private set; }
+
+    private void RefreshViewers()
+    {
+        var now = _server?.Viewers ?? [];
+        for (var i = Viewers.Count - 1; i >= 0; i--) if (now.All(v => v.Session.Id != Viewers[i].Id)) Viewers.RemoveAt(i);
+        foreach (var v in now)
+        {
+            var row = Viewers.FirstOrDefault(r => r.Id == v.Session.Id);
+            if (row == null) Viewers.Add(row = new ViewerControlViewModel(v.Session, SetViewerControl));
+            row.Show(v.CanControl, v.HasControl);
+        }
+        HasSeveralViewers = now.Count > 1 && now.Any(v => v.CanControl);
+    }
+
+    private void SetViewerControl(Guid session, bool allow)
+    {
+        _server?.SetControl(session, allow);
+        RefreshSession(); // the switch goes back if it couldn't be given
+    }
 
     public const string ControlHint = "Mouse and keyboard, for this session only. Ctrl+Alt+F12 on this PC stops it at once.";
 
@@ -319,11 +355,13 @@ public sealed partial class RemoteScreenViewModel : ObservableObject, IAsyncDisp
         {
             Port = Port, Mode = Mode, Scope = Scope(), ShareSound = ShareSound, SendFullSoundLevel = SendFullSoundLevel,
             ViewerMayChooseMonitor = ViewerMayChooseMonitor, AutoAllowControlForAllowedDevices = AutoAllowControl,
+            MaxBitrate = 12_000_000, MinBitrate = 4_000_000,
+            MaxConcurrentViewers = Math.Clamp(s.MaxConcurrentViewers, 1, Ferry.Screen.Protocol.ScreenProtocol.MaxConcurrentViewers),
         };
         if (_trust != null) _options.Trust = _trust;
         ConfigureOptions?.Invoke(_options);
         var server = new ScreenServer(_options, _users, _certificate, _allowed, _codes, _sourceFactory!, new DialogApprover(_ui, _dialogs),
-            audioFactory: _audioSource, monitors: _monitorEntries, inputFactory: _inputInjector, guard: _inputGuard);
+            audioFactory: _audioSource, monitors: _monitorEntries, inputFactory: _inputInjector, guard: _inputGuard, windows: _windowSources);
         server.ActiveChanged += () => _ui.Post(RefreshSession);
         server.Activity += message =>
         {
@@ -331,8 +369,13 @@ public sealed partial class RemoteScreenViewModel : ObservableObject, IAsyncDisp
             _ui.Post(() => AddActivity(message));
         };
         _server = server;
+        ServerChanged?.Invoke(server); // before it starts listening, so following features catch the first viewer
         return server;
     }
+
+    /// <summary>The screen listener was made or stopped (null), so features that follow it (the Logbook) can hook its
+    /// reports. Raised before the server starts listening.</summary>
+    public event Action<ScreenServer?>? ServerChanged;
 
     private void RefreshStatus()
     {
@@ -346,18 +389,21 @@ public sealed partial class RemoteScreenViewModel : ObservableObject, IAsyncDisp
 
     private void RefreshSession()
     {
-        var active = _server?.Active;
-        IsSharing = active != null;
-        SessionDevice = active?.Device ?? "";
-        CanAllowControl = active != null && _server?.ActiveCanControl == true;
+        var sessions = _server?.ActiveSessions ?? [];
+        var active = sessions.Count > 0 ? sessions[0] : _server?.Active;
+        SessionDevice = sessions.Count > 1 ? $"{sessions.Count} devices ({string.Join(", ", sessions.Select(s => s.Device))})" : active?.Device ?? "";
+        RefreshViewers();
+        CanAllowControl = active != null && !HasSeveralViewers && _server?.ActiveCanControl == true;
         IsControlled = active != null && _server?.ControlActive == true;
         if (AllowControl != IsControlled) SyncAllowControl(IsControlled);
         SessionText = active == null ? ""
-            : IsControlled ? $"{active.Device} is controlling your mouse and keyboard — Ctrl+Alt+F12 stops"
+            : IsControlled ? $"{string.Join(", ", Viewers.Where(v => v.HasControl).Select(v => v.Device))} {(Viewers.Count(v => v.HasControl) > 1 ? "are" : "is")} controlling your mouse and keyboard — Ctrl+Alt+F12 stops"
+            : sessions.Count > 1 ? $"{sessions.Count} devices are viewing ({string.Join(", ", sessions.Select(s => s.Device))})" + (_server?.ActiveHasSound == true ? " · with sound" : "")
             : $"{active.Device} is viewing your screen" + (_server?.ActiveHasSound == true ? " · with sound" : "");
         SessionAddress = active?.Ip.ToString() ?? "";
         SessionSince = active?.SinceUtc.ToLocalTime().ToString("HH:mm:ss") ?? "";
         SessionStats = _server?.Stats is { } st ? $"{st.Bitrate / 1e6:F1} Mbit/s · {st.Sent} frames · {st.Dropped} skipped" : "";
+        IsSharing = active != null; // last: whoever sees it change finds the rest up to date
     }
 
     private void OnTick()
@@ -431,12 +477,17 @@ public sealed partial class RemoteScreenViewModel : ObservableObject, IAsyncDisp
     {
         if (_server is not { } server) return;
         Task.Run(server.StopAsync).Wait(wait);
+        ServerChanged?.Invoke(null);
     }
 
     public async ValueTask DisposeAsync()
     {
         if (_ticker != null) _ticker.Tick -= OnTick;
-        if (_server != null) await _server.StopAsync();
+        if (_server != null)
+        {
+            await _server.StopAsync();
+            ServerChanged?.Invoke(null);
+        }
     }
 
     /// <summary>Asks on the UI thread; a host that doesn't answer (or switches off) denies.</summary>

@@ -140,11 +140,13 @@ public class PhoneHostTests
             Assert.StartsWith("550", await raw.SendAsync("SIZE /not-there.txt"));
         }
 
-        // Stop: the server is gone and the LAN is told goodbye (TTL 0).
+        // Stop: the server is gone and the LAN announcement drops ftp back to 0.
         await app.SettingsPage.ToggleHostCommand.ExecuteAsync(null);
         Assert.False(app.Host.IsRunning);
         Assert.Equal("Start sharing", app.SettingsPage.HostButtonText);
-        Assert.Contains(transport.Parsed(), m => m.IsResponse && m.Records.Count > 0 && m.Records.All(r => r.Ttl == 0));
+        Assert.Contains(transport.Parsed().Where(m => m.IsResponse),
+            m => m.Records.OfType<SrvRecord>().Any(s => s.Port == 0)
+              && m.Records.Any(r => r is TxtRecord t && t.Values.Contains("ftp=0")));
     }
 
     [AvaloniaFact]

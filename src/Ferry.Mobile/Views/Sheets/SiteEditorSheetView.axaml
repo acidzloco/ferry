@@ -6,8 +6,15 @@
              x:Class="Ferry.Mobile.Views.Sheets.SiteEditorSheetView"
              x:DataType="vm:SiteEditorSheet">
   <!-- The phone editor: connection fields only. Push, staging and helper settings are PC features and are not shown. -->
+  <!-- Cancel and Save stay at the top: at the end of the long form they sat below the screen or under the keyboard. -->
+  <Grid RowDefinitions="Auto,*" RowSpacing="12">
+    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+      <Button Content="Cancel" Command="{Binding DismissCommand}" />
+      <TextBlock Grid.Column="1" Classes="sheetTitle" Text="{Binding Title}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+      <Button Grid.Column="2" Content="Save" Classes="accent" Command="{Binding SaveCommand}" IsEnabled="{Binding Editor.IsValid}" />
+    </Grid>
+    <ScrollViewer Grid.Row="1">
   <StackPanel Spacing="6">
-    <TextBlock Classes="sheetTitle" Text="{Binding Title}" Margin="0,0,0,8" />
     <TextBlock Text="Name" />
     <TextBox Text="{Binding Editor.Name}" />
     <TextBlock Text="Kind" />
@@ -22,8 +29,9 @@
     </ComboBox>
     <TextBlock Text="Host" />
     <TextBox Text="{Binding Editor.Host}" PlaceholderText="192.168.1.20" />
-    <TextBlock Text="Port" />
+    <TextBlock Text="Files port" />
     <TextBox Text="{Binding Editor.Port}" />
+    <TextBlock Text="{Binding Editor.PortWarning}" Foreground="{DynamicResource Ferry.Amber}" TextWrapping="Wrap" IsVisible="{Binding Editor.PortWarning, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
     <TextBlock Text="User" />
     <TextBox Text="{Binding Editor.User}" />
     <TextBlock Text="Password" />
@@ -32,10 +40,9 @@
     <TextBox Text="{Binding Editor.Folder}" PlaceholderText="/" />
     <TextBlock Text="Screen port" IsVisible="{Binding !Editor.IsPs5}" />
     <TextBox Text="{Binding Editor.ScreenPort}" IsVisible="{Binding !Editor.IsPs5}" />
-    <UniformGrid Columns="2" ColumnSpacing="8" Margin="0,12,0,0">
-      <Button Content="Cancel" HorizontalAlignment="Stretch" Command="{Binding DismissCommand}" />
-      <Button Content="Save" Classes="accent" HorizontalAlignment="Stretch" Command="{Binding SaveCommand}"
-              IsEnabled="{Binding Editor.IsValid}" />
-    </UniformGrid>
+    <TextBlock Text="Dropped files go to" IsVisible="{Binding !Editor.IsPs5}" />
+    <TextBox Text="{Binding Editor.DropFolder}" PlaceholderText="/Ferry" IsVisible="{Binding !Editor.IsPs5}" />
   </StackPanel>
+    </ScrollViewer>
+  </Grid>
 </UserControl>

@@ -6,8 +6,9 @@ using Ferry.Screen.Viewer;
 
 namespace Ferry.Mobile.Services;
 
-/// <summary>Portrait everywhere; the screen viewer follows the sensor (a PC screen fits landscape).</summary>
-public enum Orientation { Portrait, Sensor }
+/// <summary><see cref="User"/> (Home) turns with the phone unless its owner locked rotation; <see cref="Sensor"/> (the screen
+/// viewer, the full map) always turns; the other pages are portrait.</summary>
+public enum Orientation { Portrait, User, Sensor }
 
 /// <summary>Everything Android-only, supplied by the head (fakes in tests).</summary>
 public interface IPlatform
@@ -17,6 +18,8 @@ public interface IPlatform
     /// <summary>This phone's screen-viewer key (Keystore, never exported).</summary>
     IDeviceSigner DeviceKey { get; }
     IStorageAccess Storage { get; }
+    /// <summary>The owner grants folders one by one and may share one (Android). False: Ferry has its own folder only (iOS).</summary>
+    bool HasFolderGrants => true;
     Func<IScreenDecoder> Decoder { get; }
     Func<IAudioOutput> Audio { get; }
     ITransferKeepAlive KeepAlive { get; }
@@ -27,13 +30,19 @@ public interface IPlatform
     /// <summary>The permissions in the installed manifest (Device check shows them; no microphone, ever).</summary>
     IReadOnlyList<string> DeclaredPermissions { get; }
     void SetOrientation(Orientation o);
+    /// <summary>Hides the system bars where the system allows it, and keeps the display on.</summary>
     void SetFullScreen(bool on);
+    /// <summary>Leaves the screen without closing the app.</summary>
+    void MoveToBack() { }
     /// <summary>Hands a file of Ferry's (the log) to the system share sheet.</summary>
     void ShareFile(string path);
     /// <summary>Finds and launches companion apps (chiaki-ng, PXPlay, PS Remote Play, Moonlight, RustDesk).</summary>
     IAppLauncher Launcher => NoAppLauncher.Instance;
     /// <summary>Android needs a Wi-Fi multicast lock to hear mDNS; desktop platforms return null.</summary>
     IDisposable? HoldMulticast() => null;
+
+    /// <summary>The camera, for the pairing scanner only.</summary>
+    IQrCamera Camera => NoCamera.Instance;
 
     /// <summary>True when this phone can share its screen (MediaProjection + a hardware H.264 encoder).</summary>
     bool CanShareScreen => false;

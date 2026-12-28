@@ -73,7 +73,8 @@ public class McpPipeHostTests
         await c.ConnectAsync(2000, TestContext.Current.CancellationToken);
         var rules = c.GetAccessControl().GetAccessRules(true, true, typeof(SecurityIdentifier)).Cast<AccessRule>()
             .Select(r => ((SecurityIdentifier)r.IdentityReference, r.AccessControlType)).ToList();
-        var me = WindowsIdentity.GetCurrent().User!;
+        // What CurrentUserOnly lets in: the owner of new objects. That is the user, or Administrators for a program started as administrator.
+        var me = WindowsIdentity.GetCurrent().Owner!;
         Assert.Contains((me, AccessControlType.Allow), rules);
         foreach (var wide in new[] { WellKnownSidType.WorldSid, WellKnownSidType.BuiltinUsersSid, WellKnownSidType.AuthenticatedUserSid, WellKnownSidType.AnonymousSid })
             Assert.DoesNotContain(rules, r => r.Item1.IsWellKnown(wide) && r.AccessControlType == AccessControlType.Allow);

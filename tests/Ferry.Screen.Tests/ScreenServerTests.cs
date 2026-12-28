@@ -193,6 +193,7 @@ public class ScreenServerTests
         h.Allowed.Add("Laptop", identity.PublicKey);
         await using var v = await RawViewer.ConnectAsync(h.Server.Port, identity);
         Assert.IsType<Waiting>(await v.LoginAsync("key"));
+        await WaitUntil(() => !h.Approver.Asked.IsEmpty); // "waiting" is sent just before the question is asked
         Assert.Single(h.Approver.Asked);
     }
 

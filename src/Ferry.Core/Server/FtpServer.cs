@@ -53,6 +53,21 @@ public sealed class FtpServer : IAsyncDisposable
     /// <summary>Files written by clients (raised on the session's thread; keep handlers short and non-throwing).</summary>
     public event Action<FileWriteEvent>? FileWrite;
 
+    private readonly EventPump<FtpSignInReport> _signIns = new();
+    private readonly EventPump<FtpTransferReport> _transfers = new();
+
+    /// <summary>Each sign-in that worked and each attempt that was refused (see <see cref="FtpSignInReport"/>).
+    /// Delivered on a background loop: reports only, so a slow or throwing listener never holds up or breaks a session.</summary>
+    public event Action<FtpSignInReport>? SignIn;
+
+    /// <summary>Files clients uploaded here or downloaded (see <see cref="FtpTransferReport"/>). Same rules as
+    /// <see cref="SignIn"/>: reports only.</summary>
+    public event Action<FtpTransferReport>? Transfer;
+
+    internal void Reported(FtpSignInReport report) => _signIns.Publish(report, SignIn);
+
+    internal void Reported(FtpTransferReport report) => _transfers.Publish(report, Transfer);
+
     public Task StartAsync(CancellationToken ct)
     {
         if (IsRunning) return Task.CompletedTask;
@@ -222,7 +237,11 @@ public sealed class FtpServer : IAsyncDisposable
                 foreach (var stale in _refusals.Where(kv => ms - kv.Value.LastMs > 10 * 60_000).Select(kv => kv.Key).ToList())
                     _refusals.Remove(stale);
         }
-        if (line != null) Log(line);
+        if (line != null)
+        {
+            Log(line);
+            Reported(new FtpSignInReport(FtpSignInResult.Refused, null, ip, why));
+        }
     }
 
     private Task RejectAsync(TcpClient client) => RejectAsync(client, "too many connections", "421 Too many connections.");
@@ -233,7 +252,12 @@ public sealed class FtpServer : IAsyncDisposable
         {
             try
             {
-                if (rateLimited && client.Client.RemoteEndPoint is IPEndPoint remote) LogUntrustedRefusal(remote, why);
+                if (rateLimited && client.Client.RemoteEndPoint is IPEndPoint limited) LogUntrustedRefusal(limited, why);
+                else if (client.Client.RemoteEndPoint is IPEndPoint remote)
+                {
+                    Log($"Refused {remote}: {why}");
+                    Reported(new FtpSignInReport(FtpSignInResult.Refused, null, remote.Address, why));
+                }
                 else Log($"Refused {client.Client.RemoteEndPoint}: {why}");
                 using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
                 await client.GetStream().WriteAsync(System.Text.Encoding.ASCII.GetBytes(reply + "\r\n"), cts.Token);

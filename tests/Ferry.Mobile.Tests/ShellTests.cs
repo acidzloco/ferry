@@ -66,12 +66,12 @@ public class ShellTests
         var until = DateTime.UtcNow.AddSeconds(5);
         while (!connection.Disposed && DateTime.UtcNow < until) await Task.Delay(5, TestContext.Current.CancellationToken);
         Assert.True(connection.Disposed); // the session ends (Bye) without any fake time passing
-        Assert.Equal("orientation:Portrait", platform.Calls.Last(c => c.StartsWith("orientation:")));
+        Assert.Equal("orientation:User", platform.Calls.Last(c => c.StartsWith("orientation:"))); // Home turns too
         Assert.Equal("fullscreen:False", platform.Calls.Last(c => c.StartsWith("fullscreen:")));
     }
 
     [AvaloniaFact]
-    public void Back_in_files_goes_up_then_to_sites_then_exits()
+    public void Back_in_files_goes_up_then_to_home_then_exits()
     {
         var (shell, _, _) = Make();
         var files = new FakeFilesBack("saf:k/a/b");
@@ -81,21 +81,21 @@ public class ShellTests
         for (var i = 0; i < 4; i++)
         {
             Assert.True(shell.HandleBack());
-            seen.Add(shell.Tab == MobileTab.Files ? files.Current : "Sites");
+            seen.Add(shell.Tab == MobileTab.Files ? files.Current : "Home");
         }
-        Assert.Equal(["saf:k/a", "saf:k", "", "Sites"], seen);
-        Assert.False(shell.HandleBack()); // on Sites: Android finishes the activity
+        Assert.Equal(["saf:k/a", "saf:k", "", "Home"], seen);
+        Assert.False(shell.HandleBack()); // on Home: Android finishes the activity
     }
 
     [AvaloniaFact]
-    public void Back_from_queue_or_settings_goes_to_sites()
+    public void Back_from_queue_or_settings_goes_to_home()
     {
         var (shell, _, _) = Make();
         foreach (var tab in new[] { MobileTab.Queue, MobileTab.Settings })
         {
             shell.Tab = tab;
             Assert.True(shell.HandleBack());
-            Assert.Equal(MobileTab.Sites, shell.Tab);
+            Assert.Equal(MobileTab.Home, shell.Tab);
         }
         Assert.False(shell.HandleBack());
     }

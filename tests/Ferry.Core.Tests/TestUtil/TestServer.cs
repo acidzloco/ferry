@@ -7,7 +7,7 @@ namespace Ferry.Core.Tests.TestUtil;
 /// <summary>A real FtpServer on loopback with a temp root and user ali/rahsia123.</summary>
 public sealed class TestServer : IAsyncDisposable
 {
-    private static int _nextPassive = 40000; // below Windows' usual excluded ranges (50000+ here)
+    private static int _nextPassive = 0; // below Windows' usual excluded ranges (50000+ here)
     private static readonly Lazy<X509Certificate2> SharedCert = new(() =>
         CertificateProvider.LoadOrCreate(Path.Combine(Path.GetTempPath(), "ferry-test-cert.pfx")));
 
@@ -27,7 +27,7 @@ public sealed class TestServer : IAsyncDisposable
 
     public TestServer(Action<FtpServerOptions>? configure = null, Func<IPAddress, bool>? isLan = null, bool readOnly = false)
     {
-        var first = Interlocked.Add(ref _nextPassive, 100);
+        var first = 40000 + Interlocked.Add(ref _nextPassive, 100) % 10000; // wraps: Windows reserves port blocks above 50000
         Options = new FtpServerOptions { Port = 0, BindAddress = IPAddress.Loopback, PassiveFirst = first, PassiveLast = first + 99 };
         // isLan: _ => false models internet clients reaching a port-forwarded server, which needs AcceptFrom.Anywhere.
         if (isLan != null) Options.AcceptFrom = AcceptFrom.Anywhere;

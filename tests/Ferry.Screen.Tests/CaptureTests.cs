@@ -57,6 +57,30 @@ public class FrameComposerTests
         return b;
     }
 
+    /// <summary>A large picture is shrunk by four at once: a smooth slope must stay smooth, also where the parts meet.</summary>
+    [Theory]
+    [InlineData(ScreenRotation.Identity)]
+    [InlineData(ScreenRotation.Rotate180)]
+    public void A_large_picture_is_shrunk_without_seams(ScreenRotation rotation)
+    {
+        const int w = 1280, h = 1000, ow = 960, oh = 750;
+        var src = new byte[w * h * 4];
+        for (var y = 0; y < h; y++)
+            for (var x = 0; x < w; x++)
+                (src[(y * w + x) * 4], src[(y * w + x) * 4 + 1], src[(y * w + x) * 4 + 2], src[(y * w + x) * 4 + 3]) =
+                    ((byte)(y * 250 / h), (byte)(x * 250 / w), 77, 255);
+        var dst = new byte[ow * oh * 4];
+        FrameComposer.Blit(src, w, h, w * 4, dst, ow, oh, ow * 4, 0, 0, ow, oh, rotation);
+        for (var y = 0; y < oh; y++)
+            for (var x = 0; x < ow; x++)
+            {
+                var o = (y * ow + x) * 4;
+                var (ey, ex) = rotation == ScreenRotation.Identity ? (y, x) : (oh - 1 - y, ow - 1 - x);
+                if (Math.Abs(dst[o] - ey * 250.0 / oh) > 1.5 || Math.Abs(dst[o + 1] - ex * 250.0 / ow) > 1.5 || dst[o + 2] != 77 || dst[o + 3] != 255)
+                    Assert.Fail($"pixel {x},{y}: {dst[o]} {dst[o + 1]} {dst[o + 2]} {dst[o + 3]}");
+            }
+    }
+
     [Fact]
     public void Blit_places_and_clips()
     {

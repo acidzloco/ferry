@@ -169,18 +169,19 @@ public static class DeviceChecks
         }
     }
 
-    /// <summary>Permissions Ferry must never have: no microphone, camera or screen capture, ever.</summary>
+    /// <summary>Permissions Ferry must never have: nothing that records the microphone, or runs the camera behind another app.
+    /// CAMERA itself is for the pairing scanner; RECORD_AUDIO is what Android wants before it hands over what apps play.</summary>
     public static readonly IReadOnlyList<string> Forbidden =
     [
-        "android.permission.RECORD_AUDIO", "android.permission.CAMERA",
-        "android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION", "android.permission.FOREGROUND_SERVICE_MICROPHONE",
+        "android.permission.FOREGROUND_SERVICE_CAMERA", "android.permission.FOREGROUND_SERVICE_MICROPHONE",
     ];
 
     public static CheckResult Permissions(IReadOnlyList<string> declared)
     {
         var bad = declared.Where(p => Forbidden.Contains(p, StringComparer.Ordinal)).ToList();
         return bad.Count == 0
-            ? new("Permissions", true, $"{declared.Count} permissions declared; no microphone, camera or screen capture.")
+            ? new("Permissions", true, $"{declared.Count} permissions declared. The camera runs only while the pairing scanner is open; its pictures are never saved or sent. "
+                + "The microphone is never recorded. The screen is captured only while you share it.")
             : new("Permissions", false, "Must not be declared: " + string.Join(", ", bad));
     }
 }

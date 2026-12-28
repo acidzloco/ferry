@@ -29,6 +29,25 @@ public class AvSyncTests
         Assert.Equal(5300, s.PlayAt(1020, 5300)); // a packet far later than its slot plays when it arrives, never before
     }
 
+    /// <summary>A Mate 20 on 26 Dec: the picture's age swung with its frame rate, and the sound jumped back and forth with it.</summary>
+    [Fact]
+    public void A_picture_that_wobbles_does_not_make_the_sound_jump_back_and_forth()
+    {
+        var s = new AvSync();
+        var moves = 0;
+        for (long t = 0; t < 30_000; t += 20)
+        {
+            if (t % 40 == 0)
+            {
+                s.VideoArrived(t, t + 10);
+                s.VideoShown(t, t + 10 + (t / 800 % 2 == 0 ? 120 : 200)); // 0.8 s quick, 0.8 s slow
+            }
+            s.PlayAt(t, t + 12);
+            if (s.AnchorMovedMs != 0) moves++;
+        }
+        Assert.InRange(moves, 0, 10); // it was one for every swing or more
+    }
+
     [Fact]
     public void Video_lag_0_gives_60_to_100_ms_delay()
     {

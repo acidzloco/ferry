@@ -25,10 +25,12 @@ private report, after looking them over.
 - Remote screen: viewing without approval, an approved session outliving "Stop sharing",
   sound shared when switched off, a malicious host or viewer crashing or exhausting the
   other side.
+- Pairing: a device getting in without Allow, a code or number that works twice, after its 5 minutes or with the panel
+  closed, a removed device keeping access, the firewall changed without the owner's click and Windows' own prompt.
 - Stored secrets: site passwords, device keys (DPAPI `secrets.dat`).
 - Ferry for Android (sideload only): a server making the phone write outside a granted folder, site
-  passwords or the device key leaving the Android Keystore or showing up in files/logs, the app using the microphone or
-  camera, capturing the screen or app sound outside an owner-started share (the system consent prompts) or keeping it on
+  passwords or the device key leaving the Android Keystore or showing up in files/logs, the app using the microphone,
+  or the camera outside the open pairing scanner, capturing the screen or app sound outside an owner-started share (the system consent prompts) or keeping it on
   after Stop, transfers continuing in a folder whose access was revoked, a malicious host crashing the phone viewer.
 - AI helpers (MCP): an AI program reaching a folder or site the owner didn't add, writing without the owner's Allow
   (or after "changed since approval"), reading file contents, the pipe existing while AI helpers are off, an Allow

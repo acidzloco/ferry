@@ -22,6 +22,10 @@ public sealed partial class MobileDialogService(IUiDispatcher ui) : ObservableOb
     /// <summary>The sheet on screen, or null.</summary>
     public SheetViewModel? Top { get { lock (_gate) return _stack.Count > 0 ? _stack[^1] : null; } }
     public bool HasSheet => Top != null;
+    /// <summary><see cref="Top"/>, split by who scrolls it: the main view, or the sheet itself.</summary>
+    public SheetViewModel? ShortTop => Top is { ScrollsItself: false } s ? s : null;
+    public SheetViewModel? LongTop => Top is { ScrollsItself: true } s ? s : null;
+    public bool TopScrollsItself => LongTop != null;
 
     /// <summary>Resolves the top sheet as cancelled. False when no sheet is open.</summary>
     public bool CancelTop()
@@ -59,6 +63,9 @@ public sealed partial class MobileDialogService(IUiDispatcher ui) : ObservableOb
     {
         OnPropertyChanged(nameof(Top));
         OnPropertyChanged(nameof(HasSheet));
+        OnPropertyChanged(nameof(ShortTop));
+        OnPropertyChanged(nameof(LongTop));
+        OnPropertyChanged(nameof(TopScrollsItself));
     }
 
     public Task<bool> ConfirmAsync(string title, string message) => Show(new ConfirmSheet(title, message));
@@ -72,6 +79,10 @@ public sealed partial class MobileDialogService(IUiDispatcher ui) : ObservableOb
 
     /// <summary>The phone has no folder picker for desktop paths; phone folders are added under Files (Add folder…).</summary>
     public Task<string?> PickFolderAsync(string title) => Task.FromResult<string?>(null);
+
+    public Task<Stream?> PickPictureAsync(string title) => DialogService.PickPictureAsync(
+        Avalonia.Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.ISingleViewApplicationLifetime { MainView: { } view }
+            ? Avalonia.Controls.TopLevel.GetTopLevel(view) : null, title);
 
     // Not on the phone: it hosts no screen, no FTP users and no AI helpers.
     public Task<UserEdit?> EditUserAsync(UserEdit? existing) => Task.FromResult<UserEdit?>(null);

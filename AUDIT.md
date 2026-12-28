@@ -74,7 +74,7 @@ Every line has tests; the 0.8.0 audit added the ones marked ★.
 **Remote screen**
 12. Nobody views without signing in (device key, Ferry user, or a one-time 5-minute code) **and**, unless the device was
     allowed before, the host clicking Allow. View-only by default: the host injects nothing unless the host user turned
-    on *Allow control for this session* for **this** session (never saved, never "always allow", off again on every
+    on *Allow control for this session* for **this** session (off again on every
     new session, after a pause/lock, Stop control, Ctrl+Alt+F12, Stop sharing, or input flood). Input messages from a
     viewer that didn't announce `"control"`, or while control is off, are dropped; an `Up` is only injected for a key
     or button the viewer pressed, and every held one is lifted when control ends ★. A viewer only switches monitors
@@ -87,8 +87,12 @@ Every line has tests; the 0.8.0 audit added the ones marked ★.
     messages 256); overflow drops to the next keyframe ★. The viewer's lag readout follows clock drift ★.
 
 **The PC itself**
-15. Ferry runs as the signed-in user (asInvoker), never asks for elevation, and never opens or runs a downloaded or
-    received file; the only program it starts is an installed streaming app for "Play" ★.
+15. Ferry runs as the signed-in user (asInvoker) and asks for elevation in one place only: *Allow…* for Windows Firewall,
+    after the owner's click, starts this same exe for that one job ★. It never opens or runs a downloaded or
+    received file; the only program it starts is an installed streaming app for "Play" ★,
+    and the browser for one fixed address when you press the coffee button ★.
+    The Logbook stays on this PC: names, addresses, sizes and outcomes, never passwords, codes, keys, window titles or
+    contents ★. Names from other devices are escaped, and refusals are limited so a stranger can't push entries out ★.
 16. Resume never corrupts a file: Ferry only resumes bytes it wrote itself.
 
 **PS5 push (0.9.0)**
@@ -142,7 +146,8 @@ Every line has tests; the 0.8.0 audit added the ones marked ★.
 33. The merged manifest asks only for INTERNET, ACCESS_NETWORK_STATE, MANAGE_EXTERNAL_STORAGE, FOREGROUND_SERVICE,
     FOREGROUND_SERVICE_DATA_SYNC, POST_NOTIFICATIONS, WAKE_LOCK, CHANGE_WIFI_MULTICAST_STATE (mDNS), and — for the
     owner-started screen host — FOREGROUND_SERVICE_MEDIA_PROJECTION and RECORD_AUDIO (Android requires it for
-    AudioPlaybackCapture; what apps play, never a microphone) — never CAMERA or the microphone/camera service types;
+    AudioPlaybackCapture; what apps play, never a microphone) — and CAMERA (the pairing scanner,
+    only while it is open; not required to install) — never the microphone/camera service types;
     `allowBackup="false"` and data-extraction rules exclude everything (manifest tests + `aapt2 dump permissions` on
     the built APK).
 34. An FTPS server that demands TLS session reuse on the data channel shows "This server requires TLS session reuse…"
@@ -154,8 +159,9 @@ Every line has tests; the 0.8.0 audit added the ones marked ★.
 
 ## Rules for later features (decided now)
 
-- **Input control (v2 remote screen, built in 0.12):** Allow is per session only — never "always allow" control; a
-  visible banner and a hotkey on the host stop it at once; off unless the host turns it on for that session. The phone
+- **Input control (v2 remote screen, built in 0.12):** Allow is per session. One exception, added later: the
+  owner of a PC can turn on *Auto-allow control for allowed devices* (off by default; signed-in paired device keys only,
+  never a password or a code; not on phones). A visible banner and a hotkey on the host stop it at once; off unless the host turns it on for that session. The phone
   viewer never asks for control.
 - **AI helpers / MCP:** never get input-control or command-execution tools; file access only through the same jail,
   read-only flag and write log as an FTP user, and only after the owner turns it on.
@@ -182,7 +188,7 @@ Every line has tests; the 0.8.0 audit added the ones marked ★.
 - **Remote screen on an untrusted network.** It is meant for the home network / Tailscale; the default refuses others.
 - **While control is on, the viewer acts as the host user.** Anything the host user could do with mouse and keyboard
   (open a terminal, read files on screen, send messages) the viewer can do until control stops. That is the feature; the
-  guards are per-session Allow, the visible banner, Ctrl+Alt+F12 and host-mouse priority. On Android, remote control
+  guards are per-session Allow (or the owner's own *Auto-allow control* setting, see above), the visible banner, Ctrl+Alt+F12 and host-mouse priority. On Android, remote control
   (`FerryControlService`, `BIND_ACCESSIBILITY_SERVICE`) is optional, subscribes to no passive accessibility events,
   never logs keystrokes/coordinates/text, and only accepts input when the owner both enables it in Android Accessibility
   settings and turns on **Allow control (this session)** while screen sharing.
@@ -219,7 +225,6 @@ time out and a protocol version mismatch gets a Bye; the approval dialog shows t
 method; sound stops at once on a lock/switch-off (and queued audio is dropped) even while the video loop is busy.
 
 Reliability / UX (selection; full list in the plan final messages in git history):
-- With 2+ connections, Pause→Resume can rarely enqueue a file twice; SFTP resume doesn't check the remote size first.
 - LIST argument parsing collapses spaces and treats leading `-` names as flags.
 - A failed `FtpServer.StartAsync` leaves `IsRunning` true (the UI recreates the server).
 - Total retry backoff is ~15 s; after a router reboot RetryFailed is manual.

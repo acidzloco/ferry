@@ -2,12 +2,13 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Ferry.Mobile.ViewModels"
              xmlns:svc="using:Ferry.Mobile.Services"
+             xmlns:appv="using:Ferry.App.Views"
              x:Class="Ferry.Mobile.Views.SettingsView"
              x:DataType="vm:PhoneSettingsViewModel">
   <ScrollViewer>
     <StackPanel Margin="12" Spacing="10">
       <TextBlock Classes="pageTitle" Text="Settings" Margin="4,4,4,4" />
-      <Border Classes="card">
+      <Border Classes="card" IsVisible="{Binding HasFolderGrants}">
         <StackPanel Spacing="8">
           <TextBlock Text="All files access" FontWeight="SemiBold" Foreground="{DynamicResource Ferry.Ink}" />
           <TextBlock Classes="body" Text="{Binding AllFilesText}" />
@@ -15,7 +16,7 @@
           <Button Content="Turn off" Command="{Binding RequestAllFilesCommand}" IsVisible="{Binding AllFilesGranted}" />
         </StackPanel>
       </Border>
-      <Border Classes="card">
+      <Border Classes="card" IsVisible="{Binding HasFolderGrants}">
         <StackPanel Spacing="8">
           <TextBlock Text="Phone folders" FontWeight="SemiBold" Foreground="{DynamicResource Ferry.Ink}" />
           <ItemsControl ItemsSource="{Binding Trees}">
@@ -36,7 +37,7 @@
                     MinHeight="48" PlaceholderText="The folder open in Files" />
         </StackPanel>
       </Border>
-      <Border Classes="card">
+      <Border Classes="card" IsVisible="{Binding HasFolderGrants}">
         <StackPanel Spacing="8">
           <TextBlock Text="Share from this phone" FontWeight="SemiBold" Foreground="{DynamicResource Ferry.Ink}" />
           <TextBlock Classes="body" Text="Off by default. Only the one folder you pick is shared over FTP (jailed to that folder), with a user and a password. Files in that folder can be read and changed by whoever has the password on this Wi-Fi." />
@@ -68,6 +69,9 @@
                   IsVisible="{Binding ShowEnableControlHint}" Command="{Binding OpenAccessibilitySettingsCommand}" />
         </StackPanel>
       </Border>
+      <Border Classes="card" x:Name="PairedSection">
+        <appv:PairedDevicesView DataContext="{Binding Paired}" />
+      </Border>
       <Border Classes="card">
         <StackPanel Spacing="8">
           <TextBlock Text="Name hosts see" FontWeight="SemiBold" Foreground="{DynamicResource Ferry.Ink}" />
@@ -96,6 +100,8 @@
           <TextBlock Text="{Binding Version}" FontWeight="SemiBold" Foreground="{DynamicResource Ferry.Ink}" />
           <TextBlock Classes="body" Text="{Binding Licences}" />
           <Button Content="Notices" Command="{Binding ShowNoticesCommand}" />
+          <TextBlock Classes="body" Text="Ferry is free and open source, a hobby project. A coffee is welcome, never needed." Margin="0,6,0,0" />
+          <appv:SupportButton x:Name="SupportLink" HorizontalAlignment="Stretch" />
         </StackPanel>
       </Border>
     </StackPanel>

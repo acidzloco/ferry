@@ -11,6 +11,8 @@ namespace Ferry.Mobile.ViewModels;
 public abstract class SheetViewModel(string title) : ObservableObject
 {
     public string Title { get; } = title;
+    /// <summary>A long sheet that scrolls its own middle part, so its buttons stay in sight.</summary>
+    public virtual bool ScrollsItself => false;
     /// <summary>Resolves the sheet with its "cancelled" answer (false, null, Deny).</summary>
     public abstract void Cancel();
     internal event Action<SheetViewModel>? Closed;
@@ -123,5 +125,6 @@ public sealed partial class ScreenCredentialsSheet : SheetViewModel<ScreenCreden
 public sealed partial class SiteEditorSheet(SiteEditorViewModel editor) : SheetViewModel<bool>(editor.IsNew ? "Add site" : "Edit site", false) // a new site says Add even when prefilled (PS5 template, found host)
 {
     public SiteEditorViewModel Editor { get; } = editor;
+    public override bool ScrollsItself => true;
     [RelayCommand] private void Save() { if (Editor.IsValid) Complete(true); }
 }

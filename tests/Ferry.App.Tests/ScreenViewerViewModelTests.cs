@@ -446,4 +446,19 @@ public class ScreenViewerViewModelTests
         Assert.True(decoder.Disposed);
         Assert.Matches("^[0-9A-F]{2}(:[0-9A-F]{2}){31}$", pin); // same canonical form as the FTP pin
     }
+
+    [Fact]
+    public void Rotate_cycles_90_degrees_and_updates_label()
+    {
+        var world = new World();
+        Assert.Equal(0, world.Vm.RotationDegrees);
+        Assert.Equal("Rotate", world.Vm.RotationText);
+        world.Vm.RotateCommand.Execute(null);
+        Assert.Equal(90, world.Vm.RotationDegrees);
+        Assert.Equal("Rotate 90°", world.Vm.RotationText);
+        world.Vm.RotateCommand.Execute(null);
+        world.Vm.RotateCommand.Execute(null);
+        world.Vm.RotateCommand.Execute(null);
+        Assert.Equal(0, world.Vm.RotationDegrees);
+    }
 }

@@ -169,6 +169,23 @@ public sealed class DialogService(Func<TopLevel?> topLevel, TimeProvider? time =
         return picked.FirstOrDefault()?.TryGetLocalPath();
     }
 
+    public Task<Stream?> PickPictureAsync(string title) => PickPictureAsync(topLevel(), title);
+
+    /// <summary>The system's file picker, on the PC and the phone.</summary>
+    public static async Task<Stream?> PickPictureAsync(Avalonia.Controls.TopLevel? top, string title)
+    {
+        if (top == null) return null;
+        var picked = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = title, AllowMultiple = false,
+            FileTypeFilter = [new FilePickerFileType("Pictures")
+            {
+                Patterns = ["*.png", "*.jpg", "*.jpeg", "*.webp"], MimeTypes = ["image/png", "image/jpeg", "image/webp"],
+            }],
+        });
+        return picked.FirstOrDefault() is { } file ? await file.OpenReadAsync() : null;
+    }
+
     public async Task<Approval> ApproveScreenAsync(ScreenApprovalRequest request, CancellationToken ct)
     {
         var prompt = new ApprovalPromptViewModel(request);

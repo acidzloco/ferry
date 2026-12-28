@@ -31,35 +31,73 @@ public sealed class UdpMdnsTransport : IMdnsTransport
         _socket.SetSocketOption(SocketOptionLevel.IP, SocketOptionName.MulticastTimeToLive, 255);
         _socket.SetSocketOption(SocketOptionLevel.IP, SocketOptionName.MulticastLoopback, true);
         JoinInterfaces();
+        NetworkChange.NetworkAddressChanged += OnNetworkChanged;
         _ = ReceiveLoopAsync();
     }
 
+    /// <summary>The adapters the group was joined on, by index. The system would send on one of them only, and on a PC
+    /// with virtual or VPN adapters that is often not the home network: <see cref="Send"/> uses each.</summary>
+    private volatile int[] _interfaces = [];
+    private readonly Lock _sending = new();
+
     private void JoinInterfaces()
     {
-        var joined = 0;
+        var joined = new List<int>();
         foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
         {
             try
             {
                 if (nic.OperationalStatus != OperationalStatus.Up) continue;
                 if (nic.NetworkInterfaceType is NetworkInterfaceType.Loopback) continue;
-                foreach (var info in nic.GetIPProperties().UnicastAddresses)
+                var properties = nic.GetIPProperties();
+                var any = false;
+                foreach (var info in properties.UnicastAddresses)
                 {
                     if (info.Address.AddressFamily != AddressFamily.InterNetwork) continue;
-                    _socket.SetSocketOption(SocketOptionLevel.IP, SocketOptionName.AddMembership,
-                        new MulticastOption(Group.Address, info.Address));
-                    joined++;
+                    any = true;
+                    try
+                    {
+                        _socket.SetSocketOption(SocketOptionLevel.IP, SocketOptionName.AddMembership,
+                            new MulticastOption(Group.Address, info.Address));
+                    }
+                    catch (SocketException) { /* joined before, or this adapter refuses: the others go on */ }
                 }
+                if (any) joined.Add(properties.GetIPv4Properties().Index);
             }
-            catch (SocketException) { /* one adapter refusing must not stop the others */ }
+            catch (Exception e) when (e is SocketException or NetworkInformationException or PlatformNotSupportedException) { /* one adapter refusing must not stop the others */ }
         }
-        if (joined == 0)
-        {
-            _socket.SetSocketOption(SocketOptionLevel.IP, SocketOptionName.AddMembership, new MulticastOption(Group.Address, IPAddress.Any));
-        }
+        _interfaces = [.. joined];
+        if (joined.Count > 0) return;
+        try { _socket.SetSocketOption(SocketOptionLevel.IP, SocketOptionName.AddMembership, new MulticastOption(Group.Address, IPAddress.Any)); }
+        catch (SocketException) { /* no network yet: joined when one comes */ }
     }
 
-    public void Send(byte[] packet, IPEndPoint? to = null) => _socket.SendTo(packet, to ?? Group);
+    /// <summary>A cable, Wi-Fi or VPN came or went.</summary>
+    private void OnNetworkChanged(object? sender, EventArgs e)
+    {
+        try { if (!_stop.IsCancellationRequested) JoinInterfaces(); }
+        catch (Exception x) when (x is ObjectDisposedException or NetworkInformationException) { /* closing, or the list was changing */ }
+    }
+
+    public void Send(byte[] packet, IPEndPoint? to = null)
+    {
+        var interfaces = _interfaces;
+        if (to != null || interfaces.Length == 0) { _socket.SendTo(packet, to ?? Group); return; }
+        var sent = false;
+        SocketException? refused = null;
+        lock (_sending)
+            foreach (var index in interfaces)
+            {
+                try
+                {
+                    _socket.SetSocketOption(SocketOptionLevel.IP, SocketOptionName.MulticastInterface, IPAddress.HostToNetworkOrder(index));
+                    _socket.SendTo(packet, Group);
+                    sent = true;
+                }
+                catch (SocketException e) { refused = e; } // one adapter refusing must not stop the others
+            }
+        if (!sent && refused != null) throw refused;
+    }
 
     private async Task ReceiveLoopAsync()
     {
@@ -82,6 +120,7 @@ public sealed class UdpMdnsTransport : IMdnsTransport
 
     public void Dispose()
     {
+        NetworkChange.NetworkAddressChanged -= OnNetworkChanged;
         _stop.Cancel();
         try { _socket.Close(); } catch (SocketException) { }
         _stop.Dispose();

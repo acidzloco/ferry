@@ -1,0 +1,103 @@
+{
+  "coordinateSpace": "normalized",
+  "ports": [
+    { "id": "kuching", "label": "Kuching", "pos": [0.16, 0.72] },
+    { "id": "miri", "label": "Miri", "pos": [0.38, 0.44] },
+    { "id": "kk", "label": "Kota Kinabalu", "pos": [0.56, 0.22] },
+    { "id": "sandakan", "label": "Sandakan", "pos": [0.78, 0.25] },
+    { "id": "tawau", "label": "Tawau", "pos": [0.76, 0.43] },
+    { "id": "balikpapan", "label": "Balikpapan", "pos": [0.64, 0.68] },
+    { "id": "banjarmasin", "label": "Banjarmasin", "pos": [0.46, 0.86] },
+    { "id": "pontianak", "label": "Pontianak", "pos": [0.12, 0.60] }
+  ],
+  "routes": [
+    {
+      "slot": 1,
+      "from": "kuching",
+      "to": "miri",
+      "waypoints": [
+        [0.16, 0.72],
+        [0.24, 0.58],
+        [0.32, 0.49],
+        [0.38, 0.44]
+      ]
+    },
+    {
+      "slot": 2,
+      "from": "miri",
+      "to": "kk",
+      "waypoints": [
+        [0.38, 0.44],
+        [0.44, 0.34],
+        [0.50, 0.26],
+        [0.56, 0.22]
+      ]
+    },
+    {
+      "slot": 3,
+      "from": "kk",
+      "to": "sandakan",
+      "waypoints": [
+        [0.56, 0.22],
+        [0.64, 0.14],
+        [0.73, 0.17],
+        [0.78, 0.25]
+      ]
+    },
+    {
+      "slot": 4,
+      "from": "sandakan",
+      "to": "tawau",
+      "waypoints": [
+        [0.78, 0.25],
+        [0.85, 0.32],
+        [0.83, 0.39],
+        [0.76, 0.43]
+      ]
+    },
+    {
+      "slot": 5,
+      "from": "tawau",
+      "to": "balikpapan",
+      "waypoints": [
+        [0.76, 0.43],
+        [0.79, 0.55],
+        [0.72, 0.63],
+        [0.64, 0.68]
+      ]
+    },
+    {
+      "slot": 6,
+      "from": "balikpapan",
+      "to": "banjarmasin",
+      "waypoints": [
+        [0.64, 0.68],
+        [0.61, 0.80],
+        [0.53, 0.87],
+        [0.46, 0.86]
+      ]
+    },
+    {
+      "slot": 7,
+      "from": "banjarmasin",
+      "to": "pontianak",
+      "waypoints": [
+        [0.46, 0.86],
+        [0.30, 0.88],
+        [0.16, 0.81],
+        [0.12, 0.60]
+      ]
+    },
+    {
+      "slot": 8,
+      "from": "pontianak",
+      "to": "kuching",
+      "waypoints": [
+        [0.12, 0.60],
+        [0.10, 0.66],
+        [0.12, 0.71],
+        [0.16, 0.72]
+      ]
+    }
+  ]
+}

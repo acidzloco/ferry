@@ -24,6 +24,9 @@ public sealed class MfH264Encoder : IDisposable
     private int? _pendingBitrate;
     private byte[]? _sequenceHeader;
 
+    /// <summary>How long Encode waits for the picture it just handed in (tests: 0 = a busy graphics card).</summary>
+    internal int OutputWaitMs { get; set; }
+
     public MfH264Encoder(int width, int height, int fps, int bitrate, EncoderChoice choice = EncoderChoice.Auto)
         : this(width, height, fps, bitrate, choice, null) { }
 
@@ -33,6 +36,7 @@ public sealed class MfH264Encoder : IDisposable
     {
         Mf.Startup();
         (_w, _h, _fps) = (width, height, fps);
+        OutputWaitMs = 1000 / fps + 5; // about one frame
         string? failure = null;
 
         if (choice == EncoderChoice.Auto)
@@ -102,7 +106,7 @@ public sealed class MfH264Encoder : IDisposable
                 {
                     case 601: _needInput.Release(); break;  // METransformNeedInput
                     case 602: _haveOutput.Release(); break; // METransformHaveOutput
-                    case 606: _drained.Release(); break;    // METransformDrainComplete
+                    case 603: _drained.Release(); break;    // METransformDrainComplete
                 }
             }
         }
@@ -192,11 +196,11 @@ public sealed class MfH264Encoder : IDisposable
         if (_events != null)
         {
             // A busy encoder drops this picture rather than stalling capture.
-            if (_needInput.Wait(500))
+            if (WaitForInput(500))
             {
                 _mft.ProcessInput(0, sample, 0);
                 // Usually ready within a few ms; wait up to ~one frame so it goes out now, not a frame late.
-                if (_ready.Count == 0 && _haveOutput.Wait(1000 / _fps + 5)) PullOne();
+                if (_ready.Count == 0 && _haveOutput.Wait(OutputWaitMs)) PullOne();
             }
             while (_haveOutput.Wait(0)) PullOne();
         }
@@ -211,6 +215,19 @@ public sealed class MfH264Encoder : IDisposable
             PullSync();
         }
         return _ready.Count > 0 ? _ready.Dequeue() : null;
+    }
+
+    /// <summary>Waits until the encoder asks for a picture, taking finished ones out meanwhile: it asks for nothing
+    /// while one is waiting to be taken, so a picture that got ready late would otherwise cost the whole wait.</summary>
+    private bool WaitForInput(int ms)
+    {
+        var until = Environment.TickCount64 + ms;
+        while (true)
+        {
+            while (_haveOutput.Wait(0)) PullOne();
+            if (_needInput.Wait(5)) return true;
+            if (Environment.TickCount64 >= until) return false;
+        }
     }
 
     /// <summary>Finishes every frame still inside the encoder.</summary>
@@ -269,9 +286,28 @@ public sealed class MfH264Encoder : IDisposable
         }
     }
 
+    private bool _disposed;
+
+    /// <summary>A hardware encoder works on Windows' own threads. NVIDIA's goes on there after it was shut down, into a lock
+    /// that is gone by then, and takes the whole program with it: so it finishes what it has first.</summary>
+    private void Finish()
+    {
+        try
+        {
+            _mft.ProcessMessage(TMessageType.MessageCommandDrain, 0);
+            var until = Environment.TickCount64 + 1000;
+            while (!_drained.Wait(0) && Environment.TickCount64 < until)
+                if (_haveOutput.Wait(5)) PullOne();
+        }
+        catch (SharpGenException) { /* it failed already: nothing is running */ }
+    }
+
     public void Dispose()
     {
+        if (_disposed) return;
+        _disposed = true;
         try { _mft.ProcessMessage(TMessageType.MessageNotifyEndOfStream, 0); } catch (SharpGenException) { }
+        if (_events != null) Finish();
         if (_eventThread != null)
         {
             // Shutting the transform down ends the blocked GetEvent with MF_E_SHUTDOWN.

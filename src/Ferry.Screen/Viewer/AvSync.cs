@@ -21,6 +21,13 @@ public sealed class AvSync
     public const int StallGraceMs = 100;
     /// <summary>Re-anchor a continuous run when the wanted play time moves this far from the anchored one.</summary>
     public const int ReanchorMs = 25;
+    /// <summary>Every move is heard. A picture that wobbles (a phone between 24 and 30 frames a second) moved the sound back and
+    /// forth all the time. So a move back, soon after the last one, waits: while the sound is still between
+    /// <see cref="MostAheadMs"/> and <see cref="MostBehindMs"/> of its picture (nobody sees that; the picture's age is smoothed, so some room is left) it must stay off for this long. Moves in one direction (the picture really got later) are still made at once.</summary>
+    public const int PatienceMs = 2_000;
+    public const int MostAheadMs = 15, MostBehindMs = 100;
+    /// <summary>A move back within this time of the last one is a wobble.</summary>
+    public const int WobbleMs = 10_000;
     /// <summary>A pts jump bigger than this (silence on the host) starts a new run.</summary>
     public const int GapMs = 200;
     private const double LagSmoothing = 0.1;
@@ -31,6 +38,7 @@ public sealed class AvSync
     private (long Pts, long Local)? _lastShown;
     private long? _anchor, _lastAudioPts;
     private long _lastUnderrun;
+    private (long Since, int Side)? _off, _moved;
 
     public int MarginMs { get; private set; } = MarginMinMs;
     /// <summary>How far the sound is behind the picture (+) or ahead of it (−), for the last packet.</summary>
@@ -87,12 +95,30 @@ public sealed class AvSync
         var wanted = Math.Max(audioPts + Net + delay, arrivalMs + earliestAfterArrivalMs);
         OffsetMs = (int)(wanted - pictureAt); // the real offset, also when the sound path is the slow one
         var newRun = _anchor is not { } anchor || _lastAudioPts is not { } last || Math.Abs(audioPts - last) > GapMs
-            || Math.Abs(wanted - (audioPts + anchor)) > ReanchorMs;
+            || MustMove(wanted - (audioPts + anchor), audioPts + anchor - pictureAt, arrivalMs + earliestAfterArrivalMs - (audioPts + anchor), arrivalMs);
         var continuing = _anchor != null && _lastAudioPts is { } prev && Math.Abs(audioPts - prev) <= GapMs;
+        if (newRun)
+        {
+            _off = null;
+            _moved = continuing && _anchor is { } from ? (arrivalMs, Math.Sign(wanted - audioPts - from)) : null;
+        }
         AnchorMovedMs = newRun && continuing ? wanted - audioPts - _anchor!.Value : 0;
         if (newRun) _anchor = wanted - audioPts;
         _lastAudioPts = Math.Max(audioPts, newRun ? audioPts : _lastAudioPts!.Value);
         return audioPts + _anchor!.Value;
+    }
+
+    /// <param name="by">How far the wanted time is from the anchored one.</param>
+    /// <param name="behind">How far the sound would be behind its picture if it did not move.</param>
+    /// <param name="tooEarly">How much later than the anchored time this packet can be heard at the soonest.</param>
+    private bool MustMove(long by, long behind, long tooEarly, long nowMs)
+    {
+        if (Math.Abs(by) <= ReanchorMs) { _off = null; return false; }
+        if (behind is < -MostAheadMs or > MostBehindMs || tooEarly > ReanchorMs) return true;
+        var side = Math.Sign(by);
+        if (_moved is not { } last || last.Side == side || nowMs - last.Since > WobbleMs) return true;
+        if (_off is not { } off || off.Side != side) { _off = (nowMs, side); return false; }
+        return nowMs - off.Since >= PatienceMs;
     }
 
     /// <summary>The buffer cut its queue: move the anchor earlier by the same amount.</summary>
@@ -113,6 +139,7 @@ public sealed class AvSync
         _lastShown = null;
         _anchor = null;
         _lastAudioPts = null;
+        (_off, _moved) = (null, null);
     }
 
     private long Net => _net.Value;

@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
@@ -32,11 +33,12 @@ public class ScreenshotTests
     private static void Save(Control root, string dir, string file)
     {
         for (var i = 0; i < 3; i++) { Dispatcher.UIThread.RunJobs(); root.UpdateLayout(); }
-        var size = root.Bounds.Size;
-        using var rtb = new RenderTargetBitmap(new PixelSize((int)Math.Round(size.Width * Scale), (int)Math.Round(size.Height * Scale)),
-            new Vector(96 * Scale, 96 * Scale));
-        rtb.Render(root);
-        rtb.Save(Path.Combine(dir, file), PngBitmapEncoderOptions.Default);
+        // The window itself at a phone's scale: rendering the page into a bitmap hides scaling bugs.
+        var window = (Window)TopLevel.GetTopLevel(root)!;
+        window.SetRenderScaling(Scale);
+        Dispatcher.UIThread.RunJobs();
+        using var shot = window.CaptureRenderedFrame()!;
+        shot.Save(Path.Combine(dir, file), PngBitmapEncoderOptions.Default);
     }
 
     /// <summary>A 320×240 picture in Ferry mint, what the bundled check clip decodes to.</summary>
@@ -125,7 +127,9 @@ public class ScreenshotTests
         File.WriteAllBytes(Path.Combine(server.Root, "readme.txt"), new byte[2_000]);
 
         var ticker = new ManualTicker();
-        var app = new MobileComposition(platform, new Ferry.App.Services.AvaloniaUiDispatcher(), null, null, ticker);
+        var app = new MobileComposition(platform, new Ferry.App.Services.AvaloniaUiDispatcher(), null, null, ticker,
+            discoveryTransport: () => new Ferry.Core.Tests.TestUtil.SilentMdns(), // never this network's real devices
+            probe: (host, _, _) => Task.FromResult(host is "192.168.1.20" or "192.168.1.30"));
         app.Sites.Save("Gaming PC", new ConnectionProfile("192.168.1.20", 21, Protocol.FtpsExplicit, "ali"), kind: SiteKind.PC);
         app.Sites.Save("PS5", new ConnectionProfile("192.168.1.40", 2121, Protocol.Ftp, "", MaxConnections: 1), kind: SiteKind.PS5);
         app.Sites.Save("Home NAS", new ConnectionProfile("192.168.1.30", 22, Protocol.Sftp, "ali"), kind: SiteKind.Other);
@@ -133,7 +137,25 @@ public class ScreenshotTests
         app.SettingsPage.DeviceName = "Pixel 9";
         var w = Ui.Phone(app);
         var root = (Control)w.Content!;
-        Save(root, outDir, "android-sites.png");
+        await app.HomePage.Presence.CheckNowAsync();
+        var gaming = app.Sites.Sites.Single(s => s.Name == "Gaming PC").Id;
+        IReadOnlyList<LiveTransfer> moving =
+            [new(gaming, Guid.NewGuid(), "holiday-2026.mp4", true, TransferState.Running, 1_000_000_000, 640_000_000, 48_000_000)];
+        var live = typeof(MapViewModel).GetField("_live", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        var real = live.GetValue(app.HomePage.Map);
+        live.SetValue(app.HomePage.Map, () => moving); // a made-up file under way
+        ticker.Fire();
+        Dispatcher.UIThread.RunJobs();
+        Save(root, outDir, "android-home.png");
+        app.HomePage.OpenMapCommand.Execute(null);
+        w.UpdateLayout();
+        Dispatcher.UIThread.RunJobs();
+        Save(root, outDir, "android-map.png");
+        app.HomePage.Edit.EditCommand.Execute(null);
+        Dispatcher.UIThread.RunJobs();
+        Save(root, outDir, "android-map-edit.png");
+        app.HomePage.CloseMapCommand.Execute(null);
+        live.SetValue(app.HomePage.Map, real);
 
         app.SitesPage.AddPs5Command.Execute(null);
         Save(root, outDir, "android-site-editor-ps5.png");
@@ -145,6 +167,19 @@ public class ScreenshotTests
         await app.FilesPage.Phone.NavigateAsync("saf:k1");
         app.FilesPage.ShowPhone = true;
         Save(root, outDir, "android-files-phone.png");
+        var movie = app.FilesPage.Phone.Entries.First(e => !e.IsDirectory);
+        app.FilesPage.LongPress(movie);
+        app.FilesPage.BeginDrag();
+        app.FilesPage.DragOver(app.FilesPage.DropTargets[0]);
+        w.UpdateLayout();
+        Save(root, outDir, "android-drag.png");
+        await app.FilesPage.EndDragAsync(null);
+        app.FilesPage.GoUp();
+        _ = app.ShareAsync([new SharedFile("IMG_2041.jpg", 3, () => new MemoryStream(new byte[3])), new SharedFile("IMG_2042.jpg", 3, () => new MemoryStream(new byte[3]))]);
+        await Until(() => app.Dialogs.Top is SendToSheet);
+        w.UpdateLayout();
+        Save(root, outDir, "android-share.png");
+        app.Dialogs.CancelTop();
         await app.FilesPage.OpenSiteAsync(site);
         await app.FilesPage.Remote.NavigateAsync("/");
         Save(root, outDir, "android-files-remote.png");

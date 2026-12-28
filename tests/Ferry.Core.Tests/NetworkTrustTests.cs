@@ -25,6 +25,17 @@ public class NetworkTrustTests
 
     private static Trust C(string local, string remote) => Trust.Classify(IPAddress.Parse(local), IPAddress.Parse(remote));
 
+    [Theory]
+    [InlineData("Tailscale", "Tailscale Tunnel", true, "100.80.1.2")]
+    [InlineData("tailscale0", "", true, "100.80.1.2")]
+    [InlineData("tun0", "tun0", true, "100.80.1.2", "fd7a:115c:a1e0::1:2")] // Android names every VPN "tun0"
+    [InlineData("tun0", "tun0", false, "100.80.1.2")]                       // another VPN that uses the same IPv4 range
+    [InlineData("tun0", "tun0", false, "10.8.0.2", "fd00::2")]
+    [InlineData("rmnet0", "rmnet0", false, "100.80.1.2", "2001:db8::1")]    // a mobile carrier's own shared range
+    [InlineData("wlan0", "wlan0", false, "100.80.1.2", "fd7a:115c:a1e0::1:2")]
+    public void Tailscale_is_known_by_its_name_or_on_android_by_its_own_ipv6_range(string name, string description, bool expected, params string[] addresses) =>
+        Assert.Equal(expected, SystemAdapterLookup.IsTailscaleAdapter(name, description, addresses.Select(IPAddress.Parse)));
+
     [Fact] public void Loopback_is_local() => Assert.Equal(Server.Trust.Local, C("127.0.0.1", "127.0.0.1"));
     [Fact] public void Ipv6_loopback_is_local() => Assert.Equal(Server.Trust.Local, C("::1", "::1"));
     [Fact] public void Tailnet_peer_on_tailscale_adapter() => Assert.Equal(Server.Trust.Tailscale, C("100.101.102.103", "100.64.5.6"));

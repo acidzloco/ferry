@@ -116,9 +116,11 @@ public class HostInputGuardTests
     {
         // Start gives up after its timeout; the late thread must neither crash the process (it used to Set a disposed
         // event) nor stay behind holding the mouse hook and the hotkey with nobody able to stop it.
-        using var guard = new HostInputGuard { StartTimeout = TimeSpan.FromMilliseconds(50), BeforeReady = () => Thread.Sleep(300) };
+        using var late = new ManualResetEventSlim();
+        using var guard = new HostInputGuard { StartTimeout = TimeSpan.FromMilliseconds(50), BeforeReady = () => late.Wait() };
         Assert.False(guard.Start());
-        await Task.Delay(800);
+        late.Set();
+        for (var i = 0; i < 500 && guard.WatcherRunning; i++) await Task.Delay(20);
         Assert.False(guard.WatcherRunning);
 
         guard.BeforeReady = null;

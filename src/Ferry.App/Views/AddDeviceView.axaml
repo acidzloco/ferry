@@ -1,0 +1,114 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Ferry.App.ViewModels"
+             xmlns:c="using:Ferry.App.Controls"
+             xmlns:ui="using:FluentAvalonia.UI.Controls"
+             x:Class="Ferry.App.Views.AddDeviceView"
+             x:DataType="vm:AddDeviceViewModel">
+  <ScrollViewer>
+    <StackPanel Margin="24,20" Spacing="16">
+      <Grid ColumnDefinitions="*,Auto">
+        <TextBlock Classes="title" Text="Add a device" />
+        <TextBlock x:Name="ClosesText" Grid.Column="1" Classes="meta" Text="{Binding ClosesText}" VerticalAlignment="Center" IsVisible="{Binding IsWaiting}" />
+      </Grid>
+      <TextBlock x:Name="NoteText" Classes="warning" Text="{Binding Note}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite">
+        <TextBlock.IsVisible>
+          <MultiBinding Converter="{x:Static BoolConverters.And}">
+            <Binding Path="HasNote" />
+            <Binding Path="!IsDone" />
+          </MultiBinding>
+        </TextBlock.IsVisible>
+      </TextBlock>
+
+      <!-- The code, and PCs that have this panel open -->
+      <StackPanel Spacing="16" IsVisible="{Binding IsWaiting}">
+        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="20">
+          <c:QrView x:Name="Qr" Width="264" Height="264" Code="{Binding Code}" AutomationProperties.Name="QR code for pairing" />
+          <StackPanel Grid.Column="1" Spacing="14" VerticalAlignment="Center">
+            <StackPanel Spacing="3">
+              <TextBlock Classes="cardTitle" Text="Phone" />
+              <TextBlock Classes="meta" Text="Open Ferry, tap Scan, and point it at this code." TextWrapping="Wrap" />
+            </StackPanel>
+            <StackPanel Spacing="3">
+              <TextBlock Classes="cardTitle" Text="Another PC" />
+              <TextBlock Classes="meta" TextWrapping="Wrap">
+                <TextBlock.Text><MultiBinding StringFormat="Open Ferry there, press Add device, and choose “{0}”. Or choose that PC here:"><Binding Path="MyName" /></MultiBinding></TextBlock.Text>
+              </TextBlock>
+              <ItemsControl x:Name="NearbyList" ItemsSource="{Binding Nearby}" Margin="0,6,0,0">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:NearbyPc">
+                    <Button Classes="small" Margin="0,0,0,6" Content="{Binding Text}" CommandParameter="{Binding}"
+                            Command="{Binding $parent[UserControl].((vm:AddDeviceViewModel)DataContext).JoinCommand}" />
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <TextBlock Classes="meta" Opacity="0.75" Text="No PC on this network has Add device open." TextWrapping="Wrap" IsVisible="{Binding !HasNearby}" />
+            </StackPanel>
+          </StackPanel>
+        </Grid>
+
+        <Border Classes="card" Padding="16,12">
+          <StackPanel Spacing="8">
+            <TextBlock Classes="cardTitle" Text="Let the new device" />
+            <CheckBox x:Name="FilesBox" IsChecked="{Binding GiveFiles}" Content="send, get and delete files in this folder" />
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" Margin="28,0,0,0" IsEnabled="{Binding GiveFiles}">
+              <TextBlock Classes="meta mono" Text="{Binding Folder}" TextTrimming="PathSegmentEllipsis" ToolTip.Tip="{Binding Folder}" VerticalAlignment="Center" />
+              <Button Grid.Column="1" Classes="ghost small" Content="Change…" Command="{Binding ChangeFolderCommand}" />
+            </Grid>
+            <CheckBox x:Name="ScreenBox" IsChecked="{Binding GiveScreen}" IsVisible="{Binding CanGiveScreen}" Content="see this screen" />
+            <TextBlock Classes="meta" Text="You still press Allow here before anything is shared." TextWrapping="Wrap" />
+          </StackPanel>
+        </Border>
+
+        <Border Classes="card" Padding="16,12">
+          <StackPanel Spacing="8">
+            <TextBlock Classes="cardTitle" Text="Network check" />
+            <ItemsControl x:Name="CheckList" ItemsSource="{Binding Check}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:PcFindingRow">
+                  <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10" Margin="0,3">
+                    <Panel VerticalAlignment="Center">
+                      <Ellipse Width="8" Height="8" Fill="{DynamicResource Ferry.Mint}" IsVisible="{Binding Ok}" />
+                      <Ellipse Width="8" Height="8" Fill="{DynamicResource Ferry.Amber}" IsVisible="{Binding !Ok}" />
+                    </Panel>
+                    <TextBlock Grid.Column="1" Classes="meta" Text="{Binding Text}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                    <Button Grid.Column="2" Classes="small" Content="{Binding FixText}" ToolTip.Tip="{Binding FixTip}" IsVisible="{Binding HasFix}"
+                            Command="{Binding FixCommand}" CommandParameter="{Binding Fix}" />
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Border>
+
+        <Button Classes="ghost small" HorizontalAlignment="Left" Content="PS5, or a server without Ferry: set it up by hand"
+                Command="{Binding ByHandCommand}" IsVisible="{Binding HasByHand}" />
+      </StackPanel>
+
+      <!-- One message and what can be done about it -->
+      <StackPanel Spacing="18" Margin="0,20" IsVisible="{Binding !IsWaiting}">
+        <TextBlock x:Name="MessageText" Text="{Binding Message}" FontSize="16" TextWrapping="Wrap" Foreground="{DynamicResource Ferry.Ink}"
+                   AutomationProperties.LiveSetting="Assertive" />
+        <SelectableTextBlock x:Name="NumberText" Classes="mono" Text="{Binding Number}" FontSize="52" HorizontalAlignment="Center"
+                             Foreground="{DynamicResource Ferry.Mint}" IsVisible="{Binding IsNumber}" />
+        <Button x:Name="RefuseButton" Classes="small" HorizontalAlignment="Center" Content="Not my device" Command="{Binding RefuseCommand}" IsVisible="{Binding IsNumber}" />
+        <TextBox x:Name="NumberBox" Classes="mono" Text="{Binding TypedNumber}" PlaceholderText="6 digits" MaxLength="7" FontSize="28" Width="220"
+                 HorizontalAlignment="Center" HorizontalContentAlignment="Center" IsVisible="{Binding IsTypeNumber}" />
+        <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center" IsVisible="{Binding IsTypeNumber}">
+          <Button x:Name="SubmitButton" Classes="primary" Content="Pair" Command="{Binding SubmitNumberCommand}" IsDefault="{Binding IsTypeNumber}" />
+          <Button Content="Cancel" Command="{Binding CancelJoinCommand}" />
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center" IsVisible="{Binding IsApprove}">
+          <Button x:Name="AllowButton" Classes="primary" Content="Allow" Command="{Binding AllowCommand}" />
+          <Button x:Name="DenyButton" Content="Deny" Command="{Binding DenyCommand}" />
+        </StackPanel>
+        <ui:FAProgressRing Width="36" Height="36" IsVisible="{Binding IsBusy}" IsIndeterminate="{Binding IsBusy}" />
+        <StackPanel Spacing="14" IsVisible="{Binding IsDone}">
+          <TextBlock x:Name="ResultText" Classes="meta" Text="{Binding Note}" FontSize="14" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+          <Button Classes="small" HorizontalAlignment="Left" Content="Add another device" Command="{Binding StartCommand}" />
+        </StackPanel>
+        <Button x:Name="AgainButton" Classes="primary" HorizontalAlignment="Center" Content="Start again" Command="{Binding StartCommand}" IsVisible="{Binding IsEnded}" />
+      </StackPanel>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

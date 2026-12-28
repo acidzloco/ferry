@@ -13,6 +13,11 @@ public sealed record ConnectionProfile(
     string? PinnedFingerprint = null,
     int MaxConnections = 2)
 {
+    /// <summary>A paired device's further addresses, tried in order after <see cref="Host"/>. Not null = paired: the pinned
+    /// certificate alone says which machine is the right one, and nobody is asked to trust another.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<string>? OtherHosts { get; init; }
+
     public static int DefaultPort(Protocol p) => p switch
     {
         Protocol.Sftp => 22,

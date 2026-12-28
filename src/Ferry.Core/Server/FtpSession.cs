@@ -222,6 +222,7 @@ internal sealed class FtpSession
             _server.Throttle.RecordFailure(_remote.Address);
             if (_server.Users.Contains(_pendingUser)) _server.Throttle.RecordAccountFailure(_pendingUser);
             _server.Log($"Failed login for '{_pendingUser}' from {_remote.Address}");
+            _server.Reported(new FtpSignInReport(FtpSignInResult.Refused, _pendingUser, _remote.Address, "login incorrect"));
             _pendingUser = null;
             await ReplyAsync(530, "Login incorrect.", ct);
             if (_server.Throttle.IsBlocked(_remote.Address))
@@ -241,6 +242,7 @@ internal sealed class FtpSession
         {
             // users.json edited by hand, or saved by an older Ferry: refuse rather than expose the folder.
             _server.Log($"{user.Name}: login refused, shared folder not allowed — {whyNot}");
+            _server.Reported(new FtpSignInReport(FtpSignInResult.Refused, user.Name, _remote.Address, "shared folder not allowed"));
             _pendingUser = null;
             await ReplyAsync(530, "This account's shared folder is not allowed; the server owner must change it.", ct);
             return true;
@@ -254,12 +256,14 @@ internal sealed class FtpSession
         if (busy != null)
         {
             _server.Log($"{user.Name}: login from {_remote.Address} refused — the account {busy}");
+            _server.Reported(new FtpSignInReport(FtpSignInResult.Refused, user.Name, _remote.Address, "account already in use"));
             _pendingUser = null;
             await ReplyAsync(530, "This account is already in use (too many sessions or another place).", ct);
             return true;
         }
         _vfs = new VirtualFileSystem(user.RootPath, Fs);
         _server.Log($"{user.Name} logged in from {_remote.Address}{(_tls ? " (TLS)" : "")}");
+        _server.Reported(new FtpSignInReport(FtpSignInResult.SignedIn, user.Name, _remote.Address, _tls ? "TLS" : "plain"));
         _server.Changed(this);
         await ReplyAsync(230, "Login successful.", ct);
         return true;
@@ -633,14 +637,16 @@ internal sealed class FtpSession
         try { file = Fs.OpenRead(f.Path, offset); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { await ReplyAsync(550, "Cannot open file.", ct); return; }
 
-        bool? ok = null;
+        bool ok;
+        long bytes;
         await using (file)
         {
             var data = await OpenDataAsync(arg, ct);
             if (data == null) return;
-            ok = await TransferAsync($"⬇ {arg}", file, data, ct);
+            (ok, bytes) = await TransferAsync($"⬇ {arg}", file, data, ct);
         }
-        await ReplyTransferResultAsync(ok.Value, ct); // only after the file handle is closed
+        ReportTransfer(arg, upload: false, bytes, ok);
+        await ReplyTransferResultAsync(ok, ct); // only after the file handle is closed
     }
 
     private async Task StoreAsync(string arg, bool append, CancellationToken ct)
@@ -670,26 +676,30 @@ internal sealed class FtpSession
 
         _server.Wrote(p, FileWriteStage.Started);
         var ok = false;
+        long bytes = 0;
         try
         {
             await using (file)
-                ok = await TransferAsync($"⬆ {arg}", data, file, ct);
+                (ok, bytes) = await TransferAsync($"⬆ {arg}", data, file, ct);
         }
         finally
         {
             _server.Wrote(p, ok ? FileWriteStage.Completed : FileWriteStage.Incomplete);
         }
         Record(ok ? (append ? "APPE" : "STOR") : (append ? "APPE (incomplete)" : "STOR (incomplete)"), arg);
+        ReportTransfer(arg, upload: true, bytes, ok);
         await ReplyTransferResultAsync(ok, ct); // only after the file handle is closed
     }
 
-    /// <summary>Copies between file and data connection and closes the data connection. Caller replies.</summary>
-    private async Task<bool> TransferAsync(string label, Stream from, Stream to, CancellationToken ct)
+    /// <summary>Copies between file and data connection and closes the data connection. Caller replies.
+    /// Returns whether it finished and how many bytes actually moved (for the Logbook's transfer report).</summary>
+    private async Task<(bool Ok, long Bytes)> TransferAsync(string label, Stream from, Stream to, CancellationToken ct)
     {
         var dataStream = from is OwnedStream ? from : to;
         _currentTransfer = label;
         _server.Changed(this);
         var ok = true;
+        long bytes = 0;
         var buffer = new byte[BufferSize];
         using var stall = CancellationTokenSource.CreateLinkedTokenSource(ct);
         try
@@ -703,6 +713,7 @@ internal sealed class FtpSession
                 if (n == 0) break;
                 stall.CancelAfter(_server.Options.DataTimeout);
                 await to.WriteAsync(buffer.AsMemory(0, n), stall.Token);
+                bytes += n;
             }
             await to.FlushAsync(ct);
         }
@@ -716,8 +727,12 @@ internal sealed class FtpSession
         _currentTransfer = null;
         if (ok) _server.Log($"{_user!.Name}: {label} done");
         _server.Changed(this);
-        return ok;
+        return (ok, bytes);
     }
+
+    /// <summary>Tells the Logbook a file moved: the client's own path, its size and whether it finished.</summary>
+    private void ReportTransfer(string arg, bool upload, long bytes, bool ok) =>
+        _server.Reported(new FtpTransferReport(_user?.Name ?? "?", _remote.Address, Virtual(arg), upload, bytes, ok));
 
     private Task ReplyTransferResultAsync(bool ok, CancellationToken ct) => ok
         ? ReplyAsync(226, "Transfer complete.", ct)

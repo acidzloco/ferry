@@ -112,8 +112,13 @@ public sealed partial class SitesViewModel : ObservableObject
     public void RefreshFound()
     {
         var hosts = _discovery?.Hosts ?? [];
+        // A paired device found at another home address: remember it, so it is reached there first.
+        foreach (var h in hosts)
+            if (h.DeviceId.Length > 0 && h.Addresses.Count > 0 && !h.Addresses.Any(a => _store.Sites.Any(s => s.DeviceId == h.DeviceId && s.Hosts.Contains(a.ToString()))))
+                _store.SeenAt(h.DeviceId, h.Addresses[0].ToString());
         Found.Clear();
-        foreach (var h in hosts) Found.Add(new FoundHostViewModel(h));
+        foreach (var h in hosts)
+            if (h.FtpPort > 0 || h.ScreenPort > 0) Found.Add(new FoundHostViewModel(h));
         OnPropertyChanged(nameof(HasFound));
     }
 
@@ -174,6 +179,25 @@ public sealed partial class SitesViewModel : ObservableObject
         if (row.RustDeskPath is { } path) _launcher.Launch(path);
     }
 
+    /// <summary>Opens "Add device"; null where this device has no such panel.</summary>
+    public Action? OpenPairing { get; set; }
+    public bool CanPair => OpenPairing != null;
+
+    [RelayCommand]
+    private void Pair() => OpenPairing?.Invoke();
+
+    /// <summary>"Check": one real connection to its files and its screen, and the likely cause when one fails.</summary>
+    [RelayCommand]
+    private async Task CheckAsync(SiteRowViewModel? row)
+    {
+        if (row == null || Current(row) is not { } site) return;
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        string result;
+        try { result = ReachCheck.Describe(site.Name, await Task.Run(() => ReachCheck.DeviceAsync(site, _store.Resolve(site), limit.Token))); }
+        catch (OperationCanceledException) { result = $"{site.Name} did not answer in time."; }
+        await _dialogs.ShowErrorAsync("Connection check", result);
+    }
+
     [RelayCommand]
     private Task AddAsync() => CreateAsync(Editor(SiteEditorViewModel.New()));
 
@@ -191,7 +215,7 @@ public sealed partial class SitesViewModel : ObservableObject
         if (!await _dialogs.EditSiteAsync(editor) || !editor.IsValid) return;
         if (editor.EnsureStagingFolder() is { } error) { await _dialogs.ShowErrorAsync("Site", error); return; }
         var site = _store.Save(editor.Name.Trim(), editor.ToProfile(null), NullIfEmpty(editor.Folder), screenPort: editor.ScreenPort, kind: editor.Kind);
-        SavePush(site.Id, editor);
+        SaveFolders(site.Id, editor);
         if (editor.PushAvailable) _store.UpdateAi(site.Id, editor.AiEnabled, NullIfEmpty(editor.AiRemoteFolder.Trim()));
         Reload();
     }
@@ -207,7 +231,7 @@ public sealed partial class SitesViewModel : ObservableObject
         if (!await _dialogs.EditSiteAsync(editor) || !editor.IsValid) return;
         if (editor.EnsureStagingFolder() is { } error) { await _dialogs.ShowErrorAsync("Site", error); return; }
         _store.Save(editor.Name.Trim(), editor.ToProfile(site.ProfileWithoutSecret), NullIfEmpty(editor.Folder), site.Id, editor.ScreenPort, editor.Kind);
-        SavePush(site.Id, editor);
+        SaveFolders(site.Id, editor);
         if (!editor.PushAvailable) { Reload(); return; }
         var folder = NullIfEmpty(editor.AiRemoteFolder.Trim());
         _store.UpdateAi(site.Id, editor.AiEnabled, folder);
@@ -215,8 +239,9 @@ public sealed partial class SitesViewModel : ObservableObject
         Reload();
     }
 
-    private void SavePush(Guid id, SiteEditorViewModel editor)
+    private void SaveFolders(Guid id, SiteEditorViewModel editor)
     {
+        if (!editor.IsPs5) _store.UpdateDropFolder(id, editor.DropFolder.Trim());
         if (editor.IsPs5 && editor.PushAvailable)
             _store.UpdatePush(id, editor.StagingFolder.Trim(), editor.PushTarget.Trim(), editor.PushEnabled, editor.PushVerifyReadBack);
     }
@@ -248,7 +273,7 @@ public sealed partial class SitesViewModel : ObservableObject
         var profile = _store.Resolve(site);
         var target = new ScreenViewerTarget(site.Name, profile.Host, site.ScreenPort, site.ScreenFingerprint,
             string.IsNullOrEmpty(profile.User) ? null : profile.User, profile.Password, site.ScreenMuted,
-            Math.Clamp(site.ScreenVolume, 0, 200)); // a hand-edited file can't open the viewer outside 0–200 %
+            Math.Clamp(site.ScreenVolume, 0, 200), site.Id) { OtherHosts = profile.OtherHosts }; // a hand-edited file can't open the viewer outside 0–200 %
         _viewScreen(target, pin => _store.UpdateScreen(site.Id, fingerprint: pin), muted => _store.UpdateScreen(site.Id, muted: muted),
             volume => _store.UpdateScreen(site.Id, volume: volume));
     }

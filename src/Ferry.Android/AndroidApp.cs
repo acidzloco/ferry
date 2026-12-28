@@ -15,6 +15,8 @@ public sealed class AndroidApp : AvaloniaAndroidApplication<MobileApp>
     public override void OnCreate()
     {
         MobileApp.PlatformFactory = () => new AndroidPlatform(this);
+        // Android's "Remove animations": the ferries then stand still between updates.
+        Ferry.App.Services.ReducedMotion.Read = () => !global::Android.Animation.ValueAnimator.AreAnimatorsEnabled();
         base.OnCreate();
     }
 

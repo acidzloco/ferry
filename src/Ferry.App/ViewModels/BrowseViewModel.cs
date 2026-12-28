@@ -26,7 +26,7 @@ public sealed partial class BrowseViewModel : ObservableObject
         Queue.AttachAi(ai, locks);
         Local.TransferRequested = entries => UploadPathsAsync(entries.Select(e => e.FullPath).ToList(), Remote.Path);
         Remote.TransferRequested = entries => DownloadEntriesAsync(entries, Local.Path);
-        Connection.Connected += () => Queue.Attach(Connection.Queue, Connection.KeyOf);
+        Connection.Connected += () => Queue.Attach(Connection.Queue, Connection.KeyOf, Connection.SiteId);
         Connection.Disconnected += () =>
         {
             Queue.Attach(null);

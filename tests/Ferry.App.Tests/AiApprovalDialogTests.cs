@@ -271,6 +271,7 @@ public class AiApprovalDialogTests
         public Task<bool> TrustAsync(string host, string fingerprint, bool changed) => throw Boom();
         public Task<(Ferry.Core.Transfer.ConflictAction Action, bool ForAll)?> AskConflictAsync(string name, string direction) => throw Boom();
         public Task<string?> PromptAsync(string title, string initial) => throw Boom();
+        public Task<Stream?> PickPictureAsync(string title) => throw Boom();
         public Task ShowErrorAsync(string title, string message) => throw Boom();
         public Task<UserEdit?> EditUserAsync(UserEdit? existing) => throw Boom();
         public Task<string?> PickFolderAsync(string title) => throw Boom();

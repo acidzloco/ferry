@@ -48,7 +48,7 @@ public sealed class NetworkTrust(IAdapterLookup adapters)
 }
 
 /// <summary>
-/// Adapters from System.Net.NetworkInformation. Tailscale = the adapter named/described "Tailscale". Cached; rebuilt when
+/// Adapters from System.Net.NetworkInformation. Tailscale: see <see cref="IsTailscaleAdapter"/>. Cached; rebuilt when
 /// addresses or availability change and at most every 5 s (a network's profile can change without an address change,
 /// and Windows may still be "identifying" a new network when its address appears).
 /// </summary>
@@ -118,14 +118,21 @@ public sealed class SystemAdapterLookup : IAdapterLookup, IDisposable
     private static void Add(Dictionary<IPAddress, AdapterInfo> map, NetworkInterface nic, IReadOnlyDictionary<string, NetworkProfile>? profiles)
     {
         if (nic.OperationalStatus != OperationalStatus.Up || nic.NetworkInterfaceType == NetworkInterfaceType.Loopback) return;
-        var isTailscale = nic.Name.Contains("Tailscale", StringComparison.OrdinalIgnoreCase)
-            || nic.Description.Contains("Tailscale", StringComparison.OrdinalIgnoreCase);
+        var addresses = nic.GetIPProperties().UnicastAddresses.Select(a => a.Address).ToList();
+        var isTailscale = IsTailscaleAdapter(nic.Name, nic.Description, addresses);
         var profile = profiles == null ? NetworkProfile.Private : profiles.GetValueOrDefault(nic.Id, NetworkProfile.Unknown);
         var info = new AdapterInfo(nic.Id, nic.Name, isTailscale, profile);
-        foreach (var a in nic.GetIPProperties().UnicastAddresses)
-            if (a.Address.AddressFamily is AddressFamily.InterNetwork or AddressFamily.InterNetworkV6)
-                map[NetworkClassifier.Normalize(a.Address)] = info;
+        foreach (var a in addresses)
+            if (a.AddressFamily is AddressFamily.InterNetwork or AddressFamily.InterNetworkV6)
+                map[NetworkClassifier.Normalize(a)] = info;
     }
+
+    /// <summary>By its name; on Android every VPN is called "tun0", so there by the IPv6 range only Tailscale uses. Its
+    /// IPv4 range is not proof: mobile carriers and other VPNs use it too.</summary>
+    internal static bool IsTailscaleAdapter(string name, string description, IEnumerable<IPAddress> addresses) =>
+        name.Contains("Tailscale", StringComparison.OrdinalIgnoreCase) || description.Contains("Tailscale", StringComparison.OrdinalIgnoreCase)
+        || name.StartsWith("tun", StringComparison.Ordinal)
+            && addresses.Any(a => a.AddressFamily == AddressFamily.InterNetworkV6 && NetworkClassifier.IsTailscale(a));
 
     public void Dispose()
     {

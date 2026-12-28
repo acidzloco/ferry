@@ -178,7 +178,7 @@ public class SitesViewModelTests
 
         vm.ViewScreenCommand.Execute(vm.Sites.Single());
         var (t, save, _) = Assert.Single(opened);
-        Assert.Equal(new ScreenViewerTarget("Rig 4090", "192.168.1.20", 2200, null, "ali", "rahsia123"), t); // FTP pin is not the screen pin
+        Assert.Equal(new ScreenViewerTarget("Rig 4090", "192.168.1.20", 2200, null, "ali", "rahsia123", SiteId: t.SiteId), t); // FTP pin is not the screen pin
 
         save("SC:RE:EN");
         var after = store.Sites.Single();
@@ -251,7 +251,7 @@ public class SitesViewModelTests
     [InlineData(SiteKind.PC, true)]
     [InlineData(SiteKind.Other, true)]
     [InlineData(SiteKind.PS5, false)]
-    [InlineData(SiteKind.Phone, false)]
+    [InlineData(SiteKind.Phone, true)]
     public void View_screen_shows_only_for_kinds_that_have_a_screen_host(SiteKind kind, bool shown)
     {
         using var dir = new TempDir();

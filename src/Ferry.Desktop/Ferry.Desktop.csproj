@@ -21,6 +21,9 @@
     <!-- Licence notices (BSD-3-Clause asks for the text with binaries): next to Ferry.exe, outside the single file. -->
     <Content Include="..\..\THIRD_PARTY_NOTICES.md" Link="THIRD_PARTY_NOTICES.md" CopyToOutputDirectory="PreserveNewest"
              CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <!-- Swappable fleet theme packs live next to Ferry.exe so users/contributors can add ships or swap maps. -->
+    <Content Include="..\..\themes\**" Link="themes\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />

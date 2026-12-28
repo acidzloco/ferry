@@ -46,6 +46,17 @@
               <CheckBox x:Name="AllowControlBox" Content="Allow control for this session" IsChecked="{Binding AllowControl}" />
               <TextBlock Classes="meta" Text="{x:Static vm:RemoteScreenViewModel.ControlHint}" TextWrapping="Wrap" />
             </StackPanel>
+            <StackPanel Margin="0,8,0,0" Spacing="2" IsVisible="{Binding HasSeveralViewers}">
+              <TextBlock Classes="meta" Text="Allow control for this session:" />
+              <ItemsControl x:Name="ViewerControls" ItemsSource="{Binding Viewers}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:ViewerControlViewModel">
+                    <CheckBox Content="{Binding Text}" IsChecked="{Binding HasControl}" IsEnabled="{Binding CanControl}" />
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <TextBlock Classes="meta" Text="{x:Static vm:RemoteScreenViewModel.ControlHint}" TextWrapping="Wrap" />
+            </StackPanel>
           </StackPanel>
           <StackPanel Grid.Column="1" Spacing="8" VerticalAlignment="Center">
             <Button x:Name="StopSharingButton" Classes="primary" Content="Stop sharing" HorizontalAlignment="Stretch"
@@ -83,9 +94,9 @@
           <ComboBox x:Name="ScreenMonitorBox" Grid.Column="1" MinWidth="260" ItemsSource="{Binding MonitorChoices}"
                     SelectedIndex="{Binding SelectedMonitor}" />
           <StackPanel Grid.Row="1" Grid.Column="1" Spacing="2">
-            <CheckBox x:Name="ViewerChooseBox" Content="Viewer may choose monitor" IsChecked="{Binding ViewerMayChooseMonitor}"
+            <CheckBox x:Name="ViewerChooseBox" Content="Viewer may choose monitor or app window" IsChecked="{Binding ViewerMayChooseMonitor}"
                       IsEnabled="{Binding CanViewerChooseMonitor}" />
-            <TextBlock Classes="meta" Text="Only while sharing All monitors: the viewer can switch between them (or back to all)." TextWrapping="Wrap" />
+            <TextBlock Classes="meta" Text="Only while sharing All monitors: up to 2 connected devices can each pick a monitor or open app window as an extra virtual screen." TextWrapping="Wrap" />
           </StackPanel>
           <TextBlock Grid.Row="2" Text="Port" VerticalAlignment="Center" />
           <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Spacing="10">

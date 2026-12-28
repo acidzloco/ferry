@@ -30,6 +30,15 @@ public class OverviewViewModelTests
         public PushHub? Push { get; }
 
         public int Saves { get; private set; }
+        public List<(Guid Site, IReadOnlyList<string> Paths)> Sent { get; } = [];
+        public SendResult SendAnswer { get; set; } = new(true, null, 1);
+        public ManualTicker Ticker { get; } = new();
+        public Microsoft.Extensions.Time.Testing.FakeTimeProvider Clock { get; } = new(DateTimeOffset.UtcNow);
+        public LastScreens Screens { get; }
+        public OverviewMapStore MapStore { get; private set; } = null!;
+        public FakeDialogs Dialogs { get; } = new();
+        /// <summary>Addresses that answer the "is it there" check (no network in tests).</summary>
+        public HashSet<string> Alive { get; } = [];
 
         public World(Action<SiteStore>? seed = null, bool withBrowse = true, bool withPush = false, Action<AppSettings>? prepare = null)
         {
@@ -37,9 +46,10 @@ public class OverviewViewModelTests
             var paths = new AppPaths(Dir.Path);
             Store = new SiteStore(paths.Sites, new InMemorySecretStore());
             seed?.Invoke(Store);
+            Screens = new LastScreens(Clock, Store);
             if (withPush) Push = new PushHub(Store, new Ferry.Core.Push.SiteLeaseRegistry(), paths, Store.Resolve,
                 new Microsoft.Extensions.Time.Testing.FakeTimeProvider());
-            var dialogs = new FakeDialogs();
+            var dialogs = Dialogs;
             var users = new UserStore(paths.Users);
             var ui = new RecordingDispatcher();
             Main = new MainViewModel(
@@ -51,7 +61,10 @@ public class OverviewViewModelTests
                     () => new FakeScreenSource(), () => ["Monitor 1 — 1920×1080"]),
                 overview: m => new OverviewViewModel(m, Launcher,
                     new MachineInfo("RIG-4090", "Windows 11", "NVIDIA GeForce RTX 4090", "100.101.102.103", "192.168.1.122"),
-                    settings: () => Settings, save: _ => Saves++),
+                    settings: () => Settings, save: _ => Saves++, ticker: Ticker,
+                    probe: (host, _, _) => Task.FromResult(Alive.Contains(host)),
+                    send: (id, paths, _) => { Sent.Add((id, paths)); return Task.FromResult(SendAnswer); },
+                    time: Clock, lastScreens: Screens, mapStore: MapStore = new OverviewMapStore(paths), dialogs: dialogs),
                 Push);
         }
 
@@ -59,7 +72,8 @@ public class OverviewViewModelTests
 
         public void Dispose()
         {
-            Push?.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(30));
+            // Off the UI thread: its awaits would wait for the thread that is blocked here (always the full 30 s).
+            if (Push != null) Task.Run(() => Push.DisposeAsync().AsTask()).Wait(TimeSpan.FromSeconds(30));
             Dir.Dispose();
         }
     }
@@ -75,7 +89,7 @@ public class OverviewViewModelTests
     public void Overview_is_the_first_and_default_page()
     {
         using var w = new World();
-        Assert.Equal(["overview", "browse", "server", "screen", "sites", "settings"], w.Main.Pages.Select(p => p.Key));
+        Assert.Equal(["overview", "browse", "server", "screen", "sites", "shipyard", "logbook", "settings"], w.Main.Pages.Select(p => p.Key));
         Assert.Equal("overview", w.Main.SelectedPage.Key);
         Assert.Same(w.Main.Overview, w.Main.PageViewModel("overview"));
         Assert.Equal("server", w.Main.Page("server").Key);
@@ -125,6 +139,42 @@ public class OverviewViewModelTests
     }
 
     [Fact]
+    public async Task Devices_that_answer_are_in_the_row_and_the_rest_one_click_away()
+    {
+        using var w = new World(SeedThree);
+        w.Alive.Add("192.168.1.31");
+        await w.Overview.DevicePresence.CheckNowAsync();
+        Assert.Equal(["Rig", "Phone", "PS5"], w.Overview.Shown.Select(d => d.Name));
+        Assert.Equal("Connected", w.Card("Rig").StatusText);
+        Assert.True(w.Overview.Map.Scene.Ports.Single(p => p.Name == "Rig").IsOnline);
+        Assert.Equal("2 not connected ▾", w.Overview.NotConnectedText);
+        w.Overview.ToggleNotConnectedCommand.Execute(null);
+        Assert.Equal("2 not connected ▸", w.Overview.NotConnectedText);
+        Assert.Equal(["Rig"], w.Overview.Shown.Select(d => d.Name));
+        w.Overview.ToggleNotConnectedCommand.Execute(null);
+        Assert.Equal(3, w.Overview.Shown.Count);
+        Assert.Equal("Rig", w.Overview.Shown[0].Name);
+        w.Alive.Clear();
+        await w.Overview.DevicePresence.CheckNowAsync();
+        await w.Overview.DevicePresence.CheckNowAsync();
+        Assert.Equal("Not answering", w.Card("Rig").StatusText);
+        Assert.Equal("Saved · not connected", w.Card("PS5").StatusText); // never probed
+    }
+
+    [Fact]
+    public void Opening_a_device_shows_its_screen_or_its_files()
+    {
+        using var w = new World(SeedThree, withBrowse: false);
+        var asked = new List<Site>();
+        w.Main.Sites!.ConnectRequested += asked.Add;
+        w.Card("Rig").OpenCommand.Execute(null);
+        Assert.Equal("192.168.1.31", Assert.Single(w.Viewed).Host);
+        Assert.Empty(asked);
+        w.Card("PS5").OpenCommand.Execute(null);
+        Assert.Equal("PS5", Assert.Single(asked).Name);
+    }
+
+    [Fact]
     public void Sites_added_later_show_up()
     {
         using var w = new World();
@@ -141,7 +191,7 @@ public class OverviewViewModelTests
         using var w = new World(SeedThree);
         Assert.True(w.Card("Rig").CanViewScreen);
         Assert.False(w.Card("PS5").CanViewScreen);
-        Assert.False(w.Card("Phone").CanViewScreen);
+        Assert.True(w.Card("Phone").CanViewScreen); // a phone can share its screen since 0.13
         w.Overview.ViewScreenCommand.Execute(w.Card("Rig"));
         Assert.Equal("192.168.1.31", Assert.Single(w.Viewed).Host);
     }

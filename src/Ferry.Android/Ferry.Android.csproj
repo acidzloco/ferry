@@ -7,8 +7,20 @@
     <OutputType>Exe</OutputType>
     <ApplicationId>io.github.acidzloco.ferry</ApplicationId>
     <ApplicationTitle>Ferry</ApplicationTitle>
+    <FerryLabel>Ferry</FerryLabel>
+  </PropertyGroup>
+  <!-- -p:FerrySideBySide=true: a test APK that can be on a phone beside another Ferry. -->
+  <PropertyGroup Condition="'$(FerrySideBySide)'=='true'">
+    <ApplicationId>io.github.acidzloco.ferry.free</ApplicationId>
+    <FerryLabel>Ferry Free</FerryLabel>
+    <FerryApkSuffix>-sebelah-pro</FerryApkSuffix>
+    <IntermediateOutputPath>obj\side\</IntermediateOutputPath>
+    <OutputPath>bin\side\</OutputPath>
+  </PropertyGroup>
+  <PropertyGroup>
+    <AndroidManifestPlaceholders>ferryLabel=$(FerryLabel)</AndroidManifestPlaceholders>
     <ApplicationDisplayVersion>$(Version)</ApplicationDisplayVersion>
-    <ApplicationVersion>1301</ApplicationVersion>
+    <ApplicationVersion>1701</ApplicationVersion>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
     <!-- The owner's phone is arm64; one ABI keeps the test APK small. -->
     <RuntimeIdentifiers>android-arm64</RuntimeIdentifiers>
@@ -29,13 +41,13 @@
   <Target Name="PublishTestApk" AfterTargets="_Sign;SignAndroidPackage" Condition="'$(Configuration)'=='Release'">
     <PropertyGroup>
       <FerryApkDir>$(MSBuildThisFileDirectory)..\..\publish\android-$(Version)\</FerryApkDir>
-      <FerryApk>$(FerryApkDir)Ferry-$(Version).apk</FerryApk>
+      <FerryApk>$(FerryApkDir)Ferry-$(Version)$(FerryApkSuffix).apk</FerryApk>
     </PropertyGroup>
     <Copy SourceFiles="$(OutputPath)$(ApplicationId)-Signed.apk" DestinationFiles="$(FerryApk)" />
     <GetFileHash Files="$(FerryApk)" Algorithm="SHA256">
       <Output TaskParameter="Hash" PropertyName="FerryApkHash" />
     </GetFileHash>
-    <WriteLinesToFile File="$(FerryApk).sha256" Lines="$(FerryApkHash.ToLowerInvariant()) *Ferry-$(Version).apk" Overwrite="true" />
+    <WriteLinesToFile File="$(FerryApk).sha256" Lines="$(FerryApkHash.ToLowerInvariant()) *Ferry-$(Version)$(FerryApkSuffix).apk" Overwrite="true" />
     <Message Importance="high" Text="Test APK: $(FerryApk)  SHA-256 $(FerryApkHash.ToLowerInvariant())" />
   </Target>
 </Project>

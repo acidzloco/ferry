@@ -35,7 +35,7 @@ public sealed partial class SiteEditorViewModel : ObservableObject
         : AiRemoteFolder.Trim().StartsWith('/') ? null : "Start with / (for example /data/ferry).";
     [ObservableProperty] public partial bool PushVerifyReadBack { get; set; }
     [ObservableProperty, NotifyPropertyChangedFor(nameof(IsValid))] public partial string Host { get; set; } = "";
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsValid))] public partial int Port { get; set; } = 21;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsValid)), NotifyPropertyChangedFor(nameof(PortWarning))] public partial int Port { get; set; } = 21;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(IsSftp))] public partial Protocol Protocol { get; set; } = Protocol.Ftp;
     [ObservableProperty] public partial string User { get; set; } = "";
     [ObservableProperty] public partial string Password { get; set; } = "";
@@ -43,14 +43,24 @@ public sealed partial class SiteEditorViewModel : ObservableObject
     [ObservableProperty] public partial string Folder { get; set; } = "";
     [ObservableProperty, NotifyPropertyChangedFor(nameof(IsValid))] public partial int MaxConnections { get; set; } = 2;
     /// <summary>The host's remote screen port (View screen).</summary>
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsValid))] public partial int ScreenPort { get; set; } = Site.DefaultScreenPort;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsValid)), NotifyPropertyChangedFor(nameof(PortWarning))] public partial int ScreenPort { get; set; } = Site.DefaultScreenPort;
+
+    /// <summary>One port cannot carry both; typing the screen port as the files port is the usual slip.</summary>
+    public string? PortWarning => !IsPs5 && Port == ScreenPort
+        ? $"This is also the screen port, so files will not work. Ferry's files port is usually {FerryFilesPort}." : null;
+    private const int FerryFilesPort = 2121;
 
     /// <summary>The device kind (icon on Overview; PS5 and phones have no View screen).</summary>
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsPs5)), NotifyPropertyChangedFor(nameof(IsValid))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsPs5)), NotifyPropertyChangedFor(nameof(IsValid)), NotifyPropertyChangedFor(nameof(PortWarning))]
     public partial SiteKind Kind { get; set; } = SiteKind.PC;
 
     /// <summary>The Push section is shown (and checked) for PS5 sites only.</summary>
     public bool IsPs5 => Kind == SiteKind.PS5;
+
+    /// <summary>Not a PS5: where files dropped on the device go.</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsValid)), NotifyPropertyChangedFor(nameof(DropFolderError))]
+    public partial string DropFolder { get; set; } = Site.DefaultDropFolder;
+    public string? DropFolderError => DropFolder.Trim().StartsWith('/') ? null : "Start with / (for example /Ferry).";
 
     public string? PushTargetError => PushTarget.StartsWith('/') ? null : "Start with / (for example /data/ferry).";
 
@@ -65,6 +75,7 @@ public sealed partial class SiteEditorViewModel : ObservableObject
     public bool IsValid => !string.IsNullOrWhiteSpace(Name) && !string.IsNullOrWhiteSpace(Host)
         && Port is >= 1 and <= 65535 && MaxConnections is >= 1 and <= 8 && ScreenPort is >= 1 and <= 65535
         && (!IsPs5 || !PushAvailable || (!string.IsNullOrWhiteSpace(StagingFolder) && PushTargetError == null))
+        && (IsPs5 || DropFolderError == null)
         && (!PushAvailable || AiRemoteFolderError == null);
 
     partial void OnPushAvailableChanged(bool value)
@@ -93,6 +104,7 @@ public sealed partial class SiteEditorViewModel : ObservableObject
     {
         var e = FromProfile(site.Name, resolved, site.Folder, site.ScreenPort, site.Kind);
         if (site.StagingFolder != null) { e.StagingFolder = site.StagingFolder; e._stagingTyped = true; }
+        e.DropFolder = site.DropFolder;
         e.PushTarget = site.PushTarget;
         e.PushEnabled = site.PushEnabled;
         e.PushVerifyReadBack = site.PushVerifyReadBack;

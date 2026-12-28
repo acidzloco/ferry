@@ -7,8 +7,8 @@ public enum SiteKind { PC, PS5, Phone, Other }
 
 public static class SiteKinds
 {
-    /// <summary>Whether a Ferry remote-screen host can run there (not on a PS5 or a phone).</summary>
-    public static bool HasScreen(SiteKind kind) => kind is SiteKind.PC or SiteKind.Other;
+    /// <summary>Whether a Ferry remote-screen host can run there (a PC, or a phone since 0.13; not a PS5).</summary>
+    public static bool HasScreen(SiteKind kind) => kind is not SiteKind.PS5;
 }
 
 /// <summary>A saved connection. The password lives in the platform secret store, never here.</summary>
@@ -22,6 +22,14 @@ public sealed record Site(Guid Id, string Name, ConnectionProfile ProfileWithout
     /// <summary>The device kind (sites saved before kinds existed load as a PC).</summary>
     public SiteKind Kind { get; init; } = SiteKind.PC;
 
+    /// <summary>The paired device behind this site (ADR 0001; null = typed by hand).</summary>
+    public string? DeviceId { get; init; }
+    /// <summary>A paired device's other addresses, tried after the profile's own (home first, then Tailscale).</summary>
+    public IReadOnlyList<string>? OtherHosts { get; init; }
+    /// <summary>Every address it may be at, in the order they are tried.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<string> Hosts => [ProfileWithoutSecret.Host, .. OtherHosts ?? []];
+
     /// <summary>The host's remote-screen certificate, pinned on first accept. Separate from the FTP/SFTP pin: an SFTP
     /// host key is not a TLS certificate. Same canonical format (CertificateProvider.Fingerprint).</summary>
     public string? ScreenFingerprint { get; init; }
@@ -30,6 +38,10 @@ public sealed record Site(Guid Id, string Name, ConnectionProfile ProfileWithout
     /// <summary>The viewer's sound level for this site's screen, 0–200 % (100 = as sent; Ferry.Screen's SoundGain
     /// clamps it). Sites saved before it existed load as 100.</summary>
     public int ScreenVolume { get; init; } = 100;
+
+    public const string DefaultDropFolder = "/Ferry";
+    /// <summary>Where files dropped on this device go (a PS5 uses <see cref="PushTarget"/>). They are only stored there.</summary>
+    public string DropFolder { get; init; } = DefaultDropFolder;
 
     public const string DefaultPushTarget = "/data/ferry";
 

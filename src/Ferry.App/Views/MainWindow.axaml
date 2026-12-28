@@ -2,6 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:ui="using:FluentAvalonia.UI.Controls"
         xmlns:vm="using:Ferry.App.ViewModels"
+        xmlns:v="using:Ferry.App.Views"
         x:Class="Ferry.App.Views.MainWindow"
         x:DataType="vm:MainViewModel"
         Title="Ferry" Width="1280" Height="800" MinWidth="900" MinHeight="560">
@@ -19,6 +20,7 @@
         <TextBlock x:Name="SidebarNetwork" Classes="meta mono" Text="{Binding Overview.ThisPc.Address, FallbackValue=''}" TextTrimming="CharacterEllipsis" />
         <TextBlock x:Name="SidebarServer" Classes="meta mono" Text="{Binding Overview.ThisPc.ServerText, FallbackValue=''}" TextTrimming="CharacterEllipsis" />
         <TextBlock x:Name="SidebarVersion" Classes="meta" Text="{Binding VersionText}" Margin="0,6,0,0" />
+        <v:SupportButton x:Name="SidebarSupport" Margin="-8,8,0,0" Padding="8,5" FontSize="12" Background="Transparent" BorderThickness="0" />
       </StackPanel>
     </ui:FANavigationView.PaneFooter>
     <ContentControl x:Name="PageHost" Margin="0" />

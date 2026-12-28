@@ -73,6 +73,50 @@ public class Nv12ToBgraTests
 
 public class MfCodecTests
 {
+    [Fact]
+    public void A_picture_that_is_ready_late_does_not_hold_up_the_next_one()
+    {
+        // A busy graphics card finishes a picture after Encode stopped waiting for it. The encoder asks for no new input
+        // until that picture is taken, so waiting for the request first was half a second of nothing, seen as "locked".
+        if (!MfH264Encoder.HardwareAvailable) return;
+        const int w = 640, h = 360;
+        using var enc = new MfH264Encoder(w, h, 30, 2_000_000);
+        if (!enc.IsHardware) return;
+        enc.OutputWaitMs = 0;
+        var times = new List<long>();
+        var got = 0;
+        for (var i = 0; i < 20; i++)
+        {
+            var nv12 = TestPattern.Nv12Of(TestPattern.Bgra(w, h, i), w, h);
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            if (enc.Encode(nv12, i * 33) != null) got++;
+            times.Add(sw.ElapsedMilliseconds);
+        }
+        // It used to be every other picture; a crowded PC can still make a few slow.
+        Assert.True(times.Count(t => t >= 400) < 5, $"ms per picture: {string.Join(' ', times)}");
+        Assert.True(got >= 15, $"only {got} of 20 pictures came out");
+    }
+
+    [Fact]
+    public void A_hardware_encoder_finishes_its_work_before_it_goes_away()
+    {
+        // NVIDIA's went on working on Windows' threads after it was closed and took the whole program down with it.
+        if (!MfH264Encoder.HardwareAvailable) return;
+        var closing = new List<long>();
+        for (var i = 0; i < 15; i++)
+        {
+            var enc = new MfH264Encoder(W, H, Fps, 2_000_000) { OutputWaitMs = 0 };
+            if (!enc.IsHardware) { enc.Dispose(); return; }
+            for (var f = 0; f < i % 4; f++) enc.Encode(TestPattern.Nv12Of(TestPattern.Bgra(W, H, f), W, H), f * 50);
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            enc.Dispose();
+            closing.Add(sw.ElapsedMilliseconds);
+            enc.Dispose(); // twice does nothing
+        }
+        // It hears that the work is done; it doesn't just wait the full second.
+        Assert.True(closing.Count(t => t < 900) >= 10, $"ms to close: {string.Join(' ', closing)}");
+    }
+
     private const int W = 640, H = 360, Fps = 20;
 
     public static TheoryData<bool> Kinds()

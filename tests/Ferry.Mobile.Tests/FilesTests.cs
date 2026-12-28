@@ -73,7 +73,7 @@ public class FilesTests
         prompt.OkCommand.Execute(null);
         await Until(() => platform.FakeStorage.Docs.Names().Contains("clips"));
 
-        await Until(() => app.FilesPage.Phone.Entries.Any(e => e.Name == "a.txt"));
+        await Until(() => app.FilesPage.Phone.Entries.Any(e => e.Name == "clips")); // listed again: that clears the selection
         app.FilesPage.Phone.Selected.Add(app.FilesPage.Phone.Entries.Single(e => e.Name == "a.txt"));
         Ui.Tap(Ui.Item(Ui.OpenMenu(more), "Rename"));
         var rename = Assert.IsType<PromptSheet>(app.Dialogs.Top);
@@ -87,6 +87,7 @@ public class FilesTests
         Ui.Tap(Ui.Item(Ui.OpenMenu(more), "Delete"));
         Assert.IsType<ConfirmSheet>(app.Dialogs.Top).YesCommand.Execute(null);
         await Until(() => !platform.FakeStorage.Docs.Names().Contains("b.txt"));
+        await Until(() => app.FilesPage.Phone.Entries.All(e => e.Name != "b.txt")); // the fake is still being listed until then
 
         platform.FakeStorage.Docs.Create(FakeSafDocuments.Tree, "root", "new.txt", false);
         Ui.Tap(Ui.Item(Ui.OpenMenu(more), "Refresh"));

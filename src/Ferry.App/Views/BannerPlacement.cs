@@ -17,4 +17,9 @@ public static class BannerPlacement
         var y = Math.Max(workingArea.Y, workingArea.Bottom - size.Height - margin);
         return new PixelPoint(x, y);
     }
+
+    /// <summary>The wanted corner, moved so that the whole notice stays inside the work area.</summary>
+    public static PixelPoint Inside(PixelRect workingArea, PixelPoint wanted, PixelSize size) => new(
+        Math.Max(workingArea.X, Math.Min(wanted.X, workingArea.Right - size.Width)),
+        Math.Max(workingArea.Y, Math.Min(wanted.Y, workingArea.Bottom - size.Height)));
 }

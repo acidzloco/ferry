@@ -1,7 +1,9 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.LogicalTree;
 using Avalonia.VisualTree;
+using Ferry.App.ViewModels;
 using Ferry.Core.Transfer;
 using Ferry.Mobile.Services;
 using Ferry.Mobile.Tests.TestUtil;
@@ -28,6 +30,37 @@ public class SheetTests
 
     private static IReadOnlyList<string> Buttons(Window w) =>
         [.. w.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible).Select(b => b.Content as string ?? "")];
+
+    [AvaloniaTheory]
+    [InlineData(915)]
+    [InlineData(480)] // about what a phone's keyboard leaves
+    public void The_site_editor_keeps_cancel_and_save_in_sight(double height)
+    {
+        var (w, dialogs) = Show();
+        w.Height = height;
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs(); // the window takes its new size
+        var answer = dialogs.EditSiteAsync(SiteEditorViewModel.New());
+        w.UpdateLayout();
+        var scroll = w.GetVisualDescendants().OfType<ScrollViewer>().Where(s => s.IsEffectivelyVisible && s.Extent.Height > s.Viewport.Height + 1).ToList();
+        foreach (var toEnd in new[] { false, true })
+        {
+            if (toEnd) foreach (var s in scroll) s.ScrollToEnd();
+            w.UpdateLayout();
+            foreach (var text in new[] { "Cancel", "Save" })
+            {
+                var b = w.GetVisualDescendants().OfType<Button>().Single(x => x.IsEffectivelyVisible && x.Content as string == text);
+                var top = b.TranslatePoint(default, w)!.Value.Y;
+                Assert.InRange(top, 0, 200);
+            }
+        }
+        if (Environment.GetEnvironmentVariable("FERRY_SHOTS15") is { Length: > 0 } dir)
+            Avalonia.Headless.HeadlessWindowExtensions.CaptureRenderedFrame(w)?.Save(Path.Combine(dir, $"editor-{height}.png"), new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+        var last = w.GetVisualDescendants().OfType<TextBox>().Last(t => t.IsEffectivelyVisible);
+        Assert.InRange(last.TranslatePoint(new(0, last.Bounds.Height), w)!.Value.Y, 0, height); // every field can be reached
+        w.GetVisualDescendants().OfType<Button>().Single(x => x.IsEffectivelyVisible && x.Content as string == "Cancel").Command!.Execute(null);
+        Assert.False(answer.Result);
+        Assert.Null(dialogs.Top);
+    }
 
     [AvaloniaFact]
     public void Each_sheet_renders_its_title_and_buttons()

@@ -32,6 +32,9 @@ public sealed class AndroidScreenCapture : IDisposable
         catch (Java.Lang.IllegalStateException) { }
     }
 
+    /// <summary>The display's size when the running capture started; null while nothing is captured.</summary>
+    public (int Width, int Height)? CapturedSize { get { lock (_gate) return _current?.StartedSize; } }
+
     private sealed class ProjectionCallback(Action? onStopped) : MediaProjection.Callback
     {
         public override void OnStop() => onStopped?.Invoke(); // the system ended capture (rotation on some phones, lock, user stop)
@@ -134,22 +137,35 @@ public sealed class AndroidScreenSource : IScreenSource
         _detachDisplay = detachDisplay;
     }
 
+    private (int Width, int Height) _started;
+
+    /// <summary>The display's size when this capture started; null before that and after it stopped.</summary>
+    internal (int Width, int Height)? StartedSize { get { lock (_gate) return _codec == null ? null : _started; } }
+
+    /// <summary>The display's size as it is held now.</summary>
+    internal static (int Width, int Height) DisplaySize(Context context)
+    {
+        var size = new global::Android.Graphics.Point();
+        var display = (context.GetSystemService(Context.DisplayService) as global::Android.Hardware.Display.DisplayManager)
+            ?.GetDisplay(global::Android.Views.Display.DefaultDisplay);
+#pragma warning disable CA1422 // GetRealSize: still honoured; follows the current rotation on older and newer builds
+        display?.GetRealSize(size);
+#pragma warning restore CA1422
+        if (size.X > 0 && size.Y > 0) return (size.X, size.Y);
+        var dm = context.Resources!.DisplayMetrics!;
+        return (dm.WidthPixels, dm.HeightPixels);
+    }
+
     public VideoConfig Start(ScreenScope scope, int maxBitrate)
     {
         // The real display size follows the rotation (an app-locked portrait activity's Resources stay portrait).
-        var size = new global::Android.Graphics.Point();
-        var dmgr = _context.GetSystemService(Context.DisplayService) as global::Android.Hardware.Display.DisplayManager;
-        var phy = dmgr?.GetDisplay(global::Android.Views.Display.DefaultDisplay);
-#pragma warning disable CA1422 // GetRealSize: still honoured; follows the current rotation on older and newer builds
-        phy?.GetRealSize(size);
-#pragma warning restore CA1422
         var dm = _context.Resources!.DisplayMetrics!;
-        var w = size.X > 0 && size.Y > 0 ? size.X : dm.WidthPixels;
-        var h = size.X > 0 && size.Y > 0 ? size.Y : dm.HeightPixels;
+        var (w, h) = DisplaySize(_context);
+        _started = (w, h);
         _width = Math.Max(16, w / 16 * 16);
         _height = Math.Max(16, h / 16 * 16);
         global::Android.Util.Log.Info("FerryScreen",
-            $"Start: phyRot={phy?.Rotation} realSize={size.X}x{size.Y} resDm={dm.WidthPixels}x{dm.HeightPixels} enc={_width}x{_height}");
+            $"Start: size={w}x{h} resDm={dm.WidthPixels}x{dm.HeightPixels} enc={_width}x{_height}");
         _bitrate = maxBitrate;
         var format = MediaFormat.CreateVideoFormat(Mime, _width, _height)!;
         format.SetInteger(MediaFormat.KeyColorFormat, ColorFormatSurface);

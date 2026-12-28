@@ -52,8 +52,8 @@ public class PhoneScreenHostTests
         public void Feed(byte[] packet) => Received?.Invoke(new ReceivedPacket(packet));
     }
 
-    private static void MakeAccount(FakePlatform platform) =>
-        new UserStore(platform.Paths.Users).AddOrUpdate("ferry", "pw123456", "saf:k1", readOnly: false);
+    private static void MakeAccount(FakePlatform platform, MobileComposition? app = null) =>
+        (app?.Users ?? new UserStore(platform.Paths.Users)).AddOrUpdate("ferry", "pw123456", "saf:k1", readOnly: false);
 
     [AvaloniaFact]
     public async Task Sharing_the_screen_needs_the_account_and_the_owner_s_consent_then_announces_and_stops()
@@ -76,7 +76,7 @@ public class PhoneScreenHostTests
         Assert.Equal(0, platform.ScreenCaptureRequests);
 
         // The owner declined the system "Start recording or casting" prompt.
-        MakeAccount(platform);
+        MakeAccount(platform, app);
         platform.ScreenSourceFactory = null;
         await app.SettingsPage.ToggleScreenCommand.ExecuteAsync(null);
         Assert.False(app.ScreenHost.IsRunning);
@@ -104,11 +104,12 @@ public class PhoneScreenHostTests
             Assert.True(tcp.Connected);
         }
 
-        // Stop: off, button says Start again, and the announcement is withdrawn (TTL 0).
+        // Stop: off, button says Start again, and the announcement drops screen back to 0.
         await app.SettingsPage.ToggleScreenCommand.ExecuteAsync(null);
         Assert.False(app.ScreenHost.IsRunning);
         Assert.Equal("Start sharing screen", app.SettingsPage.ScreenButtonText);
-        Assert.Contains(transport.Parsed(), m => m.IsResponse && m.Records.Count > 0 && m.Records.All(r => r.Ttl == 0));
+        Assert.Contains(transport.Parsed().Where(m => m.IsResponse).Skip(before),
+            m => m.Records.Any(r => r is TxtRecord t && t.Values.Contains("screen=0")));
     }
 
     [AvaloniaFact]

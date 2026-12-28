@@ -12,7 +12,11 @@ public sealed record DiscoveredHost(
     ushort FtpPort,
     ushort ScreenPort,
     IReadOnlyList<IPAddress> Addresses,
-    DateTimeOffset LastSeen);
+    DateTimeOffset LastSeen)
+{
+    /// <summary>Where it can be paired right now; 0 = its owner has not opened "Add device".</summary>
+    public ushort PairPort { get; init; }
+}
 
 /// <summary>
 /// Finds <c>_ferry._tcp</c> hosts on the LAN: asks every 30 s, assembles PTR → SRV → TXT → A, and forgets an entry
@@ -32,6 +36,7 @@ public sealed class MdnsBrowser : IDisposable
         public string? DeviceId;
         public string? Name;
         public ushort ScreenPort;
+        public ushort PairPort;
         public ushort? TxtFtpPort;
         public DateTimeOffset LastSeen;
     }
@@ -80,7 +85,8 @@ public sealed class MdnsBrowser : IDisposable
     {
         var q = new MdnsMessage();
         q.Questions.Add(new DnsQuestion(FerryService.Type, DnsType.Ptr));
-        _transport.Send(q.ToBytes());
+        try { _transport.Send(q.ToBytes()); }
+        catch (System.Net.Sockets.SocketException) { /* offline, or iOS without the multicast right: ask again next time */ }
     }
 
     private async Task RunAsync()
@@ -121,18 +127,14 @@ public sealed class MdnsBrowser : IDisposable
         {
             var gone = _instances.Where(kv => now - kv.Value.LastSeen > ForgetAfter).Select(kv => kv.Key).ToList();
             foreach (var g in gone) _instances.Remove(g);
-            var addrsChanged = false;
             foreach (var host in _addresses.Keys.ToList())
             {
                 var map = _addresses[host];
-                foreach (var addr in map.Where(kv => now > kv.Value).Select(kv => kv.Key).ToList()) map.Remove(addr);
-                if (map.Count == 0)
-                {
-                    _addresses.Remove(host);
-                    addrsChanged = true;
-                }
+                var current = Current(map, now);
+                foreach (var addr in map.Keys.Except(current).ToList()) map.Remove(addr);
+                if (map.Count == 0 || map.Values.All(until => now - until > ForgetAfter)) _addresses.Remove(host);
             }
-            changed = gone.Count > 0 || addrsChanged || Rebuild();
+            changed = Rebuild();
         }
         if (changed) Changed?.Invoke();
     }
@@ -195,6 +197,7 @@ public sealed class MdnsBrowser : IDisposable
 
     private void ApplyTxt(Seen s, IReadOnlyList<string> values)
     {
+        s.PairPort = 0; // only there while the panel is open
         foreach (var v in values)
         {
             var eq = v.IndexOf('=');
@@ -207,12 +210,22 @@ public sealed class MdnsBrowser : IDisposable
                 case "name": if (val.Length > 0) s.Name = val; break;
                 case "ftp": if (ushort.TryParse(val, out var fp)) s.TxtFtpPort = fp; break;
                 case "screen": if (ushort.TryParse(val, out var sp)) s.ScreenPort = sp; break;
+                case "pair": if (ushort.TryParse(val, out var pp)) s.PairPort = pp; break;
             }
         }
     }
 
     private static bool IsInstanceName(string name) =>
         name.EndsWith("." + FerryService.Type, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The addresses still announced; when all have run out, the last known ones, for as long as the host itself is remembered.</summary>
+    private static List<IPAddress> Current(Dictionary<IPAddress, DateTimeOffset> map, DateTimeOffset now)
+    {
+        var live = map.Where(kv => now <= kv.Value).Select(kv => kv.Key).ToList();
+        if (live.Count > 0 || map.Count == 0) return live;
+        var last = map.Values.Max();
+        return [.. map.Where(kv => kv.Value == last).Select(kv => kv.Key)];
+    }
 
     /// <summary>Rebuilds the sorted snapshot from the raw records; true when the visible list changed.</summary>
     private bool Rebuild()
@@ -225,10 +238,10 @@ public sealed class MdnsBrowser : IDisposable
             if (s.HostName == null || s.DeviceId == null) continue;
             if (_ownDeviceId != null && MdnsResponder.DnsEquals(s.DeviceId, _ownDeviceId)) continue;
             if (!_addresses.TryGetValue(s.HostName, out var map)) continue;
-            var addrs = map.Where(kv => now <= kv.Value).Select(kv => kv.Key).Distinct().ToList();
+            var addrs = Current(map, now);
             if (addrs.Count == 0) continue;
             list.Add(new DiscoveredHost(s.Instance, s.Name ?? Label(s.Instance), s.HostName, s.DeviceId,
-                s.TxtFtpPort ?? s.Port, s.ScreenPort, addrs, s.LastSeen));
+                s.TxtFtpPort ?? s.Port, s.ScreenPort, addrs, s.LastSeen) { PairPort = s.PairPort });
         }
         list.Sort((a, b) =>
         {
@@ -248,7 +261,7 @@ public sealed class MdnsBrowser : IDisposable
             var x = a[i];
             var y = b[i];
             if (x.InstanceName != y.InstanceName || x.Name != y.Name || x.HostName != y.HostName || x.DeviceId != y.DeviceId ||
-                x.FtpPort != y.FtpPort || x.ScreenPort != y.ScreenPort || x.LastSeen != y.LastSeen || !x.Addresses.SequenceEqual(y.Addresses))
+                x.FtpPort != y.FtpPort || x.ScreenPort != y.ScreenPort || x.PairPort != y.PairPort || x.LastSeen != y.LastSeen || !x.Addresses.SequenceEqual(y.Addresses))
                 return false;
         }
         return true;

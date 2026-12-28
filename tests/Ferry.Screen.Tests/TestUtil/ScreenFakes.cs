@@ -203,8 +203,21 @@ public sealed class RawViewer : IAsyncDisposable
     }
 
     public ValueTask Send(ScreenMessage m) => ScreenCodec.WriteAsync(Ssl, m, CancellationToken.None);
-    public async Task<ScreenMessage> Read(int seconds = 10) =>
-        await ScreenCodec.ReadAsync(Ssl, CancellationToken.None).AsTask().WaitAsync(TimeSpan.FromSeconds(seconds));
+    private Task<ScreenMessage>? _reading;
+
+    public Task<ScreenMessage> Read(int seconds = 10) => Read(TimeSpan.FromSeconds(seconds));
+
+    /// <summary>A read that times out goes on, and the next call gets its message: a read cut off halfway would leave the
+    /// rest of the message to be taken for a new one.</summary>
+    public async Task<ScreenMessage> Read(TimeSpan timeout)
+    {
+        _reading ??= ScreenCodec.ReadAsync(Ssl, CancellationToken.None).AsTask();
+        await Task.WhenAny(_reading, Task.Delay(timeout));
+        if (!_reading.IsCompleted) throw new TimeoutException();
+        var done = _reading;
+        _reading = null;
+        return await done;
+    }
 
     /// <summary>Hello + challenge + response. Returns the first message after the response.</summary>
     public async Task<ScreenMessage> LoginAsync(string method, string? user = null, string? secret = null, string name = "Laptop",

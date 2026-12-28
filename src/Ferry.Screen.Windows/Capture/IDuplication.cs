@@ -21,4 +21,7 @@ public interface IFrameProvider : IDisposable
 
     /// <summary>Raised once each time capture becomes unavailable, with a short reason.</summary>
     event Action<string>? Unavailable;
+
+    /// <summary>True when a captured app window has closed on the host (triggers fallback to All monitors).</summary>
+    bool IsClosed => false;
 }

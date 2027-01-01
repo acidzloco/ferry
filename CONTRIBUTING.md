@@ -1,5 +1,18 @@
 # Contributing to Ferry
 
+## Before you send a change
+
+- **Found a better way?** Please send it back as a pull request, so everyone who uses Ferry gets it. For a big change, open an
+  issue first.
+- **Only send work you have the right to share.** If part of it comes from somewhere else, say where and under which licence.
+- **Your contribution is licensed under the [MIT License](LICENSE)**, like the rest of this repository. You keep your copyright.
+- **It may be used in both Ferry and Ferry Pro.** Ferry Pro is a separate, closed-source version that is planned to be sold.
+  If you don't want your work used there, please don't send it.
+- **You get credit.** Your name stays in the commit history, and copyright and licence notices are kept.
+- **You get an answer.** If a change isn't accepted, we say why.
+
+Using the Ferry name or logo in your own version? See the [name and logo policy](TRADEMARK_POLICY.md).
+
 ## Adding a Ship or Map Theme
 
 All fleet visuals live under `themes/` and are decoupled from streaming, input, and networking code.

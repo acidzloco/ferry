@@ -54,6 +54,9 @@ want more; it helps to keep the project going. This is how far it is (28 Decembe
 The free version has no chat, call or microphone code in it. In Pro, chats and calls go from device to device, over your own
 network or Tailscale. Pro can't be bought or downloaded yet; news will be here.
 
+**Our promise for the free version:** it stays free and MIT-licensed, and it keeps watching one PC from two devices at once.
+We won't take features out of it to sell Pro.
+
 ## Why Ships on a Map?
 
 Under the hood, Ferry is built for serious daily work: low-latency screen, app-window, and audio streaming over your own LAN or Tailscale mesh, up to 2 devices at once, and strict opt-in input control per session.
@@ -603,3 +606,6 @@ Ferry is free and open source, a hobby project. If you like it, you can
 
 MIT — see [LICENSE](LICENSE). Third-party components keep their own licences; see
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+You can change Ferry and share your own version. Please give it its own name and icon: see the
+[name and logo policy](TRADEMARK_POLICY.md). Improvements are welcome back here: see [CONTRIBUTING.md](CONTRIBUTING.md).

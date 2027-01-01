@@ -142,6 +142,11 @@ It is not in the App Store. `Ferry.ipa` is built on GitHub's Macs (`.github/work
 with a sideloading tool such as Sideloadly and your own Apple ID. With a free Apple ID, Apple lets it run for 7 days,
 then you install it again. Check the file first: `certutil -hashfile Ferry.ipa SHA256`.
 
+> 🎯 **Our goal: 100 customers, then iPhone gets more.** iPhone is a test build for now; Windows and Android come first.
+> Past 100 Ferry Pro customers, the plan is to pay for Apple's developer program, so Ferry no longer has to be installed
+> again every 7 days, and to put more work into the iPhone app. Want it sooner?
+> [Buy the 3 bros a coffee](https://buymeacoffee.com/acidz) ☕
+
 ## Using it
 
 ### Pair your devices
